@@ -32,6 +32,8 @@ export interface UseKeyboardShortcutsOptions {
   onToggleClouds: () => void;
   onToggleAlertCenter: () => void;
   onToggleIsobars: () => void;
+  onToggleFronts: () => void;
+  onToggleMetars: () => void;
   onToggleTemp: () => void;
   onToggleWaves: () => void;
   onToggleMeasureMode: () => void;
@@ -133,6 +135,8 @@ function handleSingleKeyShortcut(key: string, ctx: UseKeyboardShortcutsOptions):
     c: ctx.onToggleClouds,
     a: ctx.onToggleAlertCenter,
     i: ctx.onToggleIsobars,
+    g: ctx.onToggleFronts,
+    k: ctx.onToggleMetars,
     e: ctx.onToggleTemp,
     o: ctx.onToggleWaves,
     m: ctx.onToggleMeasureMode,

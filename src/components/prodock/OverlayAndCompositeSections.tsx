@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Cloud,
   Compass,
   Flame,
   Layers,
+  Plane,
   Radar,
   Radio,
   Ruler,
@@ -41,6 +43,10 @@ interface OverlayAndCompositeSectionsProps {
   onChangeWindAltitude: (alt: WindAltitude) => void;
   isobarsEnabled: boolean;
   onToggleIsobars: () => void;
+  frontsEnabled: boolean;
+  onToggleFronts: () => void;
+  metarsEnabled: boolean;
+  onToggleMetars: () => void;
   tempEnabled: boolean;
   onToggleTemp: () => void;
   wavesEnabled: boolean;
@@ -87,6 +93,10 @@ function WindAndShadersSection(props: {
   onChangeWindAltitude: (alt: WindAltitude) => void;
   isobarsEnabled: boolean;
   onToggleIsobars: () => void;
+  frontsEnabled: boolean;
+  onToggleFronts: () => void;
+  metarsEnabled: boolean;
+  onToggleMetars: () => void;
   tempEnabled: boolean;
   onToggleTemp: () => void;
   wavesEnabled: boolean;
@@ -109,6 +119,10 @@ function WindAndShadersSection(props: {
     onChangeWindAltitude,
     isobarsEnabled,
     onToggleIsobars,
+    frontsEnabled,
+    onToggleFronts,
+    metarsEnabled,
+    onToggleMetars,
     tempEnabled,
     onToggleTemp,
     wavesEnabled,
@@ -169,6 +183,24 @@ function WindAndShadersSection(props: {
           aria-pressed={isobarsEnabled}
         >
           Isobars (H/L)
+        </button>
+        <button
+          type="button"
+          className={`overlay-chip is-fronts ${frontsEnabled ? 'is-on' : ''}`}
+          onClick={onToggleFronts}
+          aria-pressed={frontsEnabled}
+          title="NOAA WPC analyzed Cold, Warm, Stationary & Occluded Fronts plus Troughs (G)"
+        >
+          <Activity size={13} aria-hidden="true" /> Fronts
+        </button>
+        <button
+          type="button"
+          className={`overlay-chip is-metars ${metarsEnabled ? 'is-on' : ''}`}
+          onClick={onToggleMetars}
+          aria-pressed={metarsEnabled}
+          title="Global live airport METAR stations colored by VFR / MVFR / IFR / LIFR flight category (K)"
+        >
+          <Plane size={13} aria-hidden="true" /> METARs
         </button>
         <button
           type="button"
@@ -357,6 +389,10 @@ export function OverlayAndCompositeSections(props: OverlayAndCompositeSectionsPr
     onChangeWindAltitude,
     isobarsEnabled,
     onToggleIsobars,
+    frontsEnabled,
+    onToggleFronts,
+    metarsEnabled,
+    onToggleMetars,
     tempEnabled,
     onToggleTemp,
     wavesEnabled,
@@ -405,6 +441,10 @@ export function OverlayAndCompositeSections(props: OverlayAndCompositeSectionsPr
         onChangeWindAltitude={onChangeWindAltitude}
         isobarsEnabled={isobarsEnabled}
         onToggleIsobars={onToggleIsobars}
+        frontsEnabled={frontsEnabled}
+        onToggleFronts={onToggleFronts}
+        metarsEnabled={metarsEnabled}
+        onToggleMetars={onToggleMetars}
         tempEnabled={tempEnabled}
         onToggleTemp={onToggleTemp}
         wavesEnabled={wavesEnabled}

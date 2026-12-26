@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Compass, Thermometer, Waves, X, Zap } from 'lucide-react';
+import { Activity, Compass, Plane, Thermometer, Waves, X, Zap } from 'lucide-react';
 import { DarkSkyBanner } from './components/DarkSkyBanner';
 import { InstallBanner } from './components/InstallBanner';
 import { TelemetryBar } from './components/TelemetryBar';
@@ -36,6 +36,7 @@ import type {
   CompositeMode,
   CursorTelemetry,
   Level2Volume,
+  MetarObservation,
   OverlayState,
   PaletteId,
   RadarStation,
@@ -235,28 +236,121 @@ function computeAppLayoutFlags(params: {
   return { showWatchdogBanner, installBannerSuppressed, shellClassName, stageClassName };
 }
 
+function FrontsLegendPill({ onHide }: { onHide: () => void }) {
+  return (
+    <div
+      className="active-overlay-pill glass-pill is-fronts"
+      aria-label="Weather Fronts color legend"
+    >
+      <Activity size={12} aria-hidden="true" />
+      <span className="wave-legend-title">Fronts</span>
+      <span className="overlay-swatch-row">
+        <span className="overlay-swatch-item">
+          <span className="overlay-swatch-line" style={{ background: '#38bdf8' }} />
+          Cold
+        </span>
+        <span className="overlay-swatch-item">
+          <span className="overlay-swatch-line" style={{ background: '#f87171' }} />
+          Warm
+        </span>
+        <span className="overlay-swatch-item">
+          <span className="overlay-swatch-line" style={{ background: '#c084fc' }} />
+          Occl
+        </span>
+        <span className="overlay-swatch-item">
+          <span className="overlay-swatch-line" style={{ background: '#fbbf24' }} />
+          Trough
+        </span>
+      </span>
+      <button
+        type="button"
+        className="overlay-pill-close"
+        onClick={onHide}
+        aria-label="Hide Weather Fronts overlay"
+        title="Hide Fronts (G)"
+      >
+        <X size={11} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function MetarsLegendPill({ onHide }: { onHide: () => void }) {
+  return (
+    <div
+      className="active-overlay-pill glass-pill is-metars"
+      aria-label="METAR flight category color legend"
+    >
+      <Plane size={12} aria-hidden="true" />
+      <span className="wave-legend-title">METARs</span>
+      <span className="overlay-swatch-row">
+        <span className="overlay-swatch-item">
+          <span className="overlay-swatch-dot" style={{ background: '#22c55e' }} />
+          VFR
+        </span>
+        <span className="overlay-swatch-item">
+          <span className="overlay-swatch-dot" style={{ background: '#38bdf8' }} />
+          MVFR
+        </span>
+        <span className="overlay-swatch-item">
+          <span className="overlay-swatch-dot" style={{ background: '#ef4444' }} />
+          IFR
+        </span>
+        <span className="overlay-swatch-item">
+          <span className="overlay-swatch-dot" style={{ background: '#e879f9' }} />
+          LIFR
+        </span>
+      </span>
+      <button
+        type="button"
+        className="overlay-pill-close"
+        onClick={onHide}
+        aria-label="Hide Surface METARs overlay"
+        title="Hide METARs (K)"
+      >
+        <X size={11} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 function ActiveOverlayPills({
   tempEnabled,
   wavesEnabled,
+  frontsEnabled,
+  metarsEnabled,
   units,
   overlays,
   stormTracksBundle,
   onHideTemp,
   onHideWaves,
+  onHideFronts,
+  onHideMetars,
   onHideStormTracks,
   onHideLightning,
 }: {
   tempEnabled: boolean;
   wavesEnabled: boolean;
+  frontsEnabled: boolean;
+  metarsEnabled: boolean;
   units: UnitPreferences;
   overlays: OverlayState;
   stormTracksBundle: StormTracksBundle | null;
   onHideTemp: () => void;
   onHideWaves: () => void;
+  onHideFronts: () => void;
+  onHideMetars: () => void;
   onHideStormTracks: () => void;
   onHideLightning: () => void;
 }) {
-  if (!overlays.stormTracks && !overlays.lightning && !wavesEnabled && !tempEnabled) return null;
+  const anyVisible =
+    overlays.stormTracks ||
+    overlays.lightning ||
+    wavesEnabled ||
+    tempEnabled ||
+    frontsEnabled ||
+    metarsEnabled;
+  if (!anyVisible) return null;
 
   return (
     <div
@@ -352,6 +446,8 @@ function ActiveOverlayPills({
           </button>
         </div>
       )}
+      {frontsEnabled && <FrontsLegendPill onHide={onHideFronts} />}
+      {metarsEnabled && <MetarsLegendPill onHide={onHideMetars} />}
       {overlays.stormTracks && (
         <div className="active-overlay-pill glass-pill">
           <Compass size={12} className="accent" aria-hidden="true" />
@@ -433,6 +529,12 @@ export default function App() {
   );
   const [isobarsEnabled, setIsobarsEnabled] = useState<boolean>(
     () => initialUrl.isobarsEnabled ?? false,
+  );
+  const [frontsEnabled, setFrontsEnabled] = useState<boolean>(
+    () => initialUrl.frontsEnabled ?? false,
+  );
+  const [metarsEnabled, setMetarsEnabled] = useState<boolean>(
+    () => initialUrl.metarsEnabled ?? false,
   );
   const [tempEnabled, setTempEnabled] = useState<boolean>(() => initialUrl.tempEnabled ?? false);
   const [wavesEnabled, setWavesEnabled] = useState<boolean>(() => initialUrl.wavesEnabled ?? false);
@@ -600,6 +702,7 @@ export default function App() {
     stormTracksBundle,
     selectedStormCell,
     selectedBuoy,
+    selectedMetar,
     pointWeather,
     weatherLoading,
     weatherError,
@@ -743,6 +846,8 @@ export default function App() {
       windEnabled,
       windAltitude,
       isobarsEnabled,
+      frontsEnabled,
+      metarsEnabled,
       tempEnabled,
       wavesEnabled,
       futureEnabled,
@@ -777,6 +882,8 @@ export default function App() {
       windEnabled,
       windAltitude,
       isobarsEnabled,
+      frontsEnabled,
+      metarsEnabled,
       tempEnabled,
       wavesEnabled,
       futureEnabled,
@@ -998,6 +1105,15 @@ export default function App() {
     [inspectPoint, tripClip],
   );
 
+  const handleSelectMetar = useCallback(
+    (metar: MetarObservation) => {
+      if (tripClip.clipRecording) return;
+      tripClip.dismissTripAndClip();
+      inspectPoint(metar.lat, metar.lon, `METAR ${metar.id}`, null, metar);
+    },
+    [inspectPoint, tripClip],
+  );
+
   const handleSelectScanKey = useCallback(
     (key: string) => {
       const idx = level2Scans.findIndex((s) => s.key === key);
@@ -1066,6 +1182,8 @@ export default function App() {
     onToggleClouds: handleToggleClouds,
     onToggleAlertCenter: () => setAlertCenterOpen((v) => !v),
     onToggleIsobars: () => setIsobarsEnabled((v) => !v),
+    onToggleFronts: () => setFrontsEnabled((v) => !v),
+    onToggleMetars: () => setMetarsEnabled((v) => !v),
     onToggleTemp: () => setTempEnabled((v) => !v),
     onToggleWaves: () => setWavesEnabled((v) => !v),
     onToggleMeasureMode: tripClip.handleToggleMeasureMode,
@@ -1129,7 +1247,13 @@ export default function App() {
       tripOpen: tripClip.tripOpen,
       clipOpen: tripClip.clipOpen,
       rhiMode,
-      hasOverlayPills: tempEnabled || wavesEnabled || overlays.stormTracks || overlays.lightning,
+      hasOverlayPills:
+        tempEnabled ||
+        wavesEnabled ||
+        frontsEnabled ||
+        metarsEnabled ||
+        overlays.stormTracks ||
+        overlays.lightning,
     });
 
   const isTopBarLoading = timelineLoading || Boolean(level2Status) || radarQuality === 'loading';
@@ -1182,6 +1306,10 @@ export default function App() {
         onChangeSatelliteMode={handleChangeSatelliteMode}
         isobarsEnabled={isobarsEnabled}
         onToggleIsobars={() => setIsobarsEnabled((v) => !v)}
+        frontsEnabled={frontsEnabled}
+        onToggleFronts={() => setFrontsEnabled((v) => !v)}
+        metarsEnabled={metarsEnabled}
+        onToggleMetars={() => setMetarsEnabled((v) => !v)}
         tempEnabled={tempEnabled}
         onToggleTemp={() => setTempEnabled((v) => !v)}
         wavesEnabled={wavesEnabled}
@@ -1254,6 +1382,8 @@ export default function App() {
             windEnabled={windEnabled}
             windAltitude={windAltitude}
             isobarsEnabled={isobarsEnabled}
+            frontsEnabled={frontsEnabled}
+            metarsEnabled={metarsEnabled}
             tempEnabled={tempEnabled}
             wavesEnabled={wavesEnabled}
             units={themePrefs.units}
@@ -1319,6 +1449,7 @@ export default function App() {
             cameraCommand={cameraCommand}
             onMapClick={handleMapClick}
             onSelectBuoy={handleSelectBuoy}
+            onSelectMetar={handleSelectMetar}
             onSelectStation={handleSelectStation}
             onSelectAlert={setActiveAlert}
             onSelectStormCell={handleSelectStormCell}
@@ -1374,11 +1505,15 @@ export default function App() {
         <ActiveOverlayPills
           tempEnabled={tempEnabled}
           wavesEnabled={wavesEnabled}
+          frontsEnabled={frontsEnabled}
+          metarsEnabled={metarsEnabled}
           units={themePrefs.units}
           overlays={overlays}
           stormTracksBundle={stormTracksBundle}
           onHideTemp={() => setTempEnabled(false)}
           onHideWaves={() => setWavesEnabled(false)}
+          onHideFronts={() => setFrontsEnabled(false)}
+          onHideMetars={() => setMetarsEnabled(false)}
           onHideStormTracks={() => setOverlays((o) => ({ ...o, stormTracks: false }))}
           onHideLightning={() => setOverlays((o) => ({ ...o, lightning: false }))}
         />
@@ -1427,6 +1562,10 @@ export default function App() {
             onChangeWindAltitude={handleChangeWindAltitude}
             isobarsEnabled={isobarsEnabled}
             onToggleIsobars={() => setIsobarsEnabled((v) => !v)}
+            frontsEnabled={frontsEnabled}
+            onToggleFronts={() => setFrontsEnabled((v) => !v)}
+            metarsEnabled={metarsEnabled}
+            onToggleMetars={() => setMetarsEnabled((v) => !v)}
             tempEnabled={tempEnabled}
             onToggleTemp={() => setTempEnabled((v) => !v)}
             wavesEnabled={wavesEnabled}
@@ -1528,7 +1667,9 @@ export default function App() {
             pointAlerts={pointAlerts}
             precipEta={pointPrecipEta}
             selectedBuoy={selectedBuoy}
+            selectedMetar={selectedMetar}
             wavesEnabled={wavesEnabled}
+            metarsEnabled={metarsEnabled}
             compositeMode={compositeMode}
             isSaved={isCurrentPinSaved}
             onToggleSave={handleToggleSaveCurrentPin}

@@ -10,6 +10,7 @@ import type {
   CursorTelemetry,
   Level2Volume,
   MeasurePoint,
+  MetarObservation,
   OverlayState,
   PaletteId,
   RadarQualityState,
@@ -66,6 +67,8 @@ export interface RadarMapProps {
   windEnabled: boolean;
   windAltitude: WindAltitude;
   isobarsEnabled: boolean;
+  frontsEnabled?: boolean;
+  metarsEnabled?: boolean;
   wavesEnabled: boolean;
   tempEnabled: boolean;
   units: UnitPreferences;
@@ -131,6 +134,7 @@ export interface RadarMapProps {
   cameraCommand: CameraCommand | null;
   onMapClick: (lat: number, lon: number) => void;
   onSelectBuoy?: (buoy: BuoyObservation) => void;
+  onSelectMetar?: (metar: MetarObservation) => void;
   onSelectStation: (station: RadarStation) => void;
   onSelectAlert: (alert: WeatherAlertFeature) => void;
   onSelectStormCell: (cell: StormCellAttribute | null) => void;
@@ -185,6 +189,16 @@ export const ISOBARS_LINE = 'baric-isobars-line';
 export const ISOBARS_LABEL = 'baric-isobars-label';
 export const CENTERS_SOURCE = 'baric-centers-src';
 export const CENTERS_BADGE = 'baric-centers-badge';
+export const FRONTS_SOURCE = 'baric-fronts-src';
+export const FRONTS_LINE = 'baric-fronts-line';
+export const FRONTS_DASHED = 'baric-fronts-dashed';
+export const FRONTS_SYMBOLS = 'baric-fronts-symbols';
+export const FRONTS_CENTERS_SOURCE = 'baric-fronts-centers-src';
+export const FRONTS_CENTERS_BADGE = 'baric-fronts-centers-badge';
+export const METARS_SOURCE = 'baric-metars-src';
+export const METARS_WIND = 'baric-metars-wind';
+export const METARS_DOT = 'baric-metars-dot';
+export const METARS_LABEL = 'baric-metars-label';
 export const SWELL_ARROWS_SOURCE = 'baric-swell-arrows-src';
 export const SWELL_ARROWS_LAYER = 'baric-swell-arrows-layer';
 export const SWELL_ARROW_IMG_DARK = 'baric-swell-arrow-dark';

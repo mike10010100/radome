@@ -19,6 +19,7 @@ import type {
   BuoyObservation,
   CompositeMode,
   EnsembleModelFilter,
+  MetarObservation,
   PointWeather,
   RadarStation,
   UnitPreferences,
@@ -35,7 +36,9 @@ interface LocationDrawerProps {
   pointAlerts: WeatherAlertFeature[];
   precipEta: PrecipEtaSummary | null;
   selectedBuoy?: BuoyObservation | null;
+  selectedMetar?: MetarObservation | null;
   wavesEnabled?: boolean;
+  metarsEnabled?: boolean;
   compositeMode?: CompositeMode;
   isSaved: boolean;
   onToggleSave: () => void;
@@ -305,7 +308,9 @@ export function LocationDrawer(props: LocationDrawerProps) {
     pointAlerts,
     precipEta,
     selectedBuoy = null,
+    selectedMetar = null,
     wavesEnabled = false,
+    metarsEnabled = false,
     compositeMode = 'unified',
     isSaved,
     onToggleSave,
@@ -520,7 +525,9 @@ export function LocationDrawer(props: LocationDrawerProps) {
             <LocationHourlyTab
               weather={weather}
               selectedBuoy={selectedBuoy}
+              selectedMetar={selectedMetar}
               wavesEnabled={wavesEnabled}
+              metarsEnabled={metarsEnabled}
               compositeMode={compositeMode}
               units={units}
               nowMs={nowMs}

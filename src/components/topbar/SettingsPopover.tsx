@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Compass, Download, Ruler, Thermometer, Waves, X, Zap } from 'lucide-react';
+import {
+  Activity,
+  Check,
+  Compass,
+  Download,
+  Plane,
+  Ruler,
+  Thermometer,
+  Waves,
+  X,
+  Zap,
+} from 'lucide-react';
 import { RADAR_PALETTES, buildGradientCss } from '../../data/palettes';
 import { REGION_PRESETS } from '../../data/regions';
 import { BASEMAP_ORDER, BASEMAP_SPECS } from '../../map/basemap';
@@ -76,6 +87,10 @@ interface SettingsPopoverProps {
   onToggleTemp: () => void;
   wavesEnabled: boolean;
   onToggleWaves: () => void;
+  frontsEnabled: boolean;
+  onToggleFronts: () => void;
+  metarsEnabled: boolean;
+  onToggleMetars: () => void;
   telemetryEnabled: boolean;
   onToggleTelemetry: () => void;
 }
@@ -703,6 +718,10 @@ function LayersSettingsTab(props: {
   onToggleTemp: () => void;
   wavesEnabled: boolean;
   onToggleWaves: () => void;
+  frontsEnabled: boolean;
+  onToggleFronts: () => void;
+  metarsEnabled: boolean;
+  onToggleMetars: () => void;
   onHidePopover: () => void;
 }) {
   const {
@@ -738,6 +757,10 @@ function LayersSettingsTab(props: {
     onToggleTemp,
     wavesEnabled,
     onToggleWaves,
+    frontsEnabled,
+    onToggleFronts,
+    metarsEnabled,
+    onToggleMetars,
     onHidePopover,
   } = props;
 
@@ -891,6 +914,34 @@ function LayersSettingsTab(props: {
             <span className="kbd-hint"> (O)</span>
           </button>
         </div>
+        <div className="setting-label-row">
+          <span className="setting-label">Weather Fronts (WPC)</span>
+          <button
+            type="button"
+            className={`chip-toggle is-fronts ${frontsEnabled ? 'is-on' : ''}`}
+            onClick={onToggleFronts}
+            aria-pressed={frontsEnabled}
+            title="NOAA WPC analyzed Cold, Warm, Stationary & Occluded Fronts plus Surface Troughs (G)"
+          >
+            <Activity size={12} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
+            {frontsEnabled ? 'Active' : 'Off'}
+            <span className="kbd-hint"> (G)</span>
+          </button>
+        </div>
+        <div className="setting-label-row">
+          <span className="setting-label">Surface METARs</span>
+          <button
+            type="button"
+            className={`chip-toggle is-metars ${metarsEnabled ? 'is-on' : ''}`}
+            onClick={onToggleMetars}
+            aria-pressed={metarsEnabled}
+            title="Global live airport METAR stations colored by VFR / MVFR / IFR / LIFR flight category (K)"
+          >
+            <Plane size={12} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
+            {metarsEnabled ? 'Live' : 'Off'}
+            <span className="kbd-hint"> (K)</span>
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -1037,6 +1088,10 @@ export function SettingsPopover(props: SettingsPopoverProps) {
     onToggleTemp,
     wavesEnabled,
     onToggleWaves,
+    frontsEnabled,
+    onToggleFronts,
+    metarsEnabled,
+    onToggleMetars,
     telemetryEnabled,
     onToggleTelemetry,
   } = props;
@@ -1208,6 +1263,10 @@ export function SettingsPopover(props: SettingsPopoverProps) {
           onToggleTemp={onToggleTemp}
           wavesEnabled={wavesEnabled}
           onToggleWaves={onToggleWaves}
+          frontsEnabled={frontsEnabled}
+          onToggleFronts={onToggleFronts}
+          metarsEnabled={metarsEnabled}
+          onToggleMetars={onToggleMetars}
           onHidePopover={hidePopover}
         />
       </div>
