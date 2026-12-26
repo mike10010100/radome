@@ -98,6 +98,7 @@ function severityRank(tier: StormSeverityTier): number {
     case 'strong':
       return 2;
     case 'cell':
+    default:
       return 1;
   }
 }
@@ -169,7 +170,7 @@ function buildMotionConePolygon(
 
   // Soft curved nose tip beyond +45m center
   const tip45 = destinationPoint(lat, lon, bearingToDeg, speedKmh * (45 / 60) + 3.2);
-  const ring: GeoJSON.Position[] = [...leftEdge, tip45, ...rightEdge.reverse(), leftEdge[0]];
+  const ring: GeoJSON.Position[] = [...leftEdge, tip45, ...rightEdge.toReversed(), leftEdge[0]];
   return [ring];
 }
 
@@ -223,8 +224,8 @@ export async function fetchNexradStormTracks(signal?: AbortSignal): Promise<Stor
     const coords = f.geometry?.coordinates;
     const p = f.properties;
     if (!Array.isArray(coords) || coords.length < 2 || !p) continue;
-    const lon = Number(coords[0]);
-    const lat = Number(coords[1]);
+    const lon = coords[0];
+    const lat = coords[1];
     if (
       !Number.isFinite(lat) ||
       !Number.isFinite(lon) ||
@@ -234,18 +235,11 @@ export async function fetchNexradStormTracks(signal?: AbortSignal): Promise<Stor
       continue;
     }
 
-    const nexrad = String(p.nexrad ?? '')
-      .trim()
-      .toUpperCase();
-    const stormId =
-      String(p.storm_id ?? '')
-        .trim()
-        .toUpperCase() || '??';
+    const nexrad = (p.nexrad ?? '').trim().toUpperCase();
+    const stormId = (p.storm_id ?? '').trim().toUpperCase() || '??';
     if (!nexrad) continue;
 
-    const rawTvs = String(p.tvs ?? 'NONE')
-      .trim()
-      .toUpperCase();
+    const rawTvs = (p.tvs ?? 'NONE').trim().toUpperCase();
     const tvs: 'TVS' | 'ETVS' | 'NONE' =
       rawTvs === 'TVS' ? 'TVS' : rawTvs === 'ETVS' ? 'ETVS' : 'NONE';
 
@@ -322,7 +316,7 @@ export async function fetchNexradStormTracks(signal?: AbortSignal): Promise<Stor
       motionFromDeg,
       motionToDeg,
       speedKt,
-      validIso: String(p.valid ?? ''),
+      validIso: p.valid ?? '',
       severityTier: tier,
       color,
       badgeLabel,
@@ -336,7 +330,7 @@ export async function fetchNexradStormTracks(signal?: AbortSignal): Promise<Stor
   }
 
   // Sort ascending by severity so higher-priority cells (TVS/Meso/Hail) draw cleanly on top
-  const cells = Array.from(spatialBest.values()).sort(compareCellPriority);
+  const cells = Array.from(spatialBest.values()).toSorted(compareCellPriority);
   const cellsById: Record<string, StormCellAttribute> = {};
   const cellFeatures: GeoJSON.Feature[] = [];
   const trackFeatures: GeoJSON.Feature[] = [];

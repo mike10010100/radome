@@ -8,14 +8,13 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
-import { createDualPaneSyncBus } from '../components/SplitRadarPane';
 import { FALLBACK_STATIONS, loadRadarStations } from '../data/stations';
 import type { CameraCommand } from '../map/RadarMap';
-import { findStrongestStormBaseline } from '../nexrad/crossSection';
 import { getUniqueElevations } from '../nexrad/level2Parser';
 import type { WorkerRequest, WorkerResponse } from '../nexrad/level2Worker';
 import type { Level2ScanRef } from '../nexrad/s3Client';
 import { computeSrvStormMotionAt, onSteeringUpdated } from '../providers/steeringFlow';
+import { createDualPaneSyncBus } from '../utils/dualPaneSync';
 import type {
   CrossSectionBaseline,
   Level2Volume,
@@ -641,14 +640,20 @@ export function useSingleSiteLevel2({
 
   const handleAutoSliceCore = useCallback(() => {
     if (!selectedStation || !level2Volume) return;
-    const autoBase = findStrongestStormBaseline(selectedStation, level2Volume);
-    if (!autoBase) return;
-    onClearMeasure();
-    setRhiMode(true);
-    setRhiPoints([autoBase.start, autoBase.end]);
-    setRhiPreview(null);
-    setRhiBaseline(autoBase);
-    setRhiHoverCoord(null);
+    const station = selectedStation;
+    const volume = level2Volume;
+    void import('../nexrad/crossSection')
+      .then(({ findStrongestStormBaseline }) => {
+        const autoBase = findStrongestStormBaseline(station, volume);
+        if (!autoBase) return;
+        onClearMeasure();
+        setRhiMode(true);
+        setRhiPoints([autoBase.start, autoBase.end]);
+        setRhiPreview(null);
+        setRhiBaseline(autoBase);
+        setRhiHoverCoord(null);
+      })
+      .catch(() => {});
   }, [selectedStation, level2Volume, onClearMeasure]);
 
   const handleRhiClick = useCallback((pt: MeasurePoint) => {

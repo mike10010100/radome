@@ -151,7 +151,7 @@ function collectTransferables(volume: Level2Volume): Transferable[] {
   return Array.from(seen);
 }
 
-self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
+self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
   if (!msg || typeof msg !== 'object') return;
 
@@ -276,7 +276,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         if (controller.signal.aborted) return;
         const message = fetchErr instanceof Error ? fetchErr.message : 'Scan download failed';
         if (isInitial && decodedCount === 0) {
-          throw new Error(message);
+          throw new Error(message, { cause: fetchErr });
         }
         post({ type: 'scan-error', requestId, scanKey: target.key, message });
         isFirstPending = false;
@@ -318,7 +318,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         if (controller.signal.aborted) return;
         const message = parseErr instanceof Error ? parseErr.message : 'NEXRAD decode error';
         if (isInitial && decodedCount === 0) {
-          throw new Error(message);
+          throw new Error(message, { cause: parseErr });
         }
         post({ type: 'scan-error', requestId, scanKey: target.key, message });
         isFirstPending = false;
@@ -359,7 +359,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       activeSession = null;
     }
   }
-};
+});
 
 function post(msg: WorkerResponse): void {
   (self as unknown as Worker).postMessage(msg);

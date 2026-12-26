@@ -1,5 +1,4 @@
 import { findNearestStation } from '../data/stations';
-import { buildHourlyAirColumns } from './airColumnPhysics';
 import { fetchPointMarine } from './marine';
 import { fetchWithTimeout, safeParseJson } from '../utils/fetchWithTimeout';
 import type {
@@ -240,6 +239,7 @@ export async function fetchPointWeather(
 
   const arr = (key: string): unknown[] =>
     Array.isArray(rawHourly[key]) ? (rawHourly[key] as unknown[]) : [];
+  const { buildHourlyAirColumns } = await import('./airColumnPhysics');
   const airColumn = buildHourlyAirColumns(
     {
       times: hourlyTimes,

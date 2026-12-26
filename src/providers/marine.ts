@@ -556,13 +556,11 @@ export async function fetchPointMarine(
 
     let summary: PointMarineSummary | null = null;
     if (typeof wh === 'number' && Number.isFinite(wh) && wh >= 0) {
-      const optNum = (v: unknown): number | null =>
-        typeof v === 'number' && Number.isFinite(v) ? v : null;
-
       let peak24hWaveM: number | null = wh;
       let peak24hTime: string | undefined;
-      const hHeights = Array.isArray(json?.hourly?.wave_height) ? json!.hourly!.wave_height : [];
-      const hTimes = Array.isArray(json?.hourly?.time) ? json!.hourly!.time : [];
+      const hourly = json?.hourly;
+      const hHeights = Array.isArray(hourly?.wave_height) ? hourly.wave_height : [];
+      const hTimes = Array.isArray(hourly?.time) ? hourly.time : [];
       for (let i = 0; i < hHeights.length; i++) {
         const v = hHeights[i];
         if (
@@ -577,13 +575,13 @@ export async function fetchPointMarine(
 
       summary = {
         waveHeightM: wh,
-        waveDirDeg: optNum(cur?.wave_direction),
-        wavePeriodS: optNum(cur?.wave_period),
-        swellHeightM: optNum(cur?.swell_wave_height),
-        swellDirDeg: optNum(cur?.swell_wave_direction),
-        swellPeriodS: optNum(cur?.swell_wave_period),
-        windWaveHeightM: optNum(cur?.wind_wave_height),
-        seaSurfaceTempC: optNum(cur?.sea_surface_temperature),
+        waveDirDeg: numOrNull(cur?.wave_direction),
+        wavePeriodS: numOrNull(cur?.wave_period),
+        swellHeightM: numOrNull(cur?.swell_wave_height),
+        swellDirDeg: numOrNull(cur?.swell_wave_direction),
+        swellPeriodS: numOrNull(cur?.swell_wave_period),
+        windWaveHeightM: numOrNull(cur?.wind_wave_height),
+        seaSurfaceTempC: numOrNull(cur?.sea_surface_temperature),
         peak24hWaveM,
         peak24hTime,
       };
@@ -672,7 +670,7 @@ export async function fetchLiveBuoys(signal?: AbortSignal): Promise<BuoyObservat
       const res = await fetchWithTimeout(`${BARIC_API_BASE}/v1/buoys`, { signal }, 9_000);
       if (!res.ok) return cachedBuoys?.buoys ?? [];
       const json = await safeParseJson<{ buoys?: RawBuoyWire[] }>(res);
-      const rawList = Array.isArray(json?.buoys) ? json!.buoys : [];
+      const rawList = Array.isArray(json?.buoys) ? json.buoys : [];
       const buoys: BuoyObservation[] = [];
       for (const b of rawList) {
         if (!b || typeof b !== 'object') continue;

@@ -41,6 +41,7 @@ export {
 // AND locally on Node.js 22+ `node:sqlite` behind a Cloudflare Tunnel!
 export interface D1PreparedLike {
   bind(...values: unknown[]): D1PreparedLike;
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- mirrors Cloudflare D1PreparedStatement.all<T>()
   all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
   first<T = Record<string, unknown>>(): Promise<T | null>;
   run(): Promise<{ success: boolean }>;

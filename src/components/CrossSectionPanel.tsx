@@ -63,8 +63,11 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
   } = props;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [terrainProfile, setTerrainProfile] = useState<TerrainProfileResult | null>(null);
-  const [resizeTick, setResizeTick] = useState(0);
+  const [terrainState, setTerrainState] = useState<{
+    key: string;
+    result: TerrainProfileResult | null;
+  }>({ key: '', result: null });
+  const [canvasBox, setCanvasBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [ceilingOverride, setCeilingOverride] = useState<'auto' | 'low' | 'high'>('auto');
   const [hoverInfo, setHoverInfo] = useState<{
     col: number;
@@ -101,32 +104,41 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
     );
   }, [active, station, volume, moment, baseline, stormMotion, effectiveCeilingKm]);
 
-  const latestSliceRef = useRef(sliceData);
-  latestSliceRef.current = sliceData;
-
   // Sample real Mapterhorn Terrarium DEM terrain elevation along the A -> B baseline
   const baselineKey = baseline
     ? `${baseline.start.lat.toFixed(4)},${baseline.start.lon.toFixed(4)}->${baseline.end.lat.toFixed(4)},${baseline.end.lon.toFixed(4)}`
     : '';
   const terrainSliceKey =
     sliceData && baselineKey ? `${baselineKey}|${sliceData.coords.length}` : '';
+  const latestCoordsRef = useRef<MeasurePoint[]>([]);
 
   useEffect(() => {
-    const curSlice = latestSliceRef.current;
-    if (!curSlice || !terrainSliceKey) {
-      setTerrainProfile(null);
-      return;
-    }
+    latestCoordsRef.current = sliceData?.coords ?? [];
+  }, [sliceData]);
+
+  const lowestBeamKmRef = useRef<Float32Array | null>(null);
+  useEffect(() => {
+    lowestBeamKmRef.current = sliceData?.lowestBeamKm ?? null;
+  }, [sliceData]);
+
+  useEffect(() => {
+    if (!terrainSliceKey) return undefined;
+    const coords = latestCoordsRef.current;
+    const lowestBeamKm = lowestBeamKmRef.current;
+    if (coords.length === 0 || !lowestBeamKm) return undefined;
     const ctrl = new AbortController();
-    fetchTerrainProfileAlongCoords(curSlice.coords, curSlice.lowestBeamKm, ctrl.signal)
+    fetchTerrainProfileAlongCoords(coords, lowestBeamKm, ctrl.signal)
       .then((res) => {
-        if (!ctrl.signal.aborted) setTerrainProfile(res);
+        if (!ctrl.signal.aborted) setTerrainState({ key: terrainSliceKey, result: res });
       })
       .catch(() => {
-        if (!ctrl.signal.aborted) setTerrainProfile(null);
+        if (!ctrl.signal.aborted) setTerrainState({ key: terrainSliceKey, result: null });
       });
     return () => ctrl.abort();
   }, [terrainSliceKey]);
+
+  const terrainProfile = terrainState.key === terrainSliceKey ? terrainState.result : null;
+  const activeHover = sliceData ? hoverInfo : null;
 
   const spec = useMemo(() => getMomentColorSpec(moment, palette), [moment, palette]);
 
@@ -168,9 +180,13 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
   // Redraw HiDPI canvas cleanly whenever container resizes (window resize / orientation change)
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !sliceData) return;
-    const ro = new ResizeObserver(() => {
-      setResizeTick((t) => t + 1);
+    if (!canvas || !sliceData) return undefined;
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      setCanvasBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
     });
     ro.observe(canvas);
     return () => ro.disconnect();
@@ -179,7 +195,6 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
   // Clear synced map hover dot whenever panel closes or baseline resets
   useEffect(() => {
     if (!sliceData) {
-      setHoverInfo(null);
       onHoverCoord(null);
     }
   }, [sliceData, onHoverCoord]);
@@ -191,8 +206,8 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const rect = canvas.getBoundingClientRect();
-    const cssW = Math.max(260, Math.round(rect.width));
-    const cssH = Math.max(150, Math.round(rect.height));
+    const cssW = Math.max(260, Math.round(canvasBox.w || rect.width));
+    const cssH = Math.max(150, Math.round(canvasBox.h || rect.height));
 
     if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
       canvas.width = Math.round(cssW * dpr);
@@ -376,9 +391,9 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
     }
 
     // Interactive hover crosshairs
-    if (hoverInfo) {
-      const hx = PAD_L + (hoverInfo.col / colDenom) * plotW;
-      const hy = PAD_T + plotH * (1 - hoverInfo.altKm / safeMaxAlt);
+    if (activeHover) {
+      const hx = PAD_L + (activeHover.col / colDenom) * plotW;
+      const hy = PAD_T + plotH * (1 - activeHover.altKm / safeMaxAlt);
       ctx.save();
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
       ctx.lineWidth = 1;
@@ -398,7 +413,7 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
     }
 
     ctx.restore();
-  }, [sliceData, rasterCanvas, terrainProfile, units, hoverInfo, resizeTick]);
+  }, [sliceData, rasterCanvas, terrainProfile, units, activeHover, canvasBox]);
 
   if (!active || !station) return null;
 
@@ -470,8 +485,8 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
       : null;
 
   const hoverGroundKm =
-    hoverInfo && terrainProfile && hoverInfo.col < terrainProfile.elevationsKm.length
-      ? terrainProfile.elevationsKm[hoverInfo.col]
+    activeHover && terrainProfile && activeHover.col < terrainProfile.elevationsKm.length
+      ? terrainProfile.elevationsKm[activeHover.col]
       : null;
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -584,13 +599,13 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
       </div>
 
       <div className="rhi-stats-row">
-        {hoverInfo ? (
+        {activeHover ? (
           <>
             <span className="rhi-stat-strong">
               Alt{' '}
               {units.distance === 'mi'
-                ? `${(hoverInfo.altKm * KM_TO_KFT).toFixed(1)} kft`
-                : `${hoverInfo.altKm.toFixed(1)} km`}
+                ? `${(activeHover.altKm * KM_TO_KFT).toFixed(1)} kft`
+                : `${activeHover.altKm.toFixed(1)} km`}
             </span>
             {hoverGroundKm !== null && (
               <span>
@@ -603,10 +618,10 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
             <span>
               Dist{' '}
               {units.distance === 'mi'
-                ? `${(hoverInfo.distKm * KM_TO_MI).toFixed(1)} mi`
-                : `${hoverInfo.distKm.toFixed(1)} km`}
+                ? `${(activeHover.distKm * KM_TO_MI).toFixed(1)} mi`
+                : `${activeHover.distKm.toFixed(1)} km`}
             </span>
-            <span className="rhi-stat-val">{formatVal(hoverInfo.value)}</span>
+            <span className="rhi-stat-val">{formatVal(activeHover.value)}</span>
           </>
         ) : (
           <>

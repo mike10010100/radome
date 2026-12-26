@@ -570,8 +570,8 @@ export async function loadRadarStations(): Promise<RadarStation[]> {
         const props = f.properties;
         const coords = f.geometry?.coordinates;
         if (!props?.id || !Array.isArray(coords) || coords.length < 2) continue;
-        const lon = Number(coords[0]);
-        const lat = Number(coords[1]);
+        const lon = coords[0];
+        const lat = coords[1];
         if (
           !Number.isFinite(lat) ||
           !Number.isFinite(lon) ||
@@ -580,10 +580,10 @@ export async function loadRadarStations(): Promise<RadarStation[]> {
         ) {
           continue;
         }
-        const id = String(props.id).trim().toUpperCase();
+        const id = props.id.trim().toUpperCase();
         if (!id || seen.has(id)) continue;
 
-        const rawType = String(props.stationType ?? '').toUpperCase();
+        const rawType = (props.stationType ?? '').toUpperCase();
         // Exclude wind profilers / 5-char test-bed IDs (e.g. ROCO2); keep 4-char WSR-88D and TDWR radars
         if (id.length !== 4 || rawType.includes('PROFILER')) continue;
         const isTdwr = rawType.includes('TDWR') || (id.startsWith('T') && id !== 'TJUA');

@@ -1,4 +1,8 @@
 import * as maplibregl from 'maplibre-gl';
+
+function tileKey(z: number, x: number, y: number): string {
+  return `${z}/${x}/${y}`;
+}
 import {
   PRECIP_CLASS_SHIFT,
   PRECIP_INTENSITY_MASK,
@@ -668,7 +672,6 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
 
     const maxAllowedZ = Math.max(2, Math.min(9, Math.ceil(zoom) + 1));
     const minAllowedZ = Math.max(1, Math.floor(zoom) - 4);
-    const tileKey = (z: number, x: number, y: number) => `${z}/${x}/${y}`;
     const known = new Set<string>();
     const hasDescendant = new Set<string>();
     let minZ = 99;
@@ -1305,7 +1308,7 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
 
     const fieldA = entryA?.packedField;
     const caFieldA = caA?.packedField;
-    const resA = fieldA ? entryA!.resPx : (caA?.resPx ?? 256);
+    const resA = entryA?.packedField ? entryA.resPx : (caA?.resPx ?? 256);
 
     const entryB = isMorphing
       ? getCachedTileField(mode, 256, frameB.isoTime, frameB.iemOffset, z, x, y, winter)

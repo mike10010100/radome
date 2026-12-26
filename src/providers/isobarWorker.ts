@@ -16,7 +16,7 @@ export interface IsobarWorkerResponse {
   error?: string;
 }
 
-self.onmessage = (ev: MessageEvent<IsobarWorkerRequest>) => {
+self.addEventListener('message', (ev: MessageEvent<IsobarWorkerRequest>) => {
   const data = ev.data;
   if (!data || typeof data.requestId !== 'number') return;
   try {
@@ -31,4 +31,4 @@ self.onmessage = (ev: MessageEvent<IsobarWorkerRequest>) => {
     };
     (self as unknown as Worker).postMessage(res);
   }
-};
+});

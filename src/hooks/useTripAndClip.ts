@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import type { TripPickSlot } from '../components/TripPlannerPanel';
 import type { CameraCommand } from '../map/RadarMap';
 import type { SteeringVector } from '../providers/steeringFlow';
-import { evaluateTripCorridor, fetchTripCorridor } from '../providers/tripCorridor';
 import { formatWindCompass } from '../providers/wind';
 import type {
   MeasurePoint,
@@ -227,6 +226,22 @@ export function useTripAndClip({
   const [tripLoading, setTripLoading] = useState(false);
   const [tripError, setTripError] = useState<string | null>(null);
   const [tripActiveWaypointIdx, setTripActiveWaypointIdx] = useState<number | null>(null);
+  const [tripCorridorMod, setTripCorridorMod] = useState<
+    typeof import('../providers/tripCorridor') | null
+  >(null);
+
+  useEffect(() => {
+    if (!tripOpen || tripCorridorMod) return undefined;
+    let active = true;
+    void import('../providers/tripCorridor')
+      .then((mod) => {
+        if (active) setTripCorridorMod(mod);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tripOpen, tripCorridorMod]);
 
   const [clipOpen, setClipOpen] = useState(false);
   const [clipRecording, setClipRecording] = useState(false);
@@ -280,11 +295,11 @@ export function useTripAndClip({
 
   // Fetch OSRM driving route + batched 48h Open-Meteo forecasts whenever both endpoints are set
   useEffect(() => {
-    if (!tripOpen || !tripOrigin || !tripDestination) return undefined;
+    if (!tripOpen || !tripOrigin || !tripDestination || !tripCorridorMod) return undefined;
     return startTripFetchCycle({
       origin: tripOrigin,
       destination: tripDestination,
-      fetcher: fetchTripCorridor,
+      fetcher: tripCorridorMod.fetchTripCorridor,
       setTripLoading,
       setTripError,
       setTripActiveWaypointIdx,
@@ -292,17 +307,25 @@ export function useTripAndClip({
       setTripNowAnchorMs,
       onSuccessFit: fitTripToCamera,
     });
-  }, [tripOpen, tripOrigin, tripDestination, fitTripToCamera]);
+  }, [tripOpen, tripOrigin, tripDestination, tripCorridorMod, fitTripToCamera]);
 
   const effectiveTripLoading = Boolean(tripOpen && tripOrigin && tripDestination && tripLoading);
   const effectiveTripRaw = tripOrigin && tripDestination ? tripRaw : null;
   const effectiveTripError = tripOrigin && tripDestination ? tripError : null;
 
   const tripEvaluation = useMemo(() => {
-    if (!tripOpen || !effectiveTripRaw) return null;
+    if (!tripOpen || !effectiveTripRaw || !tripCorridorMod) return null;
     const departMs = tripNowAnchorMs + tripDepartOffsetHours * 3600_000;
-    return evaluateTripCorridor(effectiveTripRaw, departMs, alertsList, units);
-  }, [tripOpen, effectiveTripRaw, tripNowAnchorMs, tripDepartOffsetHours, alertsList, units]);
+    return tripCorridorMod.evaluateTripCorridor(effectiveTripRaw, departMs, alertsList, units);
+  }, [
+    tripOpen,
+    effectiveTripRaw,
+    tripCorridorMod,
+    tripNowAnchorMs,
+    tripDepartOffsetHours,
+    alertsList,
+    units,
+  ]);
 
   const clearMeasure = useCallback(() => {
     setMeasureMode(false);

@@ -171,6 +171,7 @@ export function sampleSteeringVectorAt(
     hourFloat?: number;
     fallbackPointWind?: PointSteeringFallback | null;
     maxCellRadiusKm?: number;
+    stormTracks?: StormTracksBundle | null;
   } = {},
 ): SteeringVector | null {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90) return null;
@@ -184,12 +185,13 @@ export function sampleSteeringVectorAt(
       : 160;
 
   // 1. Live NEXRAD Storm Cells (actual tracked storm motion, only for live/near-term hourFloat <= 1)
-  if (sharedStormTracks && sharedStormTracks.cells.length > 0 && hourFloat <= 1.0) {
+  const tracks = opts.stormTracks ?? sharedStormTracks;
+  if (tracks && tracks.cells.length > 0 && hourFloat <= 1.0) {
     const nearby: Array<{ distKm: number; uMs: number; vMs: number }> = [];
     const latMargin = maxRadiusKm / 110;
     const lonMargin = maxRadiusKm / (110 * Math.max(0.25, Math.cos(lat * DEG2RAD)));
 
-    for (const c of sharedStormTracks.cells) {
+    for (const c of tracks.cells) {
       if (
         !Number.isFinite(c.speedKt) ||
         c.speedKt < 5 ||

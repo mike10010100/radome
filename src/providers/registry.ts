@@ -356,12 +356,15 @@ let jmaManifestFetchedAtMs = 0;
 let jmaManifestFailedUntilMs = 0;
 let jmaManifestInflight: Promise<void> | null = null;
 
+function padTwo(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
 function formatJmaStamp(ms: number): string {
   const d = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, '0');
   return (
-    `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}` +
-    `${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`
+    `${d.getUTCFullYear()}${padTwo(d.getUTCMonth() + 1)}${padTwo(d.getUTCDate())}` +
+    `${padTwo(d.getUTCHours())}${padTwo(d.getUTCMinutes())}${padTwo(d.getUTCSeconds())}`
   );
 }
 

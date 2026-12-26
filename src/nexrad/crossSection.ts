@@ -104,8 +104,8 @@ export function collectSweepsForCrossSection(
   for (const grp of groups) {
     const winner =
       rawMoment === 'VEL' || rawMoment === 'SW'
-        ? [...grp].sort((a, b) => (b.nyquistMs ?? 0) - (a.nyquistMs ?? 0))[0]
-        : [...grp].sort(
+        ? grp.toSorted((a, b) => (b.nyquistMs ?? 0) - (a.nyquistMs ?? 0))[0]
+        : grp.toSorted(
             (a, b) =>
               (b.moments[rawMoment]?.gateCount ?? 0) - (a.moments[rawMoment]?.gateCount ?? 0),
           )[0];

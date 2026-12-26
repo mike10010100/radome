@@ -265,9 +265,9 @@ export async function fetchTripCorridor(
       destination,
       waypoints: cached.waypoints.map((wp, idx) =>
         idx === 0
-          ? { ...wp, label: origin.label }
+          ? Object.assign({}, wp, { label: origin.label })
           : idx === cached.waypoints.length - 1
-            ? { ...wp, label: destination.label }
+            ? Object.assign({}, wp, { label: destination.label })
             : wp,
       ),
     };
@@ -357,7 +357,7 @@ export async function fetchTripCorridor(
   if (!omRes.ok) {
     throw new Error('Unable to load weather forecast along this route right now.');
   }
-  const omJson = await safeParseJson<unknown>(omRes);
+  const omJson = await safeParseJson(omRes);
   const omList: Array<Record<string, unknown>> = Array.isArray(omJson)
     ? (omJson as Array<Record<string, unknown>>)
     : omJson && typeof omJson === 'object'
@@ -374,10 +374,7 @@ export async function fetchTripCorridor(
       item?.hourly && typeof item.hourly === 'object'
         ? (item.hourly as Record<string, unknown>)
         : undefined;
-    return {
-      ...wp,
-      hourly: parseHourlySlice(hourlyObj),
-    };
+    return Object.assign({}, wp, { hourly: parseHourlySlice(hourlyObj) });
   });
 
   const bundle: TripCorridorRaw = {

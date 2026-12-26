@@ -84,7 +84,7 @@ export function AirColumnCard(props: AirColumnCardProps) {
     ) {
       set.add(analysis.hazard.peakHourIdx);
     }
-    return Array.from(set).sort((a, b) => a - b);
+    return Array.from(set).toSorted((a, b) => a - b);
   }, [airColumn.length, analysis.hazard]);
 
   // Thermal profile temperature bounds across selected column (ensuring 0°C visibility near freezing)
@@ -229,7 +229,10 @@ export function AirColumnCard(props: AirColumnCardProps) {
 
     const scale = maxR / maxRingKt;
     const svgPts = pts.map((p) => ({
-      ...p,
+      uKt: p.uKt,
+      vKt: p.vKt,
+      spdKt: p.spdKt,
+      label: p.label,
       x: cx + p.uKt * scale,
       y: cy - p.vKt * scale,
     }));
@@ -408,7 +411,7 @@ export function AirColumnCard(props: AirColumnCardProps) {
                   ((tC - thermalGeo.minT) / (thermalGeo.maxT - thermalGeo.minT)) * thermalGeo.plotW;
                 return (
                   <text
-                    key={`xt-${i}`}
+                    key={`xt-${tC}`}
                     x={tx}
                     y={thermalGeo.H - 5}
                     textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}

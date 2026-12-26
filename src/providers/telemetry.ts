@@ -89,7 +89,7 @@ export function reportClientError(
   if (beaconsSent >= MAX_BEACONS_PER_SESSION) return;
 
   // Strip query strings & coordinate-like decimals for strict zero-PII hygiene
-  const message = String(rawMessage ?? '')
+  const message = (rawMessage ?? '')
     .replace(/\?[^\s]*/g, '')
     .replace(/-?\d{1,3}\.\d{3,}/g, '<num>')
     .trim()
@@ -127,35 +127,35 @@ export function reportClientError(
   }
 }
 
+function handleWindowError(ev: ErrorEvent): void {
+  const src = ev.filename ? ev.filename.split('/').pop() : '';
+  const msg = ev.message || (ev.error instanceof Error ? ev.error.message : 'Uncaught error');
+  const detail = src ? `${msg} (${src}:${ev.lineno ?? 0})` : msg;
+  reportClientError('js_error', detail);
+}
+
+function handleUnhandledRejection(ev: PromiseRejectionEvent): void {
+  const reason = ev.reason;
+  const msg =
+    reason instanceof Error
+      ? `${reason.name}: ${reason.message}`
+      : typeof reason === 'string'
+        ? reason
+        : 'Unhandled promise rejection';
+  reportClientError('unhandled_rejection', msg);
+}
+
 /**
  * Installs global uncaught error & unhandled rejection listeners (returns cleanup callback).
  */
 export function initErrorTelemetry(): () => void {
   if (typeof window === 'undefined') return () => {};
 
-  const onError = (ev: ErrorEvent) => {
-    const src = ev.filename ? ev.filename.split('/').pop() : '';
-    const msg = ev.message || (ev.error instanceof Error ? ev.error.message : 'Uncaught error');
-    const detail = src ? `${msg} (${src}:${ev.lineno ?? 0})` : msg;
-    reportClientError('js_error', detail);
-  };
-
-  const onRejection = (ev: PromiseRejectionEvent) => {
-    const reason = ev.reason;
-    const msg =
-      reason instanceof Error
-        ? `${reason.name}: ${reason.message}`
-        : typeof reason === 'string'
-          ? reason
-          : 'Unhandled promise rejection';
-    reportClientError('unhandled_rejection', msg);
-  };
-
-  window.addEventListener('error', onError);
-  window.addEventListener('unhandledrejection', onRejection);
+  window.addEventListener('error', handleWindowError);
+  window.addEventListener('unhandledrejection', handleUnhandledRejection);
   return () => {
-    window.removeEventListener('error', onError);
-    window.removeEventListener('unhandledrejection', onRejection);
+    window.removeEventListener('error', handleWindowError);
+    window.removeEventListener('unhandledrejection', handleUnhandledRejection);
   };
 }
 

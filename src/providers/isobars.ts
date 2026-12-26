@@ -401,7 +401,7 @@ function detectPressureCenters(
   const filterByKind = (kind: 'H' | 'L'): PressureCenterCandidate[] => {
     const list = candidates
       .filter((c) => c.kind === kind)
-      .sort((a, b) => (kind === 'H' ? b.hpa - a.hpa : a.hpa - b.hpa));
+      .toSorted((a, b) => (kind === 'H' ? b.hpa - a.hpa : a.hpa - b.hpa));
     const kept: PressureCenterCandidate[] = [];
     for (const item of list) {
       const tooClose = kept.some(

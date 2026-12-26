@@ -1,5 +1,5 @@
 import type { MutableRefObject } from 'react';
-import type { DualPaneSyncBus } from '../components/SplitRadarPane';
+import type { DualPaneSyncBus } from '../utils/dualPaneSync';
 import type { Level2ScanRef } from '../nexrad/s3Client';
 import type { SteeringVector } from '../providers/steeringFlow';
 import type {
