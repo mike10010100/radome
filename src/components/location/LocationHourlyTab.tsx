@@ -20,12 +20,14 @@ import type {
   BuoyObservation,
   CompositeMode,
   HourlyForecastPoint,
+  MetarObservation,
   PointWeather,
   RadarStation,
   UnitPreferences,
 } from '../../types/radar';
 import { AirColumnCard } from '../AirColumnCard';
 import { LocationMarineCard } from './LocationMarineCard';
+import { LocationMetarCard } from './LocationMetarCard';
 import {
   fmtDist,
   fmtLiquid,
@@ -40,7 +42,9 @@ import {
 interface LocationHourlyTabProps {
   weather: PointWeather;
   selectedBuoy: BuoyObservation | null;
+  selectedMetar: MetarObservation | null;
   wavesEnabled: boolean;
+  metarsEnabled: boolean;
   compositeMode: CompositeMode;
   units: UnitPreferences;
   nowMs: number;
@@ -152,7 +156,9 @@ export function LocationHourlyTab(props: LocationHourlyTabProps) {
   const {
     weather,
     selectedBuoy,
+    selectedMetar,
     wavesEnabled,
+    metarsEnabled,
     compositeMode,
     units,
     nowMs,
@@ -181,6 +187,14 @@ export function LocationHourlyTab(props: LocationHourlyTabProps) {
         weather={weather}
         selectedBuoy={selectedBuoy}
         wavesEnabled={wavesEnabled}
+        units={units}
+        nowMs={nowMs}
+      />
+
+      <LocationMetarCard
+        weather={weather}
+        selectedMetar={selectedMetar}
+        metarsEnabled={metarsEnabled}
         units={units}
         nowMs={nowMs}
       />

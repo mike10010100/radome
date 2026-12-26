@@ -27,6 +27,7 @@ import type {
   BasemapStyle,
   BuoyObservation,
   MarineGrid,
+  MetarObservation,
   OverlayState,
   RadarQualityState,
   ResolvedTheme,
@@ -34,6 +35,7 @@ import type {
   TemperatureGrid,
   TimelineFrame,
   UnitPreferences,
+  WeatherFrontsBundle,
   WindAltitude,
   WindGrid,
 } from '../types/radar';
@@ -728,6 +730,137 @@ function createTempRefreshController(deps: {
   };
 }
 
+function createFrontsRefreshController(deps: {
+  map: maplibregl.Map;
+  frontsBundleRef: { current: WeatherFrontsBundle | null };
+  frontsAbortRef: { current: AbortController | null };
+  getLatest: () => RadarMapProps;
+}) {
+  return (cur: {
+    frontsEnabled?: boolean;
+    isobarsEnabled: boolean;
+    theme: ResolvedTheme;
+    basemap: BasemapStyle;
+  }) => {
+    const mapTheme: ResolvedTheme = cur.basemap === 'vector' ? cur.theme : 'dark';
+    const enabled = Boolean(cur.frontsEnabled);
+    if (!enabled) {
+      deps.frontsAbortRef.current?.abort();
+      deps.frontsAbortRef.current = null;
+      if (deps.frontsBundleRef.current) {
+        void import('./frontSprites').then(({ applyFrontsToMap }) =>
+          applyFrontsToMap(deps.map, null, false, false, mapTheme),
+        );
+      }
+      return;
+    }
+
+    if (deps.frontsBundleRef.current) {
+      const cached = deps.frontsBundleRef.current;
+      void import('./frontSprites').then(({ applyFrontsToMap }) => {
+        const latest = deps.getLatest();
+        const latestTheme: ResolvedTheme = latest.basemap === 'vector' ? latest.theme : 'dark';
+        applyFrontsToMap(
+          deps.map,
+          cached,
+          Boolean(latest.frontsEnabled),
+          !latest.isobarsEnabled,
+          latestTheme,
+        );
+      });
+      return;
+    }
+
+    deps.frontsAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    deps.frontsAbortRef.current = ctrl;
+
+    void Promise.all([import('../providers/frontsAndMetars'), import('./frontSprites')])
+      .then(async ([{ fetchWpcFrontsBundle }, { applyFrontsToMap }]) => {
+        const bundle = await fetchWpcFrontsBundle(ctrl.signal);
+        if (ctrl.signal.aborted || !bundle) return;
+        deps.frontsBundleRef.current = bundle;
+        const latest = deps.getLatest();
+        const latestTheme: ResolvedTheme = latest.basemap === 'vector' ? latest.theme : 'dark';
+        applyFrontsToMap(
+          deps.map,
+          bundle,
+          Boolean(latest.frontsEnabled),
+          !latest.isobarsEnabled,
+          latestTheme,
+        );
+      })
+      .catch(() => {});
+  };
+}
+
+function createMetarsRefreshController(deps: {
+  map: maplibregl.Map;
+  metarsRef: { current: MetarObservation[] };
+  metarsByIdRef: { current: Map<string, MetarObservation> };
+  metarsAbortRef: { current: AbortController | null };
+  getLatest: () => RadarMapProps;
+}) {
+  return (cur: {
+    metarsEnabled?: boolean;
+    units: UnitPreferences;
+    theme: ResolvedTheme;
+    basemap: BasemapStyle;
+  }) => {
+    const mapTheme: ResolvedTheme = cur.basemap === 'vector' ? cur.theme : 'dark';
+    if (!cur.metarsEnabled) {
+      deps.metarsAbortRef.current?.abort();
+      deps.metarsAbortRef.current = null;
+      if (deps.metarsRef.current.length > 0) {
+        void import('./frontSprites').then(({ applyMetarsToMap }) =>
+          applyMetarsToMap(deps.map, null, false, mapTheme),
+        );
+      }
+      return;
+    }
+
+    const b = deps.map.getBounds();
+    const vp = {
+      west: b.getWest(),
+      south: b.getSouth(),
+      east: b.getEast(),
+      north: b.getNorth(),
+    };
+    const zoom = deps.map.getZoom();
+
+    deps.metarsAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    deps.metarsAbortRef.current = ctrl;
+
+    void Promise.all([import('../providers/frontsAndMetars'), import('./frontSprites')])
+      .then(async ([{ buildMetarsGeoJson, fetchViewportMetars }, { applyMetarsToMap }]) => {
+        if (deps.metarsRef.current.length > 0) {
+          applyMetarsToMap(
+            deps.map,
+            buildMetarsGeoJson(deps.metarsRef.current, cur.units),
+            true,
+            mapTheme,
+          );
+        }
+        const obs = await fetchViewportMetars(vp, zoom, ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        deps.metarsRef.current = obs;
+        const byId = new Map<string, MetarObservation>();
+        for (const m of obs) byId.set(m.id, m);
+        deps.metarsByIdRef.current = byId;
+        const latest = deps.getLatest();
+        const latestTheme: ResolvedTheme = latest.basemap === 'vector' ? latest.theme : 'dark';
+        applyMetarsToMap(
+          deps.map,
+          buildMetarsGeoJson(obs, latest.units),
+          Boolean(latest.metarsEnabled),
+          latestTheme,
+        );
+      })
+      .catch(() => {});
+  };
+}
+
 function getCompassDisplayState(isRotated: boolean, isPitched: boolean) {
   if (isRotated) {
     return {
@@ -1123,6 +1256,8 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     windEnabled,
     windAltitude,
     isobarsEnabled,
+    frontsEnabled = false,
+    metarsEnabled = false,
     wavesEnabled,
     tempEnabled,
     units,
@@ -1212,6 +1347,11 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
   const buoysRef = useRef<BuoyObservation[]>([]);
   const buoysByIdRef = useRef<Map<string, BuoyObservation>>(new Map());
   const buoysAbortRef = useRef<AbortController | null>(null);
+  const frontsBundleRef = useRef<WeatherFrontsBundle | null>(null);
+  const frontsAbortRef = useRef<AbortController | null>(null);
+  const metarsRef = useRef<MetarObservation[]>([]);
+  const metarsByIdRef = useRef<Map<string, MetarObservation>>(new Map());
+  const metarsAbortRef = useRef<AbortController | null>(null);
   const isobarWorkerRef = useRef<Worker | null>(null);
   const isobarReqIdRef = useRef(0);
   const isobarBundleRef = useRef<IsobarGeoJsonBundle | null>(null);
@@ -1240,6 +1380,22 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
   const refreshWindRef = useRef<(input: WindRefreshInput) => void>(() => {});
   const refreshMarineRef = useRef<(input: MarineRefreshInput) => void>(() => {});
   const refreshTempRef = useRef<(input: TempRefreshInput) => void>(() => {});
+  const refreshFrontsRef = useRef<
+    (input: {
+      frontsEnabled?: boolean;
+      isobarsEnabled: boolean;
+      theme: ResolvedTheme;
+      basemap: BasemapStyle;
+    }) => void
+  >(() => {});
+  const refreshMetarsRef = useRef<
+    (input: {
+      metarsEnabled?: boolean;
+      units: UnitPreferences;
+      theme: ResolvedTheme;
+      basemap: BasemapStyle;
+    }) => void
+  >(() => {});
   const syncStormColumnsRef = useRef<(input: StormColumnsSyncInput) => void>(() => {});
   const lazyLayerPendingRef = useRef<Set<string>>(new Set());
   const currentStyleKey = `${theme}:${basemap}`;
@@ -1441,6 +1597,23 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     });
     refreshTempRef.current = refreshTemp;
 
+    const refreshFronts = createFrontsRefreshController({
+      map,
+      frontsBundleRef,
+      frontsAbortRef,
+      getLatest: () => latestRef.current,
+    });
+    refreshFrontsRef.current = refreshFronts;
+
+    const refreshMetars = createMetarsRefreshController({
+      map,
+      metarsRef,
+      metarsByIdRef,
+      metarsAbortRef,
+      getLatest: () => latestRef.current,
+    });
+    refreshMetarsRef.current = refreshMetars;
+
     const syncStormColumns = (input: StormColumnsSyncInput) => {
       syncStormColumnsLayer(stormColumnsLayerRef.current, input);
     };
@@ -1463,7 +1636,13 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     evaluateQualityRef.current = evaluateQuality;
 
     map.on('click', (e) => {
-      handleMapClickInteraction(map, e, latestRef.current, buoysByIdRef.current);
+      handleMapClickInteraction(
+        map,
+        e,
+        latestRef.current,
+        buoysByIdRef.current,
+        metarsByIdRef.current,
+      );
     });
 
     map.on('mousemove', (e) => {
@@ -1574,6 +1753,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     const windTimerRef = { current: null as number | null };
     const marineTimerRef = { current: null as number | null };
     const tempTimerRef = { current: null as number | null };
+    const metarsTimerRef = { current: null as number | null };
     const scheduleDebounced = (
       ref: { current: number | null },
       fn: () => void,
@@ -1607,6 +1787,9 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       if (cur.tempEnabled) {
         scheduleDebounced(tempTimerRef, () => refreshTemp(latestRef.current), 650);
       }
+      if (cur.metarsEnabled) {
+        scheduleDebounced(metarsTimerRef, () => refreshMetars(latestRef.current), 550);
+      }
     });
     map.on('idle', () => {
       reportReadiness();
@@ -1625,6 +1808,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         windTimerRef,
         marineTimerRef,
         tempTimerRef,
+        metarsTimerRef,
       ]) {
         clearTimerRef(ref);
       }
@@ -1634,7 +1818,14 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       resizeObserver.disconnect();
       if (gpuSyncRaf) cancelAnimationFrame(gpuSyncRaf);
       if (zoomSettleTimer) window.clearTimeout(zoomSettleTimer);
-      for (const abortRef of [windAbortRef, marineAbortRef, buoysAbortRef, tempAbortRef]) {
+      for (const abortRef of [
+        windAbortRef,
+        marineAbortRef,
+        buoysAbortRef,
+        tempAbortRef,
+        frontsAbortRef,
+        metarsAbortRef,
+      ]) {
         abortRef.current?.abort();
         abortRef.current = null;
       }
@@ -1751,6 +1942,8 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
           refreshWindRef.current(cur);
           refreshMarineRef.current(cur);
           refreshTempRef.current(cur);
+          refreshFrontsRef.current(cur);
+          refreshMetarsRef.current(cur);
           syncStormColumnsRef.current(cur);
           setLoadedStyleKey(`${theme}:${basemap}`);
         };
@@ -2045,6 +2238,18 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       units,
     });
   }, [tempEnabled, theme, basemap, activeFrameIndex, frames, units]);
+
+  // 3b5. Synchronize NOAA WPC Surface Analysis Weather Fronts & High/Low centers
+  useEffect(() => {
+    if (!styleReadyRef.current) return;
+    refreshFrontsRef.current({ frontsEnabled, isobarsEnabled, theme, basemap });
+  }, [frontsEnabled, isobarsEnabled, theme, basemap]);
+
+  // 3b6. Synchronize Global NOAA AWC Live Surface METAR observations
+  useEffect(() => {
+    if (!styleReadyRef.current) return;
+    refreshMetarsRef.current({ metarsEnabled, units, theme, basemap });
+  }, [metarsEnabled, units, theme, basemap]);
 
   const singleWsrMode =
     proMode &&

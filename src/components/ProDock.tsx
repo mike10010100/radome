@@ -37,6 +37,10 @@ interface ProDockProps {
   onChangeWindAltitude: (alt: WindAltitude) => void;
   isobarsEnabled: boolean;
   onToggleIsobars: () => void;
+  frontsEnabled: boolean;
+  onToggleFronts: () => void;
+  metarsEnabled: boolean;
+  onToggleMetars: () => void;
   tempEnabled: boolean;
   onToggleTemp: () => void;
   wavesEnabled: boolean;
@@ -147,6 +151,10 @@ export function ProDock(props: ProDockProps) {
     onChangeWindAltitude,
     isobarsEnabled,
     onToggleIsobars,
+    frontsEnabled,
+    onToggleFronts,
+    metarsEnabled,
+    onToggleMetars,
     tempEnabled,
     onToggleTemp,
     wavesEnabled,
@@ -415,6 +423,10 @@ export function ProDock(props: ProDockProps) {
         onChangeWindAltitude={onChangeWindAltitude}
         isobarsEnabled={isobarsEnabled}
         onToggleIsobars={onToggleIsobars}
+        frontsEnabled={frontsEnabled}
+        onToggleFronts={onToggleFronts}
+        metarsEnabled={metarsEnabled}
+        onToggleMetars={onToggleMetars}
         tempEnabled={tempEnabled}
         onToggleTemp={onToggleTemp}
         wavesEnabled={wavesEnabled}

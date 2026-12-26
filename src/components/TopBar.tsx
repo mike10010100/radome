@@ -56,6 +56,10 @@ interface TopBarProps {
   onChangeSatelliteMode: (mode: SatelliteMode) => void;
   isobarsEnabled: boolean;
   onToggleIsobars: () => void;
+  frontsEnabled: boolean;
+  onToggleFronts: () => void;
+  metarsEnabled: boolean;
+  onToggleMetars: () => void;
   tempEnabled: boolean;
   onToggleTemp: () => void;
   wavesEnabled: boolean;
@@ -140,6 +144,10 @@ export function TopBar(props: TopBarProps) {
     onChangeSatelliteMode,
     isobarsEnabled,
     onToggleIsobars,
+    frontsEnabled,
+    onToggleFronts,
+    metarsEnabled,
+    onToggleMetars,
     tempEnabled,
     onToggleTemp,
     wavesEnabled,
@@ -278,6 +286,10 @@ export function TopBar(props: TopBarProps) {
         onToggleTemp={onToggleTemp}
         wavesEnabled={wavesEnabled}
         onToggleWaves={onToggleWaves}
+        frontsEnabled={frontsEnabled}
+        onToggleFronts={onToggleFronts}
+        metarsEnabled={metarsEnabled}
+        onToggleMetars={onToggleMetars}
         telemetryEnabled={telemetryEnabled}
         onToggleTelemetry={onToggleTelemetry}
       />

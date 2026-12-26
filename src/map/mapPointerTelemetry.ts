@@ -20,6 +20,7 @@ import type {
   BuoyObservation,
   CursorTelemetry,
   MarineGrid,
+  MetarObservation,
   SingleSiteProduct,
   TemperatureGrid,
   WindGrid,
@@ -27,6 +28,7 @@ import type {
 import {
   ALERTS_FILL,
   BUOYS_DOT,
+  METARS_DOT,
   STATIONS_DOT,
   STATIONS_GLOW,
   STORM_CELLS_DOT,
@@ -95,11 +97,31 @@ function tryHandleStationOrBuoyClick(
   return false;
 }
 
+function tryHandleMetarClick(
+  map: maplibregl.Map,
+  point: maplibregl.Point,
+  cur: RadarMapProps,
+  metarsById: Map<string, MetarObservation>,
+): boolean {
+  if (!cur.metarsEnabled || !map.getLayer(METARS_DOT)) return false;
+  const metarId = queryTopFeatureId(map, point, [METARS_DOT]);
+  const metar = metarId ? metarsById.get(metarId) : undefined;
+  if (!metar) return false;
+  cur.onSelectStormCell(null);
+  if (cur.onSelectMetar) {
+    cur.onSelectMetar(metar);
+  } else {
+    cur.onMapClick(metar.lat, metar.lon);
+  }
+  return true;
+}
+
 export function handleMapClickInteraction(
   map: maplibregl.Map,
   e: maplibregl.MapMouseEvent,
   cur: RadarMapProps,
   buoysById: Map<string, BuoyObservation>,
+  metarsById?: Map<string, MetarObservation>,
 ): void {
   if (cur.rhiMode && !cur.rhiBaseline) {
     cur.onRhiClick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng });
@@ -124,6 +146,7 @@ export function handleMapClickInteraction(
   }
 
   if (tryHandleStationOrBuoyClick(map, e.point, cur, buoysById)) return;
+  if (metarsById && tryHandleMetarClick(map, e.point, cur, metarsById)) return;
 
   if (cur.overlays.nwsAlerts && map.getLayer(ALERTS_FILL)) {
     const alertId = queryTopFeatureId(map, e.point, [ALERTS_FILL]);
@@ -146,6 +169,9 @@ function getInteractiveHoverLayers(map: maplibregl.Map, cur: RadarMapProps): str
   if (map.getLayer(STATIONS_DOT)) layers.push(STATIONS_DOT);
   if (cur.wavesEnabled && map.getLayer(BUOYS_DOT)) {
     layers.push(BUOYS_DOT);
+  }
+  if (cur.metarsEnabled && map.getLayer(METARS_DOT)) {
+    layers.push(METARS_DOT);
   }
   if (cur.overlays.nwsAlerts && map.getLayer(ALERTS_FILL)) {
     layers.push(ALERTS_FILL);

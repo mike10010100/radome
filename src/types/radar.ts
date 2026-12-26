@@ -153,6 +153,39 @@ export interface BuoyObservation {
   waterTempC: number | null;
 }
 
+export type FrontKind = 'cold' | 'warm' | 'stationary' | 'occluded' | 'trough' | 'dryline';
+
+export interface WeatherFrontsBundle {
+  frontsGeoJson: GeoJSON.FeatureCollection;
+  centersGeoJson: GeoJSON.FeatureCollection;
+  validLabel: string | null;
+  fetchedAtMs: number;
+}
+
+export type FlightCategory = 'VFR' | 'MVFR' | 'IFR' | 'LIFR' | 'UNKNOWN';
+
+export interface MetarObservation {
+  id: string;
+  lat: number;
+  lon: number;
+  timeIso: string;
+  rawText: string;
+  tempC: number | null;
+  dewpointC: number | null;
+  windDirDeg: number | null;
+  windSpeedKt: number | null;
+  windGustKt: number | null;
+  visibilityMi: string | null;
+  altimInHg: number | null;
+  seaLevelPressureMb: number | null;
+  wxString: string | null;
+  skyCover: string | null;
+  ceilingFt: number | null;
+  flightCategory: FlightCategory;
+  elevationM: number | null;
+  priority: number;
+}
+
 export interface PointMarineSummary {
   waveHeightM: number;
   waveDirDeg: number | null;

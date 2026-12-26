@@ -523,6 +523,56 @@ body,
   flex-shrink: 0;
 }
 
+.active-overlay-pill.is-fronts {
+  border-color: rgba(192, 132, 252, 0.45);
+}
+
+.active-overlay-pill.is-fronts > svg {
+  color: light-dark(#7c3aed, #c084fc);
+  flex-shrink: 0;
+}
+
+.active-overlay-pill.is-metars {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+.active-overlay-pill.is-metars > svg {
+  color: light-dark(#15803d, #4ade80);
+  flex-shrink: 0;
+}
+
+.overlay-swatch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.overlay-swatch-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.overlay-swatch-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.overlay-swatch-line {
+  width: 11px;
+  height: 3px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
 .wave-legend-title {
   font-size: 11px;
   font-weight: 700;

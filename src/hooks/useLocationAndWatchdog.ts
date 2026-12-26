@@ -27,6 +27,7 @@ import { fetchPointWeather } from '../providers/weather';
 import type {
   AlertWatchdogRules,
   BuoyObservation,
+  MetarObservation,
   PointWeather,
   RadarStation,
   SavedLocation,
@@ -187,6 +188,7 @@ export function useLocationAndWatchdog({
   const [stormTracksBundle, setStormTracksBundle] = useState<StormTracksBundle | null>(null);
   const [selectedStormCell, setSelectedStormCell] = useState<StormCellAttribute | null>(null);
   const [selectedBuoy, setSelectedBuoy] = useState<BuoyObservation | null>(null);
+  const [selectedMetar, setSelectedMetar] = useState<MetarObservation | null>(null);
 
   const [pointWeather, setPointWeather] = useState<PointWeather | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
@@ -333,6 +335,7 @@ export function useLocationAndWatchdog({
     setWeatherLoading(false);
     setSelectedStormCell(null);
     setSelectedBuoy(null);
+    setSelectedMetar(null);
     setPointWeather(null);
     setSelectedPin(null);
     setWeatherError(null);
@@ -344,6 +347,7 @@ export function useLocationAndWatchdog({
       lon: number,
       labelOverride?: string,
       buoyOverride: BuoyObservation | null = null,
+      metarOverride: MetarObservation | null = null,
     ) => {
       if (!isValidCoords(lat, lon)) return;
       const settingsPop = document.getElementById('baric-settings-popover');
@@ -356,6 +360,7 @@ export function useLocationAndWatchdog({
       onMarkUrlDirty();
       setSelectedStormCell(null);
       setSelectedBuoy(buoyOverride);
+      setSelectedMetar(metarOverride);
       setSelectedPin({ lat, lon });
       setWeatherLoading(true);
       setWeatherError(null);
@@ -680,6 +685,7 @@ export function useLocationAndWatchdog({
     stormTracksBundle,
     selectedStormCell: stormTracksEnabled ? selectedStormCell : null,
     selectedBuoy,
+    selectedMetar,
     pointWeather,
     weatherLoading,
     weatherError,

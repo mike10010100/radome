@@ -30,6 +30,8 @@ export interface ParsedUrlState {
   windEnabled?: boolean;
   windAltitude?: WindAltitude;
   isobarsEnabled?: boolean;
+  frontsEnabled?: boolean;
+  metarsEnabled?: boolean;
   wavesEnabled?: boolean;
   tempEnabled?: boolean;
   futureEnabled?: boolean;
@@ -72,6 +74,8 @@ export interface ShareableAppState {
   windEnabled: boolean;
   windAltitude: WindAltitude;
   isobarsEnabled: boolean;
+  frontsEnabled?: boolean;
+  metarsEnabled?: boolean;
   wavesEnabled: boolean;
   tempEnabled: boolean;
   futureEnabled: boolean;
@@ -290,6 +294,12 @@ function parseOverlayParams(params: URLSearchParams, out: ParsedUrlState): void 
   applyBoolField(params, 'iso', out, (v) => {
     out.isobarsEnabled = v;
   });
+  applyBoolField(params, 'fronts', out, (v) => {
+    out.frontsEnabled = v;
+  });
+  applyBoolField(params, 'metars', out, (v) => {
+    out.metarsEnabled = v;
+  });
   applyBoolField(params, 'waves', out, (v) => {
     out.wavesEnabled = v;
   });
@@ -502,6 +512,8 @@ function appendOverlayParams(parts: string[], state: ShareableAppState): void {
   if (state.proMode) parts.push('nerd=1');
   if (state.windEnabled) parts.push(`wind=${state.windAltitude}`);
   if (state.isobarsEnabled) parts.push('iso=1');
+  if (state.frontsEnabled) parts.push('fronts=1');
+  if (state.metarsEnabled) parts.push('metars=1');
   if (state.wavesEnabled) parts.push('waves=1');
   if (state.tempEnabled) parts.push('temp=1');
   if (state.futureEnabled) parts.push('f=1');
