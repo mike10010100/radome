@@ -17,6 +17,7 @@ import { describeWmoCode } from '../providers/weather';
 import type {
   AiEnsembleForecast,
   BuoyObservation,
+  CompositeMode,
   EnsembleModelFilter,
   PointWeather,
   RadarStation,
@@ -35,6 +36,7 @@ interface LocationDrawerProps {
   precipEta: PrecipEtaSummary | null;
   selectedBuoy?: BuoyObservation | null;
   wavesEnabled?: boolean;
+  compositeMode?: CompositeMode;
   isSaved: boolean;
   onToggleSave: () => void;
   onOpenAlertCenter?: () => void;
@@ -304,6 +306,7 @@ export function LocationDrawer(props: LocationDrawerProps) {
     precipEta,
     selectedBuoy = null,
     wavesEnabled = false,
+    compositeMode = 'unified',
     isSaved,
     onToggleSave,
     onOpenAlertCenter,
@@ -518,6 +521,7 @@ export function LocationDrawer(props: LocationDrawerProps) {
               weather={weather}
               selectedBuoy={selectedBuoy}
               wavesEnabled={wavesEnabled}
+              compositeMode={compositeMode}
               units={units}
               nowMs={nowMs}
               dryWindow={dryWindow}

@@ -1281,6 +1281,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       if (styleReadyRef.current) {
         applyZoomLayerVisibility(map, latestRef.current, true);
       }
+      evaluateQuality();
       syncGpuVisibility();
     });
     map.on('move', () => {

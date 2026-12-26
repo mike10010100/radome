@@ -665,8 +665,32 @@ async function recolorCachedField(
   return createImageBitmap(new ImageData(rgba, resPx, resPx));
 }
 
+function clearMainThreadExcludedBounds(
+  ctx: CanvasRenderingContext2D,
+  excludeBounds: Array<{ west: number; south: number; east: number; north: number }>,
+  bbox: [number, number, number, number],
+  resPx: number,
+): void {
+  const [minX, minY, maxX, maxY] = bbox;
+  const spanX = maxX - minX || 1;
+  const spanY = maxY - minY || 1;
+  const shift = 20037508.342789244;
+  for (const b of excludeBounds) {
+    const x0 = Math.max(0, Math.floor((((b.west * shift) / 180 - minX) / spanX) * resPx));
+    const x1 = Math.min(resPx, Math.ceil((((b.east * shift) / 180 - minX) / spanX) * resPx));
+    const nRad = (Math.max(-85, Math.min(85, b.north)) * Math.PI) / 180;
+    const sRad = (Math.max(-85, Math.min(85, b.south)) * Math.PI) / 180;
+    const nY = (Math.log(Math.tan(Math.PI / 4 + nRad / 2)) * shift) / Math.PI;
+    const sY = (Math.log(Math.tan(Math.PI / 4 + sRad / 2)) * shift) / Math.PI;
+    const y0 = Math.max(0, Math.floor(((maxY - nY) / spanY) * resPx));
+    const y1 = Math.min(resPx, Math.ceil(((maxY - sY) / spanY) * resPx));
+    if (x1 > x0 && y1 > y0) ctx.clearRect(x0, y0, x1 - x0, y1 - y0);
+  }
+}
+
 async function fetchMainThreadTaskPixels(
   task: UpstreamTileTask,
+  bbox: [number, number, number, number],
   resPx: number,
   signal: AbortSignal,
 ): Promise<{ pixels: Uint8ClampedArray | null; ok: boolean }> {
@@ -699,6 +723,9 @@ async function fetchMainThreadTaskPixels(
         );
       } else {
         ctx.drawImage(bmp, 0, 0, resPx, resPx);
+      }
+      if (task.excludeBounds && task.excludeBounds.length > 0) {
+        clearMainThreadExcludedBounds(ctx, task.excludeBounds, bbox, resPx);
       }
       return { pixels: ctx.getImageData(0, 0, resPx, resPx).data, ok: true };
     } finally {
@@ -734,6 +761,7 @@ async function renderPassthroughOnMainThread(
 // Fallback main-thread renderer for rare browsers without OffscreenCanvas in Workers
 async function renderOnMainThread(
   tasks: UpstreamTileTask[],
+  bbox: [number, number, number, number],
   resPx: number,
   paletteId: PaletteId,
   signal: AbortSignal,
@@ -748,7 +776,7 @@ async function renderOnMainThread(
   }
 
   const taskResults = await Promise.all(
-    tasks.map((task) => fetchMainThreadTaskPixels(task, resPx, signal)),
+    tasks.map((task) => fetchMainThreadTaskPixels(task, bbox, resPx, signal)),
   );
   if (signal.aborted) {
     throw new DOMException('Aborted', 'AbortError');
@@ -1522,7 +1550,7 @@ async function ensureFieldCached(
         );
       }
 
-      const fallback = await renderOnMainThread(tasks, resPx, paletteId, sharedSignal);
+      const fallback = await renderOnMainThread(tasks, bbox, resPx, paletteId, sharedSignal);
       return finalizeRenderedTile(
         fallback.bitmap,
         fallback.cacheable,

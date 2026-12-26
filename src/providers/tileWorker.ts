@@ -17,7 +17,7 @@ import {
   type HrrrBlendBounds,
   type OpticalFlowPrior,
 } from './opticalFlow';
-import type { UpstreamTileTask } from './registry';
+import type { GeoBounds, UpstreamTileTask } from './registry';
 import { fetchWithTimeout } from '../utils/fetchWithTimeout';
 
 const WORKER_FETCH_TIMEOUT_MS = 12_000;
@@ -95,6 +95,36 @@ function getLuts(paletteId: PaletteId): PaletteLuts {
     lutCache.set(paletteId, cached);
   }
   return cached;
+}
+
+function lonToMercX(lon: number): number {
+  return (lon * ORIGIN_SHIFT) / 180;
+}
+
+function latToMercY(lat: number): number {
+  const rad = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
+  return (Math.log(Math.tan(Math.PI / 4 + rad / 2)) * ORIGIN_SHIFT) / Math.PI;
+}
+
+function clearExcludedBounds(
+  ctx: OffscreenCanvasRenderingContext2D,
+  excludeBounds: GeoBounds[],
+  bbox: [number, number, number, number],
+  size: number,
+): void {
+  const [minX, minY, maxX, maxY] = bbox;
+  const spanX = maxX - minX || 1;
+  const spanY = maxY - minY || 1;
+  for (let i = 0; i < excludeBounds.length; i++) {
+    const b = excludeBounds[i];
+    const x0 = Math.max(0, Math.floor(((lonToMercX(b.west) - minX) / spanX) * size));
+    const x1 = Math.min(size, Math.ceil(((lonToMercX(b.east) - minX) / spanX) * size));
+    const y0 = Math.max(0, Math.floor(((maxY - latToMercY(b.north)) / spanY) * size));
+    const y1 = Math.min(size, Math.ceil(((maxY - latToMercY(b.south)) / spanY) * size));
+    if (x1 > x0 && y1 > y0) {
+      ctx.clearRect(x0, y0, x1 - x0, y1 - y0);
+    }
+  }
 }
 
 function applyCanadaClip(
@@ -301,6 +331,9 @@ async function fetchTaskPixels(
         ctx.restore();
       } else {
         drawBitmap();
+      }
+      if (task.excludeBounds && task.excludeBounds.length > 0) {
+        clearExcludedBounds(ctx, task.excludeBounds, bbox, resPx);
       }
       return { pixels: ctx.getImageData(0, 0, resPx, resPx).data, ok: true };
     } finally {

@@ -1,13 +1,15 @@
 import { formatWaveHeight } from '../providers/marine';
+import { describeRadarCoverageAt } from '../providers/registry';
 import { WIND_ALTITUDES, formatPressure, formatWindCompass } from '../providers/wind';
 import { formatTempDeg, formatWindSpeedKmh } from '../utils/units';
-import type { CursorTelemetry, PrecipType, UnitPreferences } from '../types/radar';
+import type { CompositeMode, CursorTelemetry, PrecipType, UnitPreferences } from '../types/radar';
 
 interface TelemetryBarProps {
   telemetry: CursorTelemetry | null;
   units: UnitPreferences;
   proMode: boolean;
   winterPrecip: boolean;
+  compositeMode?: CompositeMode;
 }
 
 const PRECIP_LABEL: Record<PrecipType, string> = {
@@ -17,7 +19,13 @@ const PRECIP_LABEL: Record<PrecipType, string> = {
   ice: 'Freezing Rain',
 };
 
-export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: TelemetryBarProps) {
+export function TelemetryBar({
+  telemetry,
+  units,
+  proMode,
+  winterPrecip,
+  compositeMode = 'unified',
+}: TelemetryBarProps) {
   if (!telemetry) return null;
 
   const hasWind = telemetry.windSpeedKmh != null && telemetry.windDirectionDeg != null;
@@ -154,6 +162,7 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
   }
 
   const ptype = telemetry.compositePrecipType ?? 'rain';
+  const coverage = describeRadarCoverageAt(telemetry.lat, telemetry.lon, compositeMode);
   const echoTopReadout =
     telemetry.echoTopKft != null && telemetry.echoTopKft >= 1.5
       ? (() => {
@@ -168,7 +177,10 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
   return (
     <div className="telemetry-pill glass-pill" aria-live="off">
       {telemetry.compositeDbz != null && (
-        <span className={`tel-value ${winterPrecip ? `is-${ptype}` : ''}`}>
+        <span
+          className={`tel-value ${winterPrecip ? `is-${ptype}` : ''}`}
+          title={`Precipitation source: ${coverage.agency} (${coverage.resolution})`}
+        >
           ~{telemetry.compositeDbz} dBZ
           {winterPrecip ? ` · ${PRECIP_LABEL[ptype]}` : ''}
         </span>
@@ -220,6 +232,14 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
         </span>
       )}
       {pressureReadout && <span className="tel-pressure">{pressureReadout}</span>}
+      {(proMode || telemetry.compositeDbz != null) && (
+        <span
+          className="tel-source"
+          title={`Active radar/satellite coverage: ${coverage.resolution}`}
+        >
+          {coverage.agency}
+        </span>
+      )}
       <span className="tel-coords">
         {latStr}, {lonStr}
       </span>
