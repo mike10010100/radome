@@ -23,8 +23,10 @@ export interface UpstreamTileTask {
   isFallback?: boolean;
   /** Explicit multi-tier merge priority: 0 = primary agency, 1 = regional community radar fill, 2 = global satellite fallback */
   fillTier?: 0 | 1 | 2;
-  /** Optional normalized [0..1] crop rect when overzooming a capped-maxzoom parent tile (e.g., RainViewer or CMORPH2 at z > 7) */
+  /** Optional normalized [0..1] crop rect when overzooming a capped-maxzoom parent tile (e.g., RainViewer, JMA, or CMORPH2) */
   sourceCrop?: { sx: number; sy: number; sw: number; sh: number };
+  /** Geographic boxes masked out of fallback/regional tiles so direct national ground radar stays crisp with zero satellite bleed */
+  excludeBounds?: GeoBounds[];
   passthrough?: boolean;
   clipToCanada?: boolean;
 }
@@ -523,15 +525,48 @@ function tileCanHaveRainViewer(geo: GeoBounds): boolean {
   return false;
 }
 
-function isDirectNationalDomain(geo: GeoBounds, z: number): boolean {
-  return (
-    intersects(geo, BOUNDS.usConus) ||
-    intersects(geo, BOUNDS.alaska) ||
-    intersects(geo, BOUNDS.hawaii) ||
-    intersects(geo, BOUNDS.carib) ||
-    intersects(geo, BOUNDS.canadaOnly) ||
-    (z >= 3 && intersects(geo, BOUNDS.jma))
-  );
+const DIRECT_NATIONAL_BOXES: GeoBounds[] = [
+  BOUNDS.usConus,
+  BOUNDS.alaska,
+  BOUNDS.hawaii,
+  BOUNDS.carib,
+  BOUNDS.canadaOnly,
+];
+
+const CRISP_GROUND_RADAR_BOXES: GeoBounds[] = [
+  BOUNDS.usConus,
+  BOUNDS.alaska,
+  BOUNDS.hawaii,
+  BOUNDS.carib,
+  BOUNDS.canadaOnly,
+  BOUNDS.europeGroundRadar,
+  BOUNDS.australiaGroundRadar,
+  BOUNDS.koreaGroundRadar,
+];
+
+function isFullyInsideAny(geo: GeoBounds, boxes: GeoBounds[]): boolean {
+  for (let i = 0; i < boxes.length; i++) {
+    if (contains(boxes[i], geo)) return true;
+  }
+  return false;
+}
+
+function collectIntersectingBoxes(geo: GeoBounds, boxes: GeoBounds[]): GeoBounds[] {
+  const out: GeoBounds[] = [];
+  for (let i = 0; i < boxes.length; i++) {
+    if (intersects(geo, boxes[i])) out.push(boxes[i]);
+  }
+  return out;
+}
+
+function isFullyInsideDirectNationalDomain(geo: GeoBounds, z: number): boolean {
+  if (isFullyInsideAny(geo, DIRECT_NATIONAL_BOXES)) return true;
+  return z >= 4 && contains(BOUNDS.jma, geo);
+}
+
+function isFullyInsideCrispGroundDomain(geo: GeoBounds, z: number): boolean {
+  if (isFullyInsideAny(geo, CRISP_GROUND_RADAR_BOXES)) return true;
+  return z >= 4 && contains(BOUNDS.jma, geo);
 }
 
 function isInsideDirectEuroCore(geo: GeoBounds): boolean {
@@ -539,8 +574,28 @@ function isInsideDirectEuroCore(geo: GeoBounds): boolean {
 }
 
 /**
+ * Builds a JMA High-Resolution Precipitation Nowcast task with even-zoom snapping.
+ * JMA's public tile server only publishes even zooms (4, 6, 8, 10) and returns 334-byte
+ * blank transparent PNGs on odd zooms (3, 5, 7, 9); snapping to the nearest even parent
+ * zoom + sourceCrop eliminates zoom-vanishing over Japan and East Asia!
+ */
+function buildJmaTask(z: number, x: number, y: number, timeIso: string): UpstreamTileTask {
+  void fetchJmaTargetTimes();
+  const { basetime, validtime } = resolveJmaStamp(timeIso);
+  const evenZ = Math.min(10, Math.max(4, z - (z % 2)));
+  const oz = computeOverzoomTile(z, x, y, evenZ);
+  return {
+    id: `jma-hrpns-${validtime}`,
+    agency: 'JMA',
+    url: `https://www.jma.go.jp/bosai/jmatile/data/nowc/${basetime}/none/${validtime}/surf/hrpns/${oz.tz}/${oz.tx}/${oz.ty}.png`,
+    decoder: 'jma-hrpns',
+    sourceCrop: oz.sourceCrop,
+  };
+}
+
+/**
  * Returns true when this tile will interleave RainViewer pan-European / global ground radar
- * and the cached RainViewer manifest is missing or stale (zero RainViewer requests for US/CA/JP!).
+ * and the cached RainViewer manifest is missing or stale (zero RainViewer requests when zoomed inside US/CA/JP!).
  */
 export function needsRainViewerManifest(
   mode: CompositeMode,
@@ -550,14 +605,51 @@ export function needsRainViewerManifest(
   timeIso: string,
 ): boolean {
   if (mode !== 'unified' && mode !== 'europe-beta') return false;
-  if (z < 2 || z > 13) return false;
+  if (z < 0 || z > 13) return false;
   if (timeIso.startsWith('hrrr:') || timeIso.startsWith('nowcast:')) return false;
   const now = Date.now();
   if (rvPastCache.length > 0 && now - rvManifestFetchedAtMs < 180_000) return false;
   if (now < rvManifestFailedUntilMs) return false;
   const geo = tileToGeoBounds(z, x, y);
-  if (isDirectNationalDomain(geo, z) || isInsideDirectEuroCore(geo)) return false;
+  if (isFullyInsideDirectNationalDomain(geo, z) || isInsideDirectEuroCore(geo)) return false;
+  return tileCanHaveRainViewer(geo);
+}
+
+function appendRainViewerTask(
+  tasks: UpstreamTileTask[],
+  geo: GeoBounds,
+  z: number,
+  x: number,
+  y: number,
+  timeIso: string,
+  resPx: number,
+  winterPrecip: boolean,
+): boolean {
+  if (z < 0 || z > 13 || isFullyInsideDirectNationalDomain(geo, z) || isInsideDirectEuroCore(geo)) {
+    return false;
+  }
   if (!tileCanHaveRainViewer(geo)) return false;
+  const rvFrame = resolveRainViewerFrame(timeIso);
+  if (!rvFrame) return false;
+
+  const oz = computeOverzoomTile(z, x, y, 7);
+  const rvSize = z > 7 || resPx >= 512 ? 512 : 256;
+  const snowFlag = winterPrecip ? 1 : 0;
+  const hasPrimary = tasks.length > 0;
+  const excluded = collectIntersectingBoxes(geo, DIRECT_NATIONAL_BOXES);
+  if (z >= 4 && intersects(geo, BOUNDS.jma)) excluded.push(BOUNDS.jma);
+
+  tasks.push({
+    id: `rainviewer-${rvFrame.timeMs}`,
+    agency: 'RainViewer',
+    url: `${rvFrame.host}${rvFrame.path}/${rvSize}/${oz.tz}/${oz.tx}/${oz.ty}/2/0_${snowFlag}.png`,
+    decoder: 'rainviewer',
+    isMultiClass: true,
+    fillTier: hasPrimary ? 1 : 0,
+    isFallback: hasPrimary,
+    sourceCrop: oz.sourceCrop,
+    excludeBounds: excluded.length > 0 ? excluded : undefined,
+  });
   return true;
 }
 
@@ -571,56 +663,168 @@ function appendRainViewerAndGlobalTasks(
   resPx: number,
   winterPrecip: boolean,
 ): void {
-  const inDirectNational = isDirectNationalDomain(geo, z);
-  if (inDirectNational) return;
-
-  // Tier 1 (or Tier 0 when no national agency overlaps): RainViewer Pan-European & Global Ground Radar.
-  // Smoothly fills UK, Ireland, France, Spain, Portugal, Italy, Alps, Nordics, Poland, Balkans, AU, KR, etc.
-  // and seamlessly blends across DWD/KNMI/FMI border tiles with zero rectangular box seams!
-  if (z >= 2 && z <= 13 && !isInsideDirectEuroCore(geo) && tileCanHaveRainViewer(geo)) {
-    const rvFrame = resolveRainViewerFrame(timeIso);
-    if (rvFrame) {
-      const oz = computeOverzoomTile(z, x, y, 7);
-      const rvSize = z > 7 || resPx >= 512 ? 512 : 256;
-      const snowFlag = winterPrecip ? 1 : 0;
-      const hasPrimary = tasks.length > 0;
-      tasks.push({
-        id: `rainviewer-${rvFrame.timeMs}`,
-        agency: 'RainViewer',
-        url: `${rvFrame.host}${rvFrame.path}/${rvSize}/${oz.tz}/${oz.tx}/${oz.ty}/2/0_${snowFlag}.png`,
-        decoder: 'rainviewer',
-        isMultiClass: true,
-        fillTier: hasPrimary ? 1 : 0,
-        isFallback: hasPrimary,
-        sourceCrop: oz.sourceCrop,
-      });
-    }
-  }
+  const addedRv = appendRainViewerTask(tasks, geo, z, x, y, timeIso, resPx, winterPrecip);
 
   // Tier 2: Global Satellite-Merged Precipitation Fallback (NOAA CMORPH2 via UW-Madison SSEC RealEarth).
-  // Kept strictly outside crisp continental ground-radar domains (unless RainViewer is unavailable) so
-  // 1-hour coarse satellite accumulation never bleeds over dry European/Australian cities, while open
-  // oceans, South America, Africa, and South/Central Asia stay covered at all zoom levels via sourceCrop!
-  const inCrispGroundDomain =
-    intersects(geo, BOUNDS.europeGroundRadar) ||
-    intersects(geo, BOUNDS.australiaGroundRadar) ||
-    intersects(geo, BOUNDS.koreaGroundRadar);
-  if (
-    z <= 12 &&
-    intersects(geo, BOUNDS.globalCmorph) &&
-    (tasks.length === 0 || !inCrispGroundDomain)
-  ) {
-    const oz = computeOverzoomTile(z, x, y, 7);
-    tasks.push({
-      id: 'cmorph2-global',
-      agency: 'NOAA CMORPH2',
-      url: `https://realearth.ssec.wisc.edu/tiles/c2accum1hr/${oz.tz}/${oz.tx}/${oz.ty}.png`,
-      decoder: 'cmorph2-global',
-      fillTier: 2,
-      isFallback: true,
-      sourceCrop: oz.sourceCrop,
-    });
+  // Skipped only when a tile lies 100% inside a crisp continental ground-radar domain; on coarse or
+  // coastal tiles, `excludeBounds` masks out active ground-radar regions so dry cities never get blurry
+  // 1-hour satellite bleed while oceans, South America, Africa, and Asia stay visible at EVERY zoom!
+  if (z > 12 || !intersects(geo, BOUNDS.globalCmorph)) return;
+  const fullyInCrispGround = isFullyInsideCrispGroundDomain(geo, z);
+  const hasGroundRadar = tasks.length > 0 || addedRv || contains(BOUNDS.canadaOnly, geo);
+  if (fullyInCrispGround && hasGroundRadar) return;
+
+  const excluded = collectIntersectingBoxes(geo, DIRECT_NATIONAL_BOXES);
+  if (z >= 4 && intersects(geo, BOUNDS.jma)) excluded.push(BOUNDS.jma);
+  if (addedRv) {
+    if (intersects(geo, BOUNDS.europeGroundRadar)) excluded.push(BOUNDS.europeGroundRadar);
+    if (intersects(geo, BOUNDS.australiaGroundRadar)) excluded.push(BOUNDS.australiaGroundRadar);
+    if (intersects(geo, BOUNDS.koreaGroundRadar)) excluded.push(BOUNDS.koreaGroundRadar);
   }
+
+  const oz = computeOverzoomTile(z, x, y, 7);
+  tasks.push({
+    id: 'cmorph2-global',
+    agency: 'NOAA CMORPH2',
+    url: `https://realearth.ssec.wisc.edu/tiles/c2accum1hr/${oz.tz}/${oz.tx}/${oz.ty}.png`,
+    decoder: 'cmorph2-global',
+    fillTier: 2,
+    isFallback: true,
+    sourceCrop: oz.sourceCrop,
+    excludeBounds: excluded.length > 0 ? excluded : undefined,
+  });
+}
+
+export interface RadarCoverageSummary {
+  agency: string;
+  resolution: string;
+  tier: 'ground' | 'regional' | 'satellite' | 'none';
+}
+
+function pointInBounds(lat: number, lon: number, b: GeoBounds): boolean {
+  return lon >= b.west && lon <= b.east && lat >= b.south && lat <= b.north;
+}
+
+function isInUsNoaaBounds(lat: number, lon: number): boolean {
+  return (
+    pointInBounds(lat, lon, BOUNDS.usConus) ||
+    pointInBounds(lat, lon, BOUNDS.alaska) ||
+    pointInBounds(lat, lon, BOUNDS.hawaii) ||
+    pointInBounds(lat, lon, BOUNDS.carib)
+  );
+}
+
+const SINGLE_MODE_COVERAGE: Partial<
+  Record<
+    CompositeMode,
+    {
+      match: (lat: number, lon: number) => boolean;
+      inside: RadarCoverageSummary;
+      outsideAgency: string;
+    }
+  >
+> = {
+  'us-iem': {
+    match: (lat, lon) => pointInBounds(lat, lon, BOUNDS.usConus),
+    inside: { agency: 'IEM NEXRAD N0Q', resolution: '1 km US radar', tier: 'ground' },
+    outsideAgency: 'Outside US NEXRAD',
+  },
+  'canada-eccc': {
+    match: (lat, lon) => pointInBounds(lat, lon, BOUNDS.canadaOnly),
+    inside: { agency: 'ECCC GeoMet', resolution: '1 km ground radar', tier: 'ground' },
+    outsideAgency: 'Outside ECCC coverage',
+  },
+  'na-eccc': {
+    match: (lat, lon) => pointInBounds(lat, lon, BOUNDS.ecccNA),
+    inside: { agency: 'ECCC GeoMet', resolution: '1 km ground radar', tier: 'ground' },
+    outsideAgency: 'Outside ECCC coverage',
+  },
+  'japan-jma': {
+    match: (lat, lon) => pointInBounds(lat, lon, BOUNDS.jma),
+    inside: { agency: 'JMA Japan', resolution: '250 m nowcast radar', tier: 'ground' },
+    outsideAgency: 'Outside JMA coverage',
+  },
+  'us-noaa': {
+    match: isInUsNoaaBounds,
+    inside: { agency: 'NOAA MRMS', resolution: '1 km US ground radar', tier: 'ground' },
+    outsideAgency: 'Outside NOAA coverage',
+  },
+  'us-ptype': {
+    match: isInUsNoaaBounds,
+    inside: { agency: 'NOAA MRMS', resolution: '1 km US ground radar', tier: 'ground' },
+    outsideAgency: 'Outside NOAA coverage',
+  },
+};
+
+const REGIONAL_COVERAGE_RULES: Array<{
+  unifiedOnly?: boolean;
+  match: (lat: number, lon: number) => boolean;
+  summary: RadarCoverageSummary;
+}> = [
+  {
+    unifiedOnly: true,
+    match: isInUsNoaaBounds,
+    summary: { agency: 'NOAA MRMS', resolution: '1 km ground radar', tier: 'ground' },
+  },
+  {
+    unifiedOnly: true,
+    match: (lat, lon) => pointInBounds(lat, lon, BOUNDS.canadaOnly),
+    summary: { agency: 'ECCC GeoMet', resolution: '1 km ground radar', tier: 'ground' },
+  },
+  {
+    match: (lat, lon) => pointInBounds(lat, lon, BOUNDS.knmi),
+    summary: { agency: 'KNMI Benelux', resolution: '1 km ground radar', tier: 'ground' },
+  },
+  {
+    match: (lat, lon) => pointInBounds(lat, lon, BOUNDS.dwd),
+    summary: { agency: 'DWD Germany', resolution: '1 km ground radar', tier: 'ground' },
+  },
+  {
+    match: (lat, lon) => pointInBounds(lat, lon, BOUNDS.fmi),
+    summary: { agency: 'FMI Finland', resolution: '1 km ground radar', tier: 'ground' },
+  },
+  {
+    unifiedOnly: true,
+    match: (lat, lon) => pointInBounds(lat, lon, BOUNDS.jma),
+    summary: { agency: 'JMA Japan', resolution: '250 m nowcast radar', tier: 'ground' },
+  },
+  {
+    match: (lat, lon) =>
+      pointInBounds(lat, lon, BOUNDS.europeGroundRadar) ||
+      pointInBounds(lat, lon, BOUNDS.australiaGroundRadar) ||
+      pointInBounds(lat, lon, BOUNDS.koreaGroundRadar),
+    summary: { agency: 'RainViewer', resolution: '1–2 km ground radar', tier: 'regional' },
+  },
+];
+
+/**
+ * Identifies the primary precipitation data source and resolution covering `(lat, lon)`
+ * in the active composite mode so users always know where their radar/satellite pixels come from.
+ */
+export function describeRadarCoverageAt(
+  lat: number,
+  lon: number,
+  mode: CompositeMode = 'unified',
+): RadarCoverageSummary {
+  const singleRule = SINGLE_MODE_COVERAGE[mode];
+  if (singleRule) {
+    return singleRule.match(lat, lon)
+      ? singleRule.inside
+      : { agency: singleRule.outsideAgency, resolution: 'Switch to Global mode', tier: 'none' };
+  }
+
+  for (const rule of REGIONAL_COVERAGE_RULES) {
+    if (rule.unifiedOnly && mode !== 'unified') continue;
+    if (rule.match(lat, lon)) return rule.summary;
+  }
+
+  if (pointInBounds(lat, lon, BOUNDS.globalCmorph)) {
+    const hasRv = RAINVIEWER_COVERAGE_DOMAINS.some((b) => pointInBounds(lat, lon, b));
+    return hasRv
+      ? { agency: 'RainViewer + CMORPH2', resolution: 'Radar + 8 km satellite', tier: 'satellite' }
+      : { agency: 'NOAA CMORPH2', resolution: '8 km global satellite', tier: 'satellite' };
+  }
+  return { agency: 'No radar coverage', resolution: 'Polar gap (> 60° lat)', tier: 'none' };
 }
 
 /**
@@ -833,15 +1037,9 @@ export function resolveUpstreamTasks(
       }
 
       // Japan / East Asia: JMA 250 m High-Resolution Precipitation Nowcast (5-min observed loop)
-      if (z >= 3 && intersects(geo, BOUNDS.jma)) {
-        void fetchJmaTargetTimes();
-        const { basetime, validtime } = resolveJmaStamp(timeIso);
-        tasks.push({
-          id: `jma-hrpns-${validtime}`,
-          agency: 'JMA',
-          url: `https://www.jma.go.jp/bosai/jmatile/data/nowc/${basetime}/none/${validtime}/surf/hrpns/${z}/${x}/${y}.png`,
-          decoder: 'jma-hrpns',
-        });
+      // Uses even-zoom snapping (4, 6, 8, 10) because JMA returns blank transparent PNGs on odd zooms
+      if (z >= 4 && intersects(geo, BOUNDS.jma)) {
+        tasks.push(buildJmaTask(z, x, y, timeIso));
       }
 
       // Pan-European & Global Ground Radar (RainViewer) + Ocean/Gap Satellite Fallback (CMORPH2)
@@ -1012,15 +1210,8 @@ export function resolveUpstreamTasks(
   }
 
   if (mode === 'japan-jma') {
-    if (z >= 3 && intersects(geo, BOUNDS.jma)) {
-      void fetchJmaTargetTimes();
-      const { basetime, validtime } = resolveJmaStamp(timeIso);
-      tasks.push({
-        id: `jma-hrpns-${validtime}`,
-        agency: 'JMA',
-        url: `https://www.jma.go.jp/bosai/jmatile/data/nowc/${basetime}/none/${validtime}/surf/hrpns/${z}/${x}/${y}.png`,
-        decoder: 'jma-hrpns',
-      });
+    if (z >= 4 && intersects(geo, BOUNDS.jma)) {
+      tasks.push(buildJmaTask(z, x, y, timeIso));
     }
     return tasks;
   }

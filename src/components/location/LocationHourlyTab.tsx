@@ -13,10 +13,12 @@ import {
   Wind,
 } from 'lucide-react';
 import type { AirColumnAnalysis24h, DryWindowSummary } from '../../providers/airColumnPhysics';
+import { describeRadarCoverageAt } from '../../providers/registry';
 import { compassFromDeg } from '../../providers/weather';
 import { formatPressure } from '../../providers/wind';
 import type {
   BuoyObservation,
+  CompositeMode,
   HourlyForecastPoint,
   PointWeather,
   RadarStation,
@@ -39,6 +41,7 @@ interface LocationHourlyTabProps {
   weather: PointWeather;
   selectedBuoy: BuoyObservation | null;
   wavesEnabled: boolean;
+  compositeMode: CompositeMode;
   units: UnitPreferences;
   nowMs: number;
   dryWindow: DryWindowSummary | null;
@@ -150,6 +153,7 @@ export function LocationHourlyTab(props: LocationHourlyTabProps) {
     weather,
     selectedBuoy,
     wavesEnabled,
+    compositeMode,
     units,
     nowMs,
     dryWindow,
@@ -167,6 +171,7 @@ export function LocationHourlyTab(props: LocationHourlyTabProps) {
   } = props;
 
   const hazard = airColumnAnalysis?.hazard ?? null;
+  const radarCoverage = describeRadarCoverageAt(weather.lat, weather.lon, compositeMode);
 
   return (
     <div className="drawer-tab-content">
@@ -325,6 +330,15 @@ export function LocationHourlyTab(props: LocationHourlyTabProps) {
           </button>
         </div>
       )}
+
+      {/* Active Precipitation Radar / Satellite Source for this Location */}
+      <div className={`radar-source-strip is-${radarCoverage.tier}`} aria-label="Radar data source">
+        <Radio size={12} className="radar-source-icon" aria-hidden="true" />
+        <span className="radar-source-lbl">Precip source</span>
+        <span className="radar-source-val">
+          <strong>{radarCoverage.agency}</strong> · {radarCoverage.resolution}
+        </span>
+      </div>
     </div>
   );
 }

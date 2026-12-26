@@ -1421,6 +1421,7 @@ export default function App() {
           precipEta={pointPrecipEta}
           selectedBuoy={selectedBuoy}
           wavesEnabled={wavesEnabled}
+          compositeMode={compositeMode}
           isSaved={isCurrentPinSaved}
           onToggleSave={handleToggleSaveCurrentPin}
           onOpenAlertCenter={() => setAlertCenterOpen(true)}
@@ -1473,6 +1474,7 @@ export default function App() {
           units={themePrefs.units}
           proMode={proMode}
           winterPrecip={winterPrecip}
+          compositeMode={compositeMode}
         />
 
         <TimelineDock
