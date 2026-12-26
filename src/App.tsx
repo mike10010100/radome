@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, X, Zap } from 'lucide-react';
+import { Compass, Waves, X, Zap } from 'lucide-react';
 import { AlertCenterPanel } from './components/AlertCenterPanel';
 import { AlertDialog } from './components/AlertDialog';
 import { CrossSectionPanel } from './components/CrossSectionPanel';
@@ -63,6 +63,7 @@ import {
   setSharedStormTracks,
   type SteeringVector,
 } from './providers/steeringFlow';
+import { WAVE_GRADIENT_CSS } from './providers/marine';
 import { formatWindCompass } from './providers/wind';
 import { fetchNexradStormTracks } from './providers/stormTracks';
 import {
@@ -389,6 +390,9 @@ export function App() {
   );
   const [isobarsEnabled, setIsobarsEnabled] = useState<boolean>(
     initialUrl.isobarsEnabled ?? false,
+  );
+  const [wavesEnabled, setWavesEnabled] = useState<boolean>(
+    initialUrl.wavesEnabled ?? false,
   );
   const [liquidFlow, setLiquidFlow] = useState<boolean>(initialUrl.liquidFlow ?? true);
   const [minDbz, setMinDbz] = useState<number>(initialUrl.minDbz ?? 0);
@@ -1449,6 +1453,8 @@ export function App() {
           setAlertCenterOpen((v) => !v);
         } else if (key === 'i') {
           setIsobarsEnabled((v) => !v);
+        } else if (key === 'o') {
+          setWavesEnabled((v) => !v);
         } else if (key === 'm') {
           setMeasureMode((v) => {
             if (v) {
@@ -1710,6 +1716,7 @@ export function App() {
         windEnabled,
         windAltitude,
         isobarsEnabled,
+        wavesEnabled,
         futureEnabled,
         overlays,
         compositeMode,
@@ -1742,6 +1749,7 @@ export function App() {
       windEnabled,
       windAltitude,
       isobarsEnabled,
+      wavesEnabled,
       futureEnabled,
       overlays,
       compositeMode,
@@ -1784,6 +1792,7 @@ export function App() {
     windEnabled,
     windAltitude,
     isobarsEnabled,
+    wavesEnabled,
     futureEnabled,
     overlays,
     compositeMode,
@@ -2435,6 +2444,7 @@ export function App() {
     if (view3D) subParts.push('3D Globe');
     if (overlays.satellite !== 'off') subParts.push('Satellite');
     if (windEnabled) subParts.push('Wind Flow');
+    if (wavesEnabled) subParts.push('Waves');
     if (isSingleWsr && selectedStation) subParts.push(`${selectedElevationDeg.toFixed(1)}° Tilt`);
     clipHudLiveRef.current = {
       timeLabel: timeStr,
@@ -2453,6 +2463,7 @@ export function App() {
     view3D,
     overlays.satellite,
     windEnabled,
+    wavesEnabled,
     resolvedTheme,
   ]);
 
@@ -2625,6 +2636,8 @@ export function App() {
         onChangeSatelliteMode={handleChangeSatelliteMode}
         isobarsEnabled={isobarsEnabled}
         onToggleIsobars={() => setIsobarsEnabled((v) => !v)}
+        wavesEnabled={wavesEnabled}
+        onToggleWaves={() => setWavesEnabled((v) => !v)}
         colorSchemePref={colorSchemePref}
         systemPrefersDark={systemDark}
         onChangeColorScheme={setColorSchemePref}
@@ -2701,6 +2714,7 @@ export function App() {
           windEnabled={windEnabled}
           windAltitude={windAltitude}
           isobarsEnabled={isobarsEnabled}
+          wavesEnabled={wavesEnabled}
           units={units}
           liquidFlow={liquidFlow}
           minDbz={minDbz}
@@ -2832,8 +2846,49 @@ export function App() {
         )}
       </div>
 
-      {(overlays.stormTracks || overlays.lightning) && (
-        <div className="active-overlay-pills" role="region" aria-label="Active severe map overlays">
+      {(overlays.stormTracks || overlays.lightning || wavesEnabled) && (
+        <div className="active-overlay-pills" role="region" aria-label="Active map overlays and legends">
+          {wavesEnabled && (
+            <div className="active-overlay-pill glass-pill is-waves" aria-label="Significant wave height color scale">
+              <Waves size={12} aria-hidden="true" />
+              <span className="wave-legend-title">Waves</span>
+              <div className="wave-legend-scale">
+                <span
+                  className="wave-legend-bar"
+                  style={{ background: WAVE_GRADIENT_CSS }}
+                  aria-hidden="true"
+                />
+                <span className="wave-legend-ticks">
+                  {units === 'imperial' ? (
+                    <>
+                      <span>0</span>
+                      <span>5</span>
+                      <span>10</span>
+                      <span>16</span>
+                      <span>23+ ft</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>0</span>
+                      <span>1.5</span>
+                      <span>3</span>
+                      <span>5</span>
+                      <span>7+ m</span>
+                    </>
+                  )}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="overlay-pill-close"
+                onClick={() => setWavesEnabled(false)}
+                aria-label="Hide Marine Wave Height overlay"
+                title="Hide Waves (O)"
+              >
+                <X size={11} aria-hidden="true" />
+              </button>
+            </div>
+          )}
           {overlays.stormTracks && (
             <div className="active-overlay-pill glass-pill">
               <Compass size={12} className="accent" aria-hidden="true" />
@@ -2959,6 +3014,8 @@ export function App() {
           onChangeWindAltitude={handleChangeWindAltitude}
           isobarsEnabled={isobarsEnabled}
           onToggleIsobars={() => setIsobarsEnabled((v) => !v)}
+          wavesEnabled={wavesEnabled}
+          onToggleWaves={() => setWavesEnabled((v) => !v)}
           measureMode={measureMode}
           onToggleMeasureMode={handleToggleMeasureMode}
           futureEnabled={futureEnabled}

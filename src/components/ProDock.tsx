@@ -22,6 +22,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Target,
+  Waves,
   Wind,
   X,
   Zap,
@@ -61,6 +62,8 @@ interface ProDockProps {
   onChangeWindAltitude: (alt: WindAltitude) => void;
   isobarsEnabled: boolean;
   onToggleIsobars: () => void;
+  wavesEnabled: boolean;
+  onToggleWaves: () => void;
   measureMode: boolean;
   onToggleMeasureMode: () => void;
   futureEnabled: boolean;
@@ -140,6 +143,8 @@ export function ProDock(props: ProDockProps) {
     onChangeWindAltitude,
     isobarsEnabled,
     onToggleIsobars,
+    wavesEnabled,
+    onToggleWaves,
     measureMode,
     onToggleMeasureMode,
     futureEnabled,
@@ -978,6 +983,15 @@ export function ProDock(props: ProDockProps) {
             aria-pressed={isobarsEnabled}
           >
             Isobars (H/L)
+          </button>
+          <button
+            type="button"
+            className={`overlay-chip is-waves ${wavesEnabled ? 'is-on' : ''}`}
+            onClick={onToggleWaves}
+            aria-pressed={wavesEnabled}
+            title="Live Significant Wave Height & Swell overlay across Global Oceans & Great Lakes (O)"
+          >
+            <Waves size={13} aria-hidden="true" /> Waves
           </button>
           <button
             type="button"

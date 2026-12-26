@@ -1,3 +1,4 @@
+import { formatWaveHeight } from '../providers/marine';
 import { WIND_ALTITUDES, formatPressure, formatWindCompass } from '../providers/wind';
 import type { CursorTelemetry, PrecipType, UnitsSystem } from '../types/radar';
 
@@ -20,9 +21,12 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
 
   const hasWind = telemetry.windSpeedKmh != null && telemetry.windDirectionDeg != null;
   const hasPressure = telemetry.pressureHpa != null;
+  const hasWaves = telemetry.waveHeightM != null;
 
-  // In default mode, show telemetry when hovering active precipitation OR when Wind / Isobars is active
-  if (!proMode && telemetry.compositeDbz == null && !hasWind && !hasPressure) return null;
+  // In default mode, show telemetry when hovering active precipitation OR when Wind / Isobars / Waves is active
+  if (!proMode && telemetry.compositeDbz == null && !hasWind && !hasPressure && !hasWaves) {
+    return null;
+  }
 
   const latStr = `${Math.abs(telemetry.lat).toFixed(3)}°${telemetry.lat >= 0 ? 'N' : 'S'}`;
   const lonStr = `${Math.abs(telemetry.lon).toFixed(3)}°${telemetry.lon >= 0 ? 'E' : 'W'}`;
@@ -65,6 +69,19 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
 
   const pressureReadout = hasPressure
     ? formatPressure(telemetry.pressureHpa!, units)
+    : null;
+
+  const waveReadout = hasWaves
+    ? (() => {
+        const parts: string[] = [formatWaveHeight(telemetry.waveHeightM!, units)];
+        if (telemetry.wavePeriodS != null && telemetry.wavePeriodS > 0) {
+          parts.push(`${telemetry.wavePeriodS.toFixed(1)}s`);
+        }
+        if (telemetry.waveDirDeg != null) {
+          parts.push(formatWindCompass(telemetry.waveDirDeg));
+        }
+        return `Waves ${parts.join(' · ')}`;
+      })()
     : null;
 
   // Single-site Level II polar readout (supports Dual-Pane side-by-side moments + SRV)
@@ -119,6 +136,7 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
         </span>
         <span>Beam {beamStr} AGL</span>
         {windReadout && <span className="tel-wind">{windReadout}</span>}
+        {waveReadout && <span className="tel-waves">{waveReadout}</span>}
         {pressureReadout && <span className="tel-pressure">{pressureReadout}</span>}
         <span className="tel-coords">
           {latStr}, {lonStr}
@@ -173,6 +191,14 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
           title="Bulk 0–9 km vector vertical wind shear between Surface (10 m) and Jet Stream (250 hPa)"
         >
           {shearReadout}
+        </span>
+      )}
+      {waveReadout && (
+        <span
+          className="tel-waves"
+          title="Significant Wave Height, mean period, and wave FROM direction (Open-Meteo Marine)"
+        >
+          {waveReadout}
         </span>
       )}
       {pressureReadout && <span className="tel-pressure">{pressureReadout}</span>}

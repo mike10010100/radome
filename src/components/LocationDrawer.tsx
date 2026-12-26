@@ -18,6 +18,7 @@ import {
   Sun,
   ThermometerSnowflake,
   Umbrella,
+  Waves,
   Wind,
   X,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ import {
   getCachedAiEnsemble,
   selectModelStatsForDay,
 } from '../providers/aiEnsemble';
+import { describeSeaState, formatWaveHeight } from '../providers/marine';
 import type { PrecipEtaSummary } from '../providers/precipEta';
 import { compassFromDeg, describeWmoCode } from '../providers/weather';
 import { formatPressure } from '../providers/wind';
@@ -648,6 +650,66 @@ export function LocationDrawer(props: LocationDrawerProps) {
                   </div>
                 )}
               </div>
+
+              {/* Marine / Sea State Card (auto-shown on Ocean & Great Lakes clicks, hidden inland) */}
+              {weather.marine && (() => {
+                const m = weather.marine;
+                const sea = describeSeaState(m.waveHeightM);
+                const dirStr = m.waveDirDeg != null ? compassFromDeg(m.waveDirDeg) : null;
+                const swellParts: string[] = [];
+                if (m.swellHeightM != null) swellParts.push(formatWaveHeight(m.swellHeightM, units));
+                const swellMeta: string[] = [];
+                if (m.swellPeriodS != null && m.swellPeriodS > 0) swellMeta.push(`${m.swellPeriodS.toFixed(0)}s`);
+                if (m.swellDirDeg != null) swellMeta.push(compassFromDeg(m.swellDirDeg));
+                if (swellMeta.length > 0) swellParts.push(swellMeta.join(' '));
+                return (
+                  <section className="marine-sea-card" aria-label="Marine sea state">
+                    <div className="marine-sea-head">
+                      <span className="marine-sea-title">
+                        <Waves size={14} className="marine-sea-icon" aria-hidden="true" />
+                        <span>Sea State</span>
+                      </span>
+                      <span className={`marine-sea-badge is-${sea.tier}`}>{sea.label}</span>
+                    </div>
+                    <div className="marine-sea-hero">
+                      <strong className="marine-sea-height">
+                        {formatWaveHeight(m.waveHeightM, units)}
+                      </strong>
+                      <span className="marine-sea-sub">
+                        Sig. waves
+                        {m.wavePeriodS != null && m.wavePeriodS > 0
+                          ? ` · ${m.wavePeriodS.toFixed(1)}s`
+                          : ''}
+                        {dirStr ? ` · from ${dirStr}` : ''}
+                      </span>
+                    </div>
+                    <div className="marine-sea-stats">
+                      <div className="marine-stat">
+                        <span className="marine-stat-lbl">Swell</span>
+                        <span className="marine-stat-val">
+                          {swellParts.length > 0 ? swellParts.join(' · ') : '—'}
+                        </span>
+                      </div>
+                      <div className="marine-stat">
+                        <span className="marine-stat-lbl">Wind Chop</span>
+                        <span className="marine-stat-val">
+                          {m.windWaveHeightM != null
+                            ? formatWaveHeight(m.windWaveHeightM, units)
+                            : '—'}
+                        </span>
+                      </div>
+                      <div className="marine-stat">
+                        <span className="marine-stat-lbl">24h Peak</span>
+                        <span className="marine-stat-val">
+                          {m.peak24hWaveM != null
+                            ? formatWaveHeight(m.peak24hWaveM, units)
+                            : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  </section>
+                );
+              })()}
 
               {/* Plain-English Best Dry Window Helper */}
               {dryWindow && (

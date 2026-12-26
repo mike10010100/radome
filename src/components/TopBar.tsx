@@ -23,6 +23,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Star,
+  Waves,
   Wind,
   X,
   Zap,
@@ -91,6 +92,8 @@ interface TopBarProps {
   onChangeSatelliteMode: (mode: SatelliteMode) => void;
   isobarsEnabled: boolean;
   onToggleIsobars: () => void;
+  wavesEnabled: boolean;
+  onToggleWaves: () => void;
   colorSchemePref: ColorSchemePreference;
   systemPrefersDark: boolean;
   onChangeColorScheme: (pref: ColorSchemePreference) => void;
@@ -171,6 +174,8 @@ export function TopBar(props: TopBarProps) {
     onChangeSatelliteMode,
     isobarsEnabled,
     onToggleIsobars,
+    wavesEnabled,
+    onToggleWaves,
     colorSchemePref,
     systemPrefersDark,
     onChangeColorScheme,
@@ -261,7 +266,7 @@ export function TopBar(props: TopBarProps) {
       ro.disconnect();
       window.removeEventListener('resize', update);
     };
-  }, [satelliteMode, windEnabled, alertsCount, personalAlertsCount, proMode, view3D, basemap]);
+  }, [satelliteMode, windEnabled, isobarsEnabled, wavesEnabled, alertsCount, personalAlertsCount, proMode, view3D, basemap]);
 
   // Dismiss LocationDrawer / StormCellCard and fetch feed health whenever Settings popover opens
   useEffect(() => {
@@ -847,6 +852,18 @@ export function TopBar(props: TopBarProps) {
               </g>
             </svg>
             <span className="action-label">Isobars</span>
+          </button>
+
+          {/* Live Marine Wave Height & Swell Overlay toggle */}
+          <button
+            type="button"
+            className={`action-btn waves-btn action-item-waves ${wavesEnabled ? 'is-on' : ''}`}
+            onClick={onToggleWaves}
+            aria-pressed={wavesEnabled}
+            title="Toggle live Marine Wave Height & Swell overlay — Global Oceans & Great Lakes (O)"
+          >
+            <Waves size={15} aria-hidden="true" />
+            <span className="action-label">Waves</span>
           </button>
 
           {/* Live Multi-Agency Weather Alerts toggle */}
@@ -1492,6 +1509,20 @@ export function TopBar(props: TopBarProps) {
                   <Zap size={12} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
                   {lightningEnabled ? 'Live' : 'Off'}
                   <span className="kbd-hint"> (L)</span>
+                </button>
+              </div>
+              <div className="setting-label-row">
+                <span className="setting-label">Marine Wave Height</span>
+                <button
+                  type="button"
+                  className={`chip-toggle is-waves ${wavesEnabled ? 'is-on' : ''}`}
+                  onClick={onToggleWaves}
+                  aria-pressed={wavesEnabled}
+                  title="Live Significant Wave Height & Swell direction across Global Oceans and all 5 Great Lakes (O)"
+                >
+                  <Waves size={12} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
+                  {wavesEnabled ? 'Active' : 'Off'}
+                  <span className="kbd-hint"> (O)</span>
                 </button>
               </div>
             </div>

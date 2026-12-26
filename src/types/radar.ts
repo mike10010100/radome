@@ -87,6 +87,40 @@ export interface WindGrid {
   fetchedAtMs: number;
 }
 
+export interface MarineGrid {
+  /** Continuous longitude bounds (east may exceed 180 across the Antimeridian) */
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+  cols: number;
+  rows: number;
+  hours: number;
+  /** Flattened [hour * rows * cols + row * cols + col], significant wave height in meters (NaN on land) */
+  waveHeightM: Float32Array;
+  /** Meteorological FROM direction in degrees [0, 360) (NaN on land) */
+  waveDirDeg: Float32Array;
+  /** Mean/peak wave period in seconds (NaN on land) */
+  wavePeriodS: Float32Array;
+  /** Primary swell wave height in meters (NaN when unavailable or on land) */
+  swellHeightM: Float32Array;
+  maxWaveM: number;
+  hasWaterData: boolean;
+  fetchedAtMs: number;
+}
+
+export interface PointMarineSummary {
+  waveHeightM: number;
+  waveDirDeg: number | null;
+  wavePeriodS: number | null;
+  swellHeightM: number | null;
+  swellDirDeg: number | null;
+  swellPeriodS: number | null;
+  windWaveHeightM: number | null;
+  peak24hWaveM: number | null;
+  peak24hTime?: string;
+}
+
 export interface RadarStation {
   id: string;
   name: string;
@@ -199,6 +233,11 @@ export interface CursorTelemetry {
   windUpperDirectionDeg?: number | null;
   windShearKt?: number | null;
   pressureHpa?: number | null;
+  /** Marine Significant Wave Height, period, direction & primary swell when Waves overlay is active */
+  waveHeightM?: number | null;
+  wavePeriodS?: number | null;
+  waveDirDeg?: number | null;
+  swellHeightM?: number | null;
 }
 
 export interface WeatherAlertFeature {
@@ -536,6 +575,7 @@ export interface PointWeather {
     periodName: string;
   };
   nwsPeriods?: NwsForecastPeriod[];
+  marine?: PointMarineSummary;
   nearestStation?: {
     station: RadarStation;
     distanceKm: number;

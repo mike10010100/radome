@@ -30,6 +30,7 @@ export interface ParsedUrlState {
   windEnabled?: boolean;
   windAltitude?: WindAltitude;
   isobarsEnabled?: boolean;
+  wavesEnabled?: boolean;
   futureEnabled?: boolean;
   nwsAlerts?: boolean;
   satellite?: SatelliteMode;
@@ -70,6 +71,7 @@ export interface ShareableAppState {
   windEnabled: boolean;
   windAltitude: WindAltitude;
   isobarsEnabled: boolean;
+  wavesEnabled: boolean;
   futureEnabled: boolean;
   overlays: OverlayState;
   compositeMode: CompositeMode;
@@ -294,6 +296,12 @@ export function parseUrlHash(hash: string): ParsedUrlState {
     out.hasAnyParam = true;
   }
 
+  const wavesVal = parseBoolParam(params.get('waves'));
+  if (wavesVal !== undefined) {
+    out.wavesEnabled = wavesVal;
+    out.hasAnyParam = true;
+  }
+
   const futureVal = parseBoolParam(params.get('f'));
   if (futureVal !== undefined) {
     out.futureEnabled = futureVal;
@@ -502,6 +510,7 @@ export function serializeUrlHash(state: ShareableAppState): string {
   if (state.proMode) parts.push('pro=1');
   if (state.windEnabled) parts.push(`wind=${state.windAltitude}`);
   if (state.isobarsEnabled) parts.push('iso=1');
+  if (state.wavesEnabled) parts.push('waves=1');
   if (state.futureEnabled) parts.push('f=1');
   if (!state.overlays.nwsAlerts) parts.push('alerts=0');
   if (state.overlays.satellite !== 'off') parts.push(`sat=${state.overlays.satellite}`);
