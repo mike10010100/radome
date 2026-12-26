@@ -487,6 +487,51 @@ body,
   border-color: rgba(245, 158, 11, 0.45);
 }
 
+.active-overlay-pill.is-waves {
+  gap: 8px;
+  padding: 5px 6px 5px 10px;
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--text);
+}
+
+.active-overlay-pill.is-waves > svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.wave-legend-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.wave-legend-scale {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 128px;
+}
+
+.wave-legend-bar {
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  width: 100%;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.16) inset;
+}
+
+.wave-legend-ticks {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
 .overlay-pill-close {
   width: 20px;
   height: 20px;
@@ -664,6 +709,7 @@ select:focus-visible {
   .sat-btn .action-label,
   .wind-btn .action-label,
   .isobars-btn .action-label,
+  .waves-btn .action-label,
   .basemap-btn .action-label,
   .alerts-btn .action-label {
     display: none;
@@ -672,6 +718,7 @@ select:focus-visible {
   .sat-btn,
   .wind-btn,
   .isobars-btn,
+  .waves-btn,
   .basemap-btn,
   .alerts-btn {
     padding: 0 8px;
@@ -767,6 +814,7 @@ select:focus-visible {
   /* Shift floating panels cleanly beneath the two-row TopBar */
   .settings-popover,
   .install-banner,
+  .active-overlay-pills,
   .pro-dock,
   .pro-collapsed-bar,
   .location-drawer,
@@ -795,6 +843,7 @@ select:focus-visible {
   .sat-btn .action-label,
   .wind-btn .action-label,
   .isobars-btn .action-label,
+  .waves-btn .action-label,
   .basemap-btn .action-label,
   .alerts-btn .action-label {
     display: none;
@@ -803,6 +852,7 @@ select:focus-visible {
   .sat-btn,
   .wind-btn,
   .isobars-btn,
+  .waves-btn,
   .basemap-btn,
   .alerts-btn {
     padding: 0 8px;
@@ -1023,6 +1073,20 @@ select:focus-visible {
   background: rgba(99, 102, 241, 0.16);
   border-color: rgba(129, 140, 248, 0.52);
   color: var(--text);
+}
+
+.waves-btn.is-on {
+  background: rgba(14, 165, 233, 0.18);
+  border-color: rgba(56, 189, 248, 0.54);
+  color: var(--text);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.14) inset;
+}
+
+.chip-toggle.is-waves.is-on,
+.overlay-chip.is-waves.is-on {
+  background: rgba(14, 165, 233, 0.18);
+  border-color: rgba(56, 189, 248, 0.54);
+  color: var(--accent);
 }
 
 .view3d-btn {
@@ -3500,6 +3564,11 @@ input[type="range"].baric-range:focus-visible {
   font-weight: 600;
 }
 
+.tel-waves {
+  color: #0284c7;
+  font-weight: 600;
+}
+
 @media (prefers-color-scheme: dark) {
   .tel-echotop {
     color: #7dd3fc;
@@ -3512,6 +3581,9 @@ input[type="range"].baric-range:focus-visible {
   }
   .tel-pressure {
     color: #a5b4fc;
+  }
+  .tel-waves {
+    color: #38bdf8;
   }
 }
 :root:has(> head > meta[name="color-scheme"][content="dark"]) .tel-echotop {
@@ -3526,6 +3598,9 @@ input[type="range"].baric-range:focus-visible {
 :root:has(> head > meta[name="color-scheme"][content="dark"]) .tel-pressure {
   color: #a5b4fc;
 }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .tel-waves {
+  color: #38bdf8;
+}
 :root:has(> head > meta[name="color-scheme"][content="light"]) .tel-echotop {
   color: #0369a1;
 }
@@ -3537,6 +3612,9 @@ input[type="range"].baric-range:focus-visible {
 }
 :root:has(> head > meta[name="color-scheme"][content="light"]) .tel-pressure {
   color: #4338ca;
+}
+:root:has(> head > meta[name="color-scheme"][content="light"]) .tel-waves {
+  color: #0284c7;
 }
 
 .tel-coords {
@@ -4122,6 +4200,121 @@ input[type="range"].baric-range:focus-visible {
 .metric-trend.is-falling {
   color: var(--danger-text);
   background: rgba(244, 63, 94, 0.12);
+}
+
+/* Marine / Sea State Card (LocationDrawer on Ocean & Great Lakes clicks) */
+.marine-sea-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, rgba(14, 165, 233, 0.1), rgba(16, 185, 129, 0.05));
+  border: 1px solid rgba(56, 189, 248, 0.34);
+}
+
+.marine-sea-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.marine-sea-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.marine-sea-icon {
+  color: var(--accent);
+}
+
+.marine-sea-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.03em;
+}
+
+.marine-sea-badge.is-calm {
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--accent);
+}
+
+.marine-sea-badge.is-slight {
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--teal-text);
+}
+
+.marine-sea-badge.is-moderate {
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--amber-text);
+}
+
+.marine-sea-badge.is-rough,
+.marine-sea-badge.is-high {
+  background: rgba(244, 63, 94, 0.18);
+  color: var(--danger-text);
+}
+
+.marine-sea-hero {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.marine-sea-height {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.marine-sea-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.marine-sea-stats {
+  display: grid;
+  grid-template-columns: 1.35fr 0.82fr 0.82fr;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.marine-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.marine-stat-lbl {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.marine-stat-val {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Hourly 24h Precip + Temp Scrollable Bars + Drawer Horizon Tabs */
@@ -6609,7 +6802,8 @@ input[type="range"].baric-range:focus-visible {
   .future-btn.is-on,
   .sat-btn-group.is-on,
   .wind-btn-group.is-on,
-  .isobars-btn.is-on {
+  .isobars-btn.is-on,
+  .waves-btn.is-on {
     background: Highlight;
     color: HighlightText;
     border: 1px solid Highlight;
@@ -6912,7 +7106,8 @@ input[type="range"].baric-range:focus-visible {
   .action-item-alerts { order: 5; }
   .action-item-pro { order: 6; }
   .action-item-isobars { order: 7; }
-  .action-item-share { order: 8; }
+  .action-item-waves { order: 8; }
+  .action-item-share { order: 9; }
 
   .actions-rail .action-btn,
   .actions-rail .pro-toggle-btn,
@@ -6965,6 +7160,11 @@ input[type="range"].baric-range:focus-visible {
   .actions-rail .isobars-btn.is-on {
     background: rgba(99, 102, 241, 0.18);
     border-color: rgba(129, 140, 248, 0.55);
+  }
+
+  .actions-rail .waves-btn.is-on {
+    background: rgba(14, 165, 233, 0.2);
+    border-color: rgba(56, 189, 248, 0.56);
   }
 
   .actions-rail .view3d-btn[aria-pressed='true'] {
@@ -7032,7 +7232,7 @@ input[type="range"].baric-range:focus-visible {
   /* Position overlay status pills & 3D gesture tip below the 2-row mobile top bar */
   .active-overlay-pills,
   .gesture-3d-toast {
-    top: calc(126px + env(safe-area-inset-top, 0px));
+    top: calc(134px + env(safe-area-inset-top, 0px));
   }
 
   .split-pane-hud {

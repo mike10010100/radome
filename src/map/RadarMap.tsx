@@ -48,6 +48,12 @@ import {
   type SteeringVector,
 } from '../providers/steeringFlow';
 import {
+  buildSwellArrowsGeoJson,
+  fetchMarineGrid,
+  marineGridCoversViewport,
+  sampleMarineAt,
+} from '../providers/marine';
+import {
   computeVectorShearKt,
   fetchWindGrid,
   samplePressureAt,
@@ -63,6 +69,7 @@ import type {
   CrossSectionBaseline,
   CursorTelemetry,
   Level2Volume,
+  MarineGrid,
   MeasurePoint,
   OverlayState,
   PaletteId,
@@ -86,6 +93,7 @@ import { GpuRadarLayer } from './GpuRadarLayer';
 import { GpuSatelliteLayer } from './GpuSatelliteLayer';
 import { StormColumns3DLayer } from './StormColumns3DLayer';
 import { StormReliefLayer } from './StormReliefLayer';
+import { WaveHeightLayer } from './WaveHeightLayer';
 import { WindParticleLayer } from './WindParticleLayer';
 import {
   findRadarAnchorLayer,
@@ -134,6 +142,7 @@ interface RadarMapProps {
   windEnabled: boolean;
   windAltitude: WindAltitude;
   isobarsEnabled: boolean;
+  wavesEnabled: boolean;
   units: UnitsSystem;
   liquidFlow: boolean;
   minDbz: number;
@@ -236,6 +245,10 @@ const ISOBARS_LINE = 'baric-isobars-line';
 const ISOBARS_LABEL = 'baric-isobars-label';
 const CENTERS_SOURCE = 'baric-centers-src';
 const CENTERS_BADGE = 'baric-centers-badge';
+const SWELL_ARROWS_SOURCE = 'baric-swell-arrows-src';
+const SWELL_ARROWS_LAYER = 'baric-swell-arrows-layer';
+const SWELL_ARROW_IMG_DARK = 'baric-swell-arrow-dark';
+const SWELL_ARROW_IMG_LIGHT = 'baric-swell-arrow-light';
 const TDWR_SOURCE = 'baric-tdwr-src';
 const TDWR_LAYER = 'baric-tdwr-layer';
 const SPC_SOURCE = 'baric-spc-src';
@@ -436,6 +449,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     windEnabled,
     windAltitude,
     isobarsEnabled,
+    wavesEnabled,
     units,
     liquidFlow,
     minDbz,
@@ -520,6 +534,9 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
   const windLayerRef = useRef<WindParticleLayer | null>(null);
   const windGridRef = useRef<WindGrid | null>(null);
   const windAbortRef = useRef<AbortController | null>(null);
+  const waveLayerRef = useRef<WaveHeightLayer | null>(null);
+  const marineGridRef = useRef<MarineGrid | null>(null);
+  const marineAbortRef = useRef<AbortController | null>(null);
   const isobarWorkerRef = useRef<Worker | null>(null);
   const isobarReqIdRef = useRef(0);
   const isobarBundleRef = useRef<IsobarGeoJsonBundle | null>(null);
@@ -552,6 +569,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
   const evaluateQualityRef = useRef<() => void>(() => {});
   const syncGpuVisibilityRef = useRef<() => void>(() => {});
   const refreshWindRef = useRef<() => void>(() => {});
+  const refreshMarineRef = useRef<() => void>(() => {});
   const syncStormColumnsRef = useRef<() => void>(() => {});
 
   // Keep latest callbacks/data accessible in map event handlers without rebinding
@@ -637,6 +655,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     stormColumnsLayerRef.current = new StormColumns3DLayer();
     gpuLayerRef.current = new GpuRadarLayer();
     gpuSatLayerRef.current = new GpuSatelliteLayer();
+    waveLayerRef.current = new WaveHeightLayer();
     windLayerRef.current = new WindParticleLayer();
     mapRef.current = map;
     if (mapCaptureRef) {
@@ -949,6 +968,10 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         cur.isobarsEnabled && windGridRef.current
           ? samplePressureAt(windGridRef.current, lat, lon, forecastHour)
           : null;
+      const marineSample =
+        cur.wavesEnabled && marineGridRef.current
+          ? sampleMarineAt(marineGridRef.current, lat, lon, forecastHour)
+          : null;
 
       let echoTopKft: number | null = null;
       let echoTopSource: 'measured' | 'estimated' | null = null;
@@ -986,6 +1009,10 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         windUpperDirectionDeg: upperWindSample?.directionFromDeg ?? null,
         windShearKt,
         pressureHpa: pressureSample,
+        waveHeightM: marineSample?.waveHeightM ?? null,
+        wavePeriodS: marineSample?.wavePeriodS ?? null,
+        waveDirDeg: marineSample?.waveDirDeg ?? null,
+        swellHeightM: marineSample?.swellHeightM ?? null,
       });
     });
 
@@ -1361,6 +1388,87 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     };
     refreshWindRef.current = refreshWind;
 
+    // Fetch / refresh Open-Meteo Marine wave height + swell grid lazily ONLY when Waves is ON
+    let marineTimer: number | null = null;
+    const refreshMarine = () => {
+      const cur = latestRef.current;
+      const waveLayer = waveLayerRef.current;
+      if (!waveLayer) return;
+
+      const activeFrame = cur.frames[cur.activeFrameIndex];
+      const forecastHour = Math.max(0, (activeFrame?.forecastMinutes ?? 0) / 60);
+      const mapTheme: ResolvedTheme = cur.basemap === 'vector' ? cur.theme : 'dark';
+
+      if (!cur.wavesEnabled) {
+        marineAbortRef.current?.abort();
+        marineAbortRef.current = null;
+        waveLayer.setConfig({
+          enabled: false,
+          theme: mapTheme,
+          grid: marineGridRef.current,
+          hourFloat: forecastHour,
+        });
+        applySwellArrowsToMap(map, null, forecastHour, false);
+        return;
+      }
+
+      const b = map.getBounds();
+      const vp = {
+        west: b.getWest(),
+        south: b.getSouth(),
+        east: b.getEast(),
+        north: b.getNorth(),
+      };
+
+      if (marineGridCoversViewport(marineGridRef.current, vp)) {
+        waveLayer.setConfig({
+          enabled: true,
+          theme: mapTheme,
+          grid: marineGridRef.current,
+          hourFloat: forecastHour,
+        });
+        applySwellArrowsToMap(map, marineGridRef.current, forecastHour, true);
+        return;
+      }
+
+      // Keep showing any previously fetched grid smoothly while the new viewport grid loads
+      if (marineGridRef.current?.hasWaterData) {
+        waveLayer.setConfig({
+          enabled: true,
+          theme: mapTheme,
+          grid: marineGridRef.current,
+          hourFloat: forecastHour,
+        });
+        applySwellArrowsToMap(map, marineGridRef.current, forecastHour, true);
+      }
+
+      marineAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      marineAbortRef.current = ctrl;
+
+      fetchMarineGrid(vp, ctrl.signal)
+        .then((grid) => {
+          if (ctrl.signal.aborted) return;
+          marineGridRef.current = grid;
+          const latest = latestRef.current;
+          const af = latest.frames[latest.activeFrameIndex];
+          const hr = Math.max(0, (af?.forecastMinutes ?? 0) / 60);
+          const latestTheme: ResolvedTheme = latest.basemap === 'vector' ? latest.theme : 'dark';
+          waveLayer.setConfig({
+            enabled: latest.wavesEnabled,
+            theme: latestTheme,
+            grid,
+            hourFloat: hr,
+          });
+          applySwellArrowsToMap(map, grid, hr, latest.wavesEnabled);
+          map.triggerRepaint();
+        })
+        .catch(() => {
+          // Ignore abort or transient network error
+        });
+    };
+    refreshMarineRef.current = refreshMarine;
+
     const syncStormColumns = () => {
       const cur = latestRef.current;
       const colLayer = stormColumnsLayerRef.current;
@@ -1566,6 +1674,10 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         if (windTimer) window.clearTimeout(windTimer);
         windTimer = window.setTimeout(refreshWind, 750);
       }
+      if (latestRef.current.wavesEnabled) {
+        if (marineTimer) window.clearTimeout(marineTimer);
+        marineTimer = window.setTimeout(refreshMarine, 650);
+      }
     });
     map.on('idle', () => {
       reportReadiness();
@@ -1593,12 +1705,15 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       if (gpuSyncRaf) cancelAnimationFrame(gpuSyncRaf);
       if (zoomSettleTimer) window.clearTimeout(zoomSettleTimer);
       if (windTimer) window.clearTimeout(windTimer);
+      if (marineTimer) window.clearTimeout(marineTimer);
       if (pitchLockTimerRef.current !== null) {
         window.clearTimeout(pitchLockTimerRef.current);
         pitchLockTimerRef.current = null;
       }
       windAbortRef.current?.abort();
       windAbortRef.current = null;
+      marineAbortRef.current?.abort();
+      marineAbortRef.current = null;
       isobarWorkerRef.current?.terminate();
       isobarWorkerRef.current = null;
       styleReadyRef.current = false;
@@ -1613,6 +1728,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       stormColumnsLayerRef.current = null;
       gpuLayerRef.current = null;
       gpuSatLayerRef.current = null;
+      waveLayerRef.current = null;
       windLayerRef.current = null;
     };
   }, []);
@@ -1672,6 +1788,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
           setupOverlayLayers(
             map,
             anchor,
+            waveLayerRef.current!,
             gpuSatLayerRef.current!,
             gpuLayerRef.current!,
             polarLayerRef.current!,
@@ -1710,6 +1827,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
           syncGpuVisibilityRef.current();
           evaluateQualityRef.current();
           refreshWindRef.current();
+          refreshMarineRef.current();
           syncStormColumnsRef.current();
         };
 
@@ -1930,6 +2048,12 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     if (!map || !styleReadyRef.current) return;
     syncIsobarLabelUnits(map, units);
   }, [units, theme]);
+
+  // 3b3. Synchronize Marine Wave Height GPU layer & directional Swell Arrows
+  useEffect(() => {
+    if (!styleReadyRef.current) return;
+    refreshMarineRef.current();
+  }, [wavesEnabled, theme, basemap, activeFrameIndex, frames]);
 
   const singleWsrMode =
     proMode &&
@@ -2414,6 +2538,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
 function setupOverlayLayers(
   map: maplibregl.Map,
   anchor: string | undefined,
+  waveLayer: WaveHeightLayer,
   gpuSatLayer: GpuSatelliteLayer,
   gpuLayer: GpuRadarLayer,
   polarLayer: PolarRadarLayer,
@@ -2425,6 +2550,54 @@ function setupOverlayLayers(
   units: UnitsSystem,
 ): void {
   const emptyFc: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+
+  // Register crisp retina swell propagation arrow icons for Dark & Light map themes
+  registerSwellArrowImages(map);
+
+  // GPU Marine Significant Wave Height Layer (sits right on water, beneath coastlines, clouds, radar & labels)
+  const waveBefore = map.getLayer('baric-coastline') ? 'baric-coastline' : anchor;
+  if (!map.getLayer(waveLayer.id)) {
+    map.addLayer(waveLayer, waveBefore);
+  }
+
+  // Directional Marine Swell Arrows (above coastlines & wave heatmap, strictly beneath radar & city labels)
+  if (!map.getSource(SWELL_ARROWS_SOURCE)) {
+    map.addSource(SWELL_ARROWS_SOURCE, { type: 'geojson', data: emptyFc });
+    map.addLayer(
+      {
+        id: SWELL_ARROWS_LAYER,
+        type: 'symbol',
+        source: SWELL_ARROWS_SOURCE,
+        layout: {
+          visibility: 'none',
+          'icon-image': theme === 'dark' ? SWELL_ARROW_IMG_DARK : SWELL_ARROW_IMG_LIGHT,
+          'icon-rotate': ['get', 'bearing'],
+          'icon-rotation-alignment': 'map',
+          'icon-pitch-alignment': 'map',
+          'icon-size': [
+            'interpolate',
+            ['linear'],
+            ['coalesce', ['get', 'heightM'], 1],
+            0.2,
+            0.68,
+            1.5,
+            0.86,
+            3.5,
+            1.02,
+            6.0,
+            1.16,
+          ],
+          'icon-allow-overlap': false,
+          'icon-ignore-placement': true,
+          'icon-padding': 14,
+        },
+        paint: {
+          'icon-opacity': theme === 'dark' ? 0.88 : 0.84,
+        },
+      },
+      anchor,
+    );
+  }
 
   // GPU Timeline-Synced Animated Satellite Layer (strictly beneath ALL composite, Canada & single-site radar!)
   if (!map.getLayer(gpuSatLayer.id)) {
@@ -4170,5 +4343,78 @@ function syncIsobarLabelUnits(map: maplibregl.Map, units: UnitsSystem): void {
   }
   if (map.getLayer(CENTERS_BADGE)) {
     map.setLayoutProperty(CENTERS_BADGE, 'text-field', buildCenterBadgeTextField(units));
+  }
+}
+
+function createSwellArrowImageData(isDark: boolean): ImageData | null {
+  const size = 48;
+  let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
+  if (typeof OffscreenCanvas !== 'undefined') {
+    ctx = new OffscreenCanvas(size, size).getContext('2d');
+  } else if (typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    ctx = c.getContext('2d');
+  }
+  if (!ctx) return null;
+
+  // Draw crisp upward-pointing nautical swell arrow (0° = North) with contrast halo
+  ctx.clearRect(0, 0, size, size);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const drawPaths = () => {
+    ctx!.beginPath();
+    // Stem
+    ctx!.moveTo(24, 37);
+    ctx!.lineTo(24, 11);
+    // Arrowhead chevron
+    ctx!.moveTo(15, 20);
+    ctx!.lineTo(24, 10);
+    ctx!.lineTo(33, 20);
+    ctx!.stroke();
+  };
+
+  // Contrast halo
+  ctx.strokeStyle = isDark ? 'rgba(6, 13, 26, 0.78)' : 'rgba(255, 255, 255, 0.9)';
+  ctx.lineWidth = 7.0;
+  drawPaths();
+
+  // Foreground arrow
+  ctx.strokeStyle = isDark ? 'rgba(240, 249, 255, 0.98)' : 'rgba(15, 23, 42, 0.92)';
+  ctx.lineWidth = 3.4;
+  drawPaths();
+
+  return ctx.getImageData(0, 0, size, size);
+}
+
+function registerSwellArrowImages(map: maplibregl.Map): void {
+  if (!map.hasImage(SWELL_ARROW_IMG_DARK)) {
+    const darkImg = createSwellArrowImageData(true);
+    if (darkImg) map.addImage(SWELL_ARROW_IMG_DARK, darkImg, { pixelRatio: 2 });
+  }
+  if (!map.hasImage(SWELL_ARROW_IMG_LIGHT)) {
+    const lightImg = createSwellArrowImageData(false);
+    if (lightImg) map.addImage(SWELL_ARROW_IMG_LIGHT, lightImg, { pixelRatio: 2 });
+  }
+}
+
+function applySwellArrowsToMap(
+  map: maplibregl.Map,
+  grid: MarineGrid | null,
+  hourFloat: number,
+  visible: boolean,
+): void {
+  const src = map.getSource(SWELL_ARROWS_SOURCE) as maplibregl.GeoJSONSource | undefined;
+  const vis = visible && grid?.hasWaterData ? 'visible' : 'none';
+  if (src) {
+    src.setData(visible && grid?.hasWaterData ? buildSwellArrowsGeoJson(grid, hourFloat) : {
+      type: 'FeatureCollection',
+      features: [],
+    });
+  }
+  if (map.getLayer(SWELL_ARROWS_LAYER)) {
+    map.setLayoutProperty(SWELL_ARROWS_LAYER, 'visibility', vis);
   }
 }
