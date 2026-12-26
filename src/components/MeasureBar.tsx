@@ -7,13 +7,13 @@ import {
   formatStormEta,
   haversineKm,
 } from '../utils/geoMeasure';
-import type { MeasurePoint, UnitsSystem } from '../types/radar';
+import type { MeasurePoint, UnitPreferences } from '../types/radar';
 
 interface MeasureBarProps {
   active: boolean;
   points: MeasurePoint[];
   preview: MeasurePoint | null;
-  units: UnitsSystem;
+  units: UnitPreferences;
   speedKmh: number;
   speedLabel: string;
   isSteeringSpeed?: boolean;

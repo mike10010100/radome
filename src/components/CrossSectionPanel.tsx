@@ -14,7 +14,7 @@ import type {
   RadarStation,
   SingleSiteProduct,
   StormMotionVector,
-  UnitsSystem,
+  UnitPreferences,
 } from '../types/radar';
 
 interface CrossSectionPanelProps {
@@ -24,7 +24,7 @@ interface CrossSectionPanelProps {
   moment: SingleSiteProduct;
   onChangeMoment: (m: SingleSiteProduct) => void;
   palette: PaletteId;
-  units: UnitsSystem;
+  units: UnitPreferences;
   stormMotion: StormMotionVector;
   points: MeasurePoint[];
   baseline: CrossSectionBaseline | null;
@@ -325,12 +325,13 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
     }
 
     // Horizontal altitude gridlines & left Y-axis labels (adaptive for 8 km shallow vs 18 km deep VCPs)
+    const isImpDist = units.distance === 'mi';
     const altStepsKm =
       safeMaxAlt <= 10
-        ? units === 'imperial'
+        ? isImpDist
           ? [0, 1.524, 3.048, 4.572, 6.096, 7.62] // 0..25 kft in 5k steps
           : [0, 2, 4, 6, 8]
-        : units === 'imperial'
+        : isImpDist
           ? [0, 3.048, 6.096, 9.144, 12.192, 15.24, 18.288] // 0..60 kft
           : [0, 3, 6, 9, 12, 15, 18];
     ctx.font = '500 9.5px "JetBrains Mono", monospace';
@@ -349,7 +350,7 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
 
       ctx.fillStyle = '#94a3b8';
       const label =
-        units === 'imperial'
+        isImpDist
           ? `${Math.round(aKm * KM_TO_KFT)}k`
           : `${Math.round(aKm)}km`;
       ctx.fillText(label, PAD_L - 6, yPx);
@@ -365,10 +366,10 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
     for (const frac of xTicks) {
       const xPx = PAD_L + frac * plotW;
       const distVal =
-        units === 'imperial'
+        isImpDist
           ? sliceData.lengthKm * frac * KM_TO_MI
           : sliceData.lengthKm * frac;
-      const unitStr = units === 'imperial' ? 'mi' : 'km';
+      const unitStr = isImpDist ? 'mi' : 'km';
       ctx.textAlign = frac === 0 ? 'left' : frac === 1 ? 'right' : 'center';
       ctx.fillStyle = frac === 0 || frac === 1 ? '#f59e0b' : '#94a3b8';
       const text =
@@ -455,21 +456,21 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
 
   const echoTopStr =
     sliceData.echoTopKm != null
-      ? units === 'imperial'
+      ? units.distance === 'mi'
         ? `${(sliceData.echoTopKm * KM_TO_KFT).toFixed(1)} kft`
         : `${sliceData.echoTopKm.toFixed(1)} km`
       : null;
 
   const peakAltStr =
     sliceData.peakAltKm != null
-      ? units === 'imperial'
+      ? units.distance === 'mi'
         ? `${(sliceData.peakAltKm * KM_TO_KFT).toFixed(1)} kft`
         : `${sliceData.peakAltKm.toFixed(1)} km`
       : null;
 
   const maxTerrainStr =
     terrainProfile && terrainProfile.maxTerrainKm >= 0.05
-      ? units === 'imperial'
+      ? units.distance === 'mi'
         ? `${(terrainProfile.maxTerrainKm * KM_TO_KFT).toFixed(1)} kft`
         : `${terrainProfile.maxTerrainKm.toFixed(1)} km`
       : null;
@@ -553,7 +554,7 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
             title="Toggle vertical altitude ceiling between shallow (26k ft / 8 km) and deep convective (60k ft / 18 km)"
           >
             <span>
-              {units === 'imperial'
+              {units.distance === 'mi'
                 ? effectiveCeilingKm <= 10
                   ? '26k ft'
                   : '60k ft'
@@ -595,21 +596,21 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
           <>
             <span className="rhi-stat-strong">
               Alt{' '}
-              {units === 'imperial'
+              {units.distance === 'mi'
                 ? `${(hoverInfo.altKm * KM_TO_KFT).toFixed(1)} kft`
                 : `${hoverInfo.altKm.toFixed(1)} km`}
             </span>
             {hoverGroundKm !== null && (
               <span>
                 Elev{' '}
-                {units === 'imperial'
+                {units.distance === 'mi'
                   ? `${(hoverGroundKm * KM_TO_KFT).toFixed(1)} kft`
                   : `${hoverGroundKm.toFixed(1)} km`}
               </span>
             )}
             <span>
               Dist{' '}
-              {units === 'imperial'
+              {units.distance === 'mi'
                 ? `${(hoverInfo.distKm * KM_TO_MI).toFixed(1)} mi`
                 : `${hoverInfo.distKm.toFixed(1)} km`}
             </span>
@@ -636,7 +637,7 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
             <span>
               Span{' '}
               <strong>
-                {units === 'imperial'
+                {units.distance === 'mi'
                   ? `${(sliceData.lengthKm * KM_TO_MI).toFixed(0)} mi`
                   : `${sliceData.lengthKm.toFixed(0)} km`}
               </strong>

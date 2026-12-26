@@ -37,17 +37,27 @@ import { fetchBaricSystemHealth, type BaricSystemHealth } from '../providers/tel
 import { searchLocations } from '../providers/weather';
 import { WIND_ALTITUDES } from '../providers/wind';
 import { handleRadioGroupKeyDown } from '../utils/a11y';
+import {
+  IMPERIAL_UNIT_PREFS,
+  METRIC_UNIT_PREFS,
+  detectUnitPreset,
+  summarizeUnitPreferences,
+} from '../utils/units';
 import type {
   BasemapStyle,
   ColorSchemePreference,
+  DistanceUnit,
   PaletteId,
+  PressureUnit,
   RadarStation,
   RegionPreset,
   SatelliteMode,
   SavedLocation,
   SearchResult,
-  UnitsSystem,
+  TempUnit,
+  UnitPreferences,
   WindAltitude,
+  WindUnit,
 } from '../types/radar';
 
 interface TopBarProps {
@@ -102,8 +112,8 @@ interface TopBarProps {
   onChangeBasemap: (style: BasemapStyle) => void;
   onCycleBasemap: () => void;
   onSettingsOpen?: () => void;
-  units: UnitsSystem;
-  onChangeUnits: (u: UnitsSystem) => void;
+  units: UnitPreferences;
+  onChangeUnits: (u: UnitPreferences) => void;
   palette: PaletteId;
   onChangePalette: (p: PaletteId) => void;
   radarOpacity: number;
@@ -1128,32 +1138,160 @@ export function TopBar(props: TopBarProps) {
             </div>
 
             <div className="setting-group">
-              <span className="setting-label">Units</span>
-              <div
-                className="segmented-2"
-                role="radiogroup"
-                aria-label="Measurement units"
-                onKeyDown={handleRadioGroupKeyDown}
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={units === 'imperial'}
-                  className={`seg-btn ${units === 'imperial' ? 'is-active' : ''}`}
-                  onClick={() => onChangeUnits('imperial')}
-                >
-                  °F · mph · inHg
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={units === 'metric'}
-                  className={`seg-btn ${units === 'metric' ? 'is-active' : ''}`}
-                  onClick={() => onChangeUnits('metric')}
-                >
-                  °C · km/h · hPa
-                </button>
+              <div className="setting-label-row">
+                <span className="setting-label">Units</span>
+                <span className="mono-val">{summarizeUnitPreferences(units)}</span>
               </div>
+              {(() => {
+                const preset = detectUnitPreset(units);
+                return (
+                  <>
+                    <div
+                      className="segmented-2"
+                      role="radiogroup"
+                      aria-label="Measurement unit preset"
+                      onKeyDown={handleRadioGroupKeyDown}
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={preset === 'imperial'}
+                        className={`seg-btn ${preset === 'imperial' ? 'is-active' : ''}`}
+                        onClick={() => onChangeUnits(IMPERIAL_UNIT_PREFS)}
+                      >
+                        Imperial
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={preset === 'metric'}
+                        className={`seg-btn ${preset === 'metric' ? 'is-active' : ''}`}
+                        onClick={() => onChangeUnits(METRIC_UNIT_PREFS)}
+                      >
+                        Metric
+                      </button>
+                    </div>
+                    <details className="units-custom-details" open={preset === 'custom'}>
+                      <summary className="units-custom-summary">
+                        <span>Customize individual units</span>
+                        {preset === 'custom' && <span className="micro-badge">Custom</span>}
+                      </summary>
+                      <div className="units-custom-grid">
+                        <div className="unit-custom-row">
+                          <span className="unit-custom-lbl">Temp</span>
+                          <div
+                            className="segmented-2 unit-mini-seg"
+                            role="radiogroup"
+                            aria-label="Temperature unit"
+                            onKeyDown={handleRadioGroupKeyDown}
+                          >
+                            {([['F', '°F'], ['C', '°C']] as Array<[TempUnit, string]>).map(
+                              ([val, lbl]) => (
+                                <button
+                                  key={val}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={units.temp === val}
+                                  className={`seg-btn ${units.temp === val ? 'is-active' : ''}`}
+                                  onClick={() => onChangeUnits({ ...units, temp: val })}
+                                >
+                                  {lbl}
+                                </button>
+                              ),
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="unit-custom-row">
+                          <span className="unit-custom-lbl">Wind</span>
+                          <div
+                            className="segmented-4 unit-mini-seg"
+                            role="radiogroup"
+                            aria-label="Wind speed unit"
+                            onKeyDown={handleRadioGroupKeyDown}
+                          >
+                            {(
+                              [
+                                ['mph', 'mph'],
+                                ['kt', 'kt'],
+                                ['kmh', 'km/h'],
+                                ['ms', 'm/s'],
+                              ] as Array<[WindUnit, string]>
+                            ).map(([val, lbl]) => (
+                              <button
+                                key={val}
+                                type="button"
+                                role="radio"
+                                aria-checked={units.wind === val}
+                                className={`seg-btn ${units.wind === val ? 'is-active' : ''}`}
+                                onClick={() => onChangeUnits({ ...units, wind: val })}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="unit-custom-row">
+                          <span className="unit-custom-lbl">Pressure</span>
+                          <div
+                            className="segmented-2 unit-mini-seg"
+                            role="radiogroup"
+                            aria-label="Barometric pressure unit"
+                            onKeyDown={handleRadioGroupKeyDown}
+                          >
+                            {(
+                              [
+                                ['hPa', 'hPa (mb)'],
+                                ['inHg', 'inHg'],
+                              ] as Array<[PressureUnit, string]>
+                            ).map(([val, lbl]) => (
+                              <button
+                                key={val}
+                                type="button"
+                                role="radio"
+                                aria-checked={units.pressure === val}
+                                className={`seg-btn ${units.pressure === val ? 'is-active' : ''}`}
+                                onClick={() => onChangeUnits({ ...units, pressure: val })}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="unit-custom-row">
+                          <span className="unit-custom-lbl">Dist / Rain</span>
+                          <div
+                            className="segmented-2 unit-mini-seg"
+                            role="radiogroup"
+                            aria-label="Distance, height, and precipitation unit"
+                            onKeyDown={handleRadioGroupKeyDown}
+                          >
+                            {(
+                              [
+                                ['mi', 'mi · ft · in'],
+                                ['km', 'km · m · mm'],
+                              ] as Array<[DistanceUnit, string]>
+                            ).map(([val, lbl]) => (
+                              <button
+                                key={val}
+                                type="button"
+                                role="radio"
+                                aria-checked={units.distance === val}
+                                className={`seg-btn ${units.distance === val ? 'is-active' : ''}`}
+                                onClick={() => onChangeUnits({ ...units, distance: val })}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </details>
+                  </>
+                );
+              })()}
             </div>
 
             <div className="setting-group">

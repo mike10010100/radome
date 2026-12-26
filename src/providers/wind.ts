@@ -1,5 +1,6 @@
 import { fetchWithTimeout, safeParseJson } from '../utils/fetchWithTimeout';
-import type { WindAltitude, WindGrid } from '../types/radar';
+import { formatPressureHpa } from '../utils/units';
+import type { UnitPreferences, UnitsSystem, WindAltitude, WindGrid } from '../types/radar';
 
 export interface WindAltitudeMeta {
   id: WindAltitude;
@@ -700,10 +701,6 @@ export function samplePressureAt(
   return pA + (pB - pA) * th;
 }
 
-export function formatPressure(hpa: number, units: 'imperial' | 'metric'): string {
-  if (!Number.isFinite(hpa)) return '--';
-  if (units === 'imperial') {
-    return `${(hpa * 0.029529983).toFixed(2)} inHg`;
-  }
-  return `${hpa.toFixed(1)} hPa`;
+export function formatPressure(hpa: number, units: UnitPreferences | UnitsSystem): string {
+  return formatPressureHpa(hpa, units);
 }

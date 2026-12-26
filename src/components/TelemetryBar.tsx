@@ -1,10 +1,11 @@
 import { formatWaveHeight } from '../providers/marine';
 import { WIND_ALTITUDES, formatPressure, formatWindCompass } from '../providers/wind';
-import type { CursorTelemetry, PrecipType, UnitsSystem } from '../types/radar';
+import { formatWindSpeedKmh } from '../utils/units';
+import type { CursorTelemetry, PrecipType, UnitPreferences } from '../types/radar';
 
 interface TelemetryBarProps {
   telemetry: CursorTelemetry | null;
-  units: UnitsSystem;
+  units: UnitPreferences;
   proMode: boolean;
   winterPrecip: boolean;
 }
@@ -39,10 +40,7 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
           telemetry.windUpperSpeedKmh != null &&
           telemetry.windUpperDirectionDeg != null;
         if (isStacked) {
-          const sfcStr =
-            units === 'imperial'
-              ? `${Math.round(kmh * 0.621371)} mph`
-              : `${Math.round(kmh)} km/h`;
+          const sfcStr = formatWindSpeedKmh(kmh, units);
           const sfcDir = formatWindCompass(telemetry.windDirectionDeg!);
           const jetKt = Math.round(telemetry.windUpperSpeedKmh! * 0.539957);
           const jetDir = formatWindCompass(telemetry.windUpperDirectionDeg!);
@@ -51,9 +49,7 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
         const speedStr =
           telemetry.windAltitude === '250hPa' || telemetry.windAltitude === '850hPa'
             ? `${Math.round(kmh * 0.539957)} kt`
-            : units === 'imperial'
-              ? `${Math.round(kmh * 0.621371)} mph`
-              : `${Math.round(kmh)} km/h`;
+            : formatWindSpeedKmh(kmh, units);
         const dir = formatWindCompass(telemetry.windDirectionDeg!);
         const alt = telemetry.windAltitude
           ? WIND_ALTITUDES[telemetry.windAltitude].shortLabel
@@ -109,11 +105,11 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
         )
       : null;
     const rangeStr =
-      units === 'imperial'
+      units.distance === 'mi'
         ? `${(telemetry.rangeKm * 0.621371).toFixed(1)} mi`
         : `${telemetry.rangeKm.toFixed(1)} km`;
     const beamStr =
-      units === 'imperial'
+      units.distance === 'mi'
         ? `${Math.round(telemetry.beamHeightFt ?? 0).toLocaleString()} ft`
         : `${Math.round(telemetry.beamHeightM ?? 0).toLocaleString()} m`;
 
@@ -150,7 +146,7 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
     telemetry.echoTopKft != null && telemetry.echoTopKft >= 1.5
       ? (() => {
           const val =
-            units === 'imperial'
+            units.distance === 'mi'
               ? `${telemetry.echoTopKft.toFixed(1)} kft`
               : `${(telemetry.echoTopKft * 0.3048).toFixed(1)} km`;
           return telemetry.echoTopSource === 'estimated'

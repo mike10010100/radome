@@ -20,13 +20,14 @@ import {
   TIER_LABEL,
 } from '../providers/tripCorridor';
 import { searchLocations } from '../providers/weather';
+import { formatTempDeg, formatWindSpeedKmh } from '../utils/units';
 import type {
   RadarStation,
   SearchResult,
   TripCorridorEvaluation,
   TripEndpoint,
   TripWaypointForecast,
-  UnitsSystem,
+  UnitPreferences,
   WeatherAlertFeature,
 } from '../types/radar';
 
@@ -44,7 +45,7 @@ interface TripPlannerPanelProps {
   activeWaypointIdx: number | null;
   userLocation: { lat: number; lon: number } | null;
   stations: RadarStation[];
-  units: UnitsSystem;
+  units: UnitPreferences;
   onChangeOrigin: (ep: TripEndpoint | null) => void;
   onChangeDestination: (ep: TripEndpoint | null) => void;
   onSwapEndpoints: () => void;
@@ -66,16 +67,12 @@ const DEPART_PRESETS = [
   { label: '+12h', hours: 12 },
 ];
 
-function fmtTemp(c: number, units: UnitsSystem): string {
-  return units === 'imperial'
-    ? `${Math.round((c * 9) / 5 + 32)}°`
-    : `${Math.round(c)}°`;
+function fmtTemp(c: number, units: UnitPreferences): string {
+  return formatTempDeg(c, units);
 }
 
-function fmtWind(kmh: number, units: UnitsSystem): string {
-  return units === 'imperial'
-    ? `${Math.round(kmh * 0.621371)} mph`
-    : `${Math.round(kmh)} km/h`;
+function fmtWind(kmh: number, units: UnitPreferences): string {
+  return formatWindSpeedKmh(kmh, units);
 }
 
 function fmtClock(ms: number): string {

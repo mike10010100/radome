@@ -48,6 +48,17 @@ export type SatelliteMode =
   | 'airmass';
 
 export type UnitsSystem = 'imperial' | 'metric';
+export type TempUnit = 'F' | 'C';
+export type WindUnit = 'mph' | 'kt' | 'kmh' | 'ms';
+export type PressureUnit = 'inHg' | 'hPa';
+export type DistanceUnit = 'mi' | 'km';
+
+export interface UnitPreferences {
+  temp: TempUnit;
+  wind: WindUnit;
+  pressure: PressureUnit;
+  distance: DistanceUnit;
+}
 
 export type RadarQualityState = 'loading' | 'preview' | 'sharpening' | 'hd';
 

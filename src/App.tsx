@@ -86,6 +86,11 @@ import {
   toggleSavedLocationInList,
 } from './utils/savedLocations';
 import {
+  formatWindSpeedKmh,
+  loadUnitPreferences,
+  saveUnitPreferences,
+} from './utils/units';
+import {
   copyTextToClipboard,
   parseUrlHash,
   serializeUrlHash,
@@ -121,7 +126,7 @@ import type {
   TripCorridorRaw,
   TripEndpoint,
   TripWaypointForecast,
-  UnitsSystem,
+  UnitPreferences,
   WatchdogLogEntry,
   WeatherAlertFeature,
   WindAltitude,
@@ -309,7 +314,7 @@ export function App() {
     if (initialUrl.domeId && isCompactViewport()) return false;
     return true;
   });
-  const [units, setUnits] = useState<UnitsSystem>('imperial');
+  const [units, setUnits] = useState<UnitPreferences>(loadUnitPreferences);
   const [compositeMode, setCompositeMode] = useState<CompositeMode>(
     initialUrl.compositeMode ?? 'unified',
   );
@@ -593,6 +598,11 @@ export function App() {
       // Ignore storage failures
     }
   }, [basemap]);
+
+  // Persist granular unit preferences across visits
+  useEffect(() => {
+    saveUnitPreferences(units);
+  }, [units]);
 
   const handleCycleBasemap = useCallback(() => {
     setBasemap((cur) => {
@@ -2496,10 +2506,7 @@ export function App() {
       tooltip?: string;
     }> = [];
     if (measureSteering && measureSteering.speedKmh >= 6) {
-      const spdStr =
-        units === 'imperial'
-          ? `${Math.round(measureSteering.speedKmh * 0.621371)} mph`
-          : `${Math.round(measureSteering.speedKmh)} km/h`;
+      const spdStr = formatWindSpeedKmh(measureSteering.speedKmh, units);
       const travelCompass = formatWindCompass(measureSteering.toDeg);
       const srcTag =
         measureSteering.source === 'storm-cells' ? 'Cells' : measureSteering.sourceLabel;
@@ -2514,19 +2521,19 @@ export function App() {
     opts.push(
       {
         kmh: 32.2,
-        label: units === 'imperial' ? '20 mph' : '30 km/h',
+        label: formatWindSpeedKmh(32.2, units),
         isSteering: false,
         steeringToDeg: null,
       },
       {
         kmh: 56.3,
-        label: units === 'imperial' ? '35 mph' : '55 km/h',
+        label: formatWindSpeedKmh(56.3, units),
         isSteering: false,
         steeringToDeg: null,
       },
       {
         kmh: 80.5,
-        label: units === 'imperial' ? '50 mph' : '80 km/h',
+        label: formatWindSpeedKmh(80.5, units),
         isSteering: false,
         steeringToDeg: null,
       },
@@ -2859,7 +2866,7 @@ export function App() {
                   aria-hidden="true"
                 />
                 <span className="wave-legend-ticks">
-                  {units === 'imperial' ? (
+                  {units.distance === 'mi' ? (
                     <>
                       <span>0</span>
                       <span>5</span>

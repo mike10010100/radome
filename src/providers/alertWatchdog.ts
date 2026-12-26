@@ -1,4 +1,9 @@
 import { fetchWithTimeout, safeParseJson } from '../utils/fetchWithTimeout';
+import {
+  formatTempWithUnit,
+  formatWindSpeedKmh,
+  resolveUnitPreferences,
+} from '../utils/units';
 import { findAlertsAtPoint } from './alerts';
 import { getCachedGlmFlashes } from './lightning';
 import { computePrecipEta, type PrecipEtaSummary } from './precipEta';
@@ -11,6 +16,7 @@ import type {
   PrecipMinIntensity,
   SavedLocation,
   TimelineFrame,
+  UnitPreferences,
   UnitsSystem,
   WarningTier,
   WatchdogAlertCategory,
@@ -555,9 +561,11 @@ function buildRemoteSyncPayload(
   sub: PushSubscription,
   places: WatchedPlaceInput[],
   rules: AlertWatchdogRules,
-  units: UnitsSystem,
+  units: UnitPreferences | UnitsSystem,
 ) {
   const mutedSet = new Set(rules.mutedPlaceIds);
+  const workerUnits: UnitsSystem =
+    resolveUnitPreferences(units).temp === 'C' ? 'metric' : 'imperial';
   return {
     subscription: sub.toJSON(),
     places: places
@@ -584,14 +592,14 @@ function buildRemoteSyncPayload(
       quietBypassExtreme: rules.quietBypassExtreme,
     },
     tzOffsetMin: new Date().getTimezoneOffset(),
-    units,
+    units: workerUnits,
   };
 }
 
 export async function subscribeBackgroundPush(
   places: WatchedPlaceInput[],
   rules: AlertWatchdogRules,
-  units: UnitsSystem,
+  units: UnitPreferences | UnitsSystem,
 ): Promise<{ ok: boolean; error?: string }> {
   const cap = getBackgroundPushCapability();
   if (cap.isIosNeedsHomescreen) {
@@ -640,7 +648,7 @@ export async function subscribeBackgroundPush(
 export async function syncBackgroundPushIfActive(
   places: WatchedPlaceInput[],
   rules: AlertWatchdogRules,
-  units: UnitsSystem,
+  units: UnitPreferences | UnitsSystem,
 ): Promise<void> {
   if (!rules.backgroundPush) return;
   if (getNotificationSupportState() !== 'granted') return;
@@ -737,23 +745,18 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): nu
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function fmtSpeed(kmh: number, units: UnitsSystem): string {
-  const safe = Number.isFinite(kmh) ? kmh : 0;
-  return units === 'imperial'
-    ? `${Math.round(safe * 0.621371)} mph`
-    : `${Math.round(safe)} km/h`;
+function fmtSpeed(kmh: number, units: UnitPreferences | UnitsSystem): string {
+  return formatWindSpeedKmh(kmh, units);
 }
 
-function fmtTemp(c: number, units: UnitsSystem): string {
-  const safe = Number.isFinite(c) ? c : 0;
-  return units === 'imperial'
-    ? `${Math.round((safe * 9) / 5 + 32)}°F`
-    : `${Math.round(safe)}°C`;
+function fmtTemp(c: number, units: UnitPreferences | UnitsSystem): string {
+  return formatTempWithUnit(c, units);
 }
 
-function fmtDist(km: number, units: UnitsSystem): string {
+function fmtDist(km: number, units: UnitPreferences | UnitsSystem): string {
   const safe = Number.isFinite(km) ? km : 0;
-  return units === 'imperial'
+  const prefs = resolveUnitPreferences(units);
+  return prefs.distance === 'mi'
     ? `${Math.max(1, Math.round(safe * 0.621371))} mi`
     : `${Math.max(1, Math.round(safe))} km`;
 }
@@ -971,7 +974,7 @@ export async function evaluateAllWatchedPlaces(opts: {
   mapZoom: number;
   winterPrecip: boolean;
   lightningBucket: number;
-  units: UnitsSystem;
+  units: UnitPreferences | UnitsSystem;
   signal?: AbortSignal;
 }): Promise<WatchedPlaceStatus[]> {
   const {

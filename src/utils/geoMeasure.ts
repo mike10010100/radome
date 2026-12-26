@@ -1,5 +1,6 @@
 import { formatWindCompass } from '../providers/wind';
-import type { MeasurePoint, UnitsSystem } from '../types/radar';
+import { resolveUnitPreferences } from './units';
+import type { MeasurePoint, UnitPreferences, UnitsSystem } from '../types/radar';
 
 const EARTH_RADIUS_KM = 6371.0088;
 const DEG2RAD = Math.PI / 180;
@@ -110,9 +111,10 @@ export function buildGeodesicLine(a: MeasurePoint, b: MeasurePoint, steps = 28):
   return coords;
 }
 
-export function formatMeasureDistance(km: number, units: UnitsSystem): string {
+export function formatMeasureDistance(km: number, units: UnitPreferences | UnitsSystem): string {
   const safeKm = Number.isFinite(km) && km > 0 ? km : 0;
-  if (units === 'imperial') {
+  const prefs = resolveUnitPreferences(units);
+  if (prefs.distance === 'mi') {
     const mi = safeKm * 0.621371;
     return mi >= 100 ? `${Math.round(mi)} mi` : `${mi.toFixed(1)} mi`;
   }

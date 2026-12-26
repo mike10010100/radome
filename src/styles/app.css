@@ -1120,6 +1120,75 @@ select:focus-visible {
   white-space: nowrap;
 }
 
+.units-custom-details {
+  margin-top: 6px;
+  border-radius: 10px;
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+  padding: 6px 8px;
+}
+
+.units-custom-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.units-custom-summary::-webkit-details-marker {
+  display: none;
+}
+
+.units-custom-summary::after {
+  content: '▾';
+  font-size: 11px;
+  opacity: 0.75;
+  transition: transform 140ms ease;
+}
+
+.units-custom-details[open] > .units-custom-summary::after {
+  transform: rotate(180deg);
+}
+
+.units-custom-summary:hover {
+  color: var(--text);
+}
+
+.units-custom-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+}
+
+.unit-custom-row {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  align-items: center;
+  gap: 7px;
+}
+
+.unit-custom-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.unit-mini-seg .seg-btn {
+  padding: 4px 4px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 .wind-btn-group,
 .sat-btn-group,
 .alerts-btn-group {

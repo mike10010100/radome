@@ -45,7 +45,7 @@ import type {
   SingleSiteProduct,
   StormMotionVector,
   TdwrProduct,
-  UnitsSystem,
+  UnitPreferences,
   WindAltitude,
 } from '../types/radar';
 
@@ -80,7 +80,7 @@ interface ProDockProps {
   onToggleStormBloom: () => void;
   stations: RadarStation[];
   mapCenter: [number, number];
-  units: UnitsSystem;
+  units: UnitPreferences;
   selectedStation: RadarStation | null;
   onSelectStation: (station: RadarStation | null) => void;
   level2Volume: Level2Volume | null;
@@ -129,9 +129,9 @@ const COMPOSITE_OPTIONS: Array<{ id: CompositeMode; label: string; sub: string }
 const ALL_MOMENTS: SingleSiteProduct[] = ['REF', 'VEL', 'SRV', 'RHO', 'ZDR', 'SW', 'PHI'];
 const COMPACT_MOMENTS: SingleSiteProduct[] = ['REF', 'VEL', 'SRV', 'RHO'];
 
-function formatStationDist(km: number, units: UnitsSystem): string {
+function formatStationDist(km: number, units: UnitPreferences): string {
   if (!Number.isFinite(km)) return '';
-  if (units === 'imperial') {
+  if (units.distance === 'mi') {
     const mi = km * 0.621371;
     return mi < 10 ? `${mi.toFixed(1)} mi` : `${Math.round(mi)} mi`;
   }

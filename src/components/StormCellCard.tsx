@@ -8,16 +8,17 @@ import {
   X,
 } from 'lucide-react';
 import { formatWindCompass } from '../providers/wind';
+import { formatWindSpeedKt } from '../utils/units';
 import type {
   RadarStation,
   SingleSiteProduct,
   StormCellAttribute,
-  UnitsSystem,
+  UnitPreferences,
 } from '../types/radar';
 
 interface StormCellCardProps {
   cell: StormCellAttribute | null;
-  units: UnitsSystem;
+  units: UnitPreferences;
   stations: RadarStation[];
   onClose: () => void;
   onInspectStation: (station: RadarStation, moment: SingleSiteProduct) => void;
@@ -33,27 +34,24 @@ function formatAge(validIso: string): string {
   return `${Math.floor(mins / 60)}h ${mins % 60}m ago`;
 }
 
-function formatHeight(kft: number, units: UnitsSystem): string {
+function formatHeight(kft: number, units: UnitPreferences): string {
   if (kft <= 0) return '—';
-  if (units === 'metric') {
+  if (units.distance === 'km') {
     return `${(kft * 0.3048).toFixed(1)} km`;
   }
   return `${kft.toFixed(1)} kft`;
 }
 
-function formatHailSize(inches: number, units: UnitsSystem): string {
+function formatHailSize(inches: number, units: UnitPreferences): string {
   if (inches <= 0) return 'None';
-  if (units === 'metric') {
+  if (units.distance === 'km') {
     return `${(inches * 2.54).toFixed(1)} cm`;
   }
   return `${inches.toFixed(2).replace(/0$/, '')}"`;
 }
 
-function formatStormSpeed(kt: number, units: UnitsSystem): string {
-  if (units === 'metric') {
-    return `${Math.round(kt * 1.852)} km/h`;
-  }
-  return `${Math.round(kt * 1.15078)} mph`;
+function formatStormSpeed(kt: number, units: UnitPreferences): string {
+  return formatWindSpeedKt(kt, units);
 }
 
 function severityTitle(cell: StormCellAttribute): string {
