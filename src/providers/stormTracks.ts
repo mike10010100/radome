@@ -1,12 +1,9 @@
 import { fetchWithTimeout, safeParseJson } from '../utils/fetchWithTimeout';
-import type {
-  StormCellAttribute,
-  StormSeverityTier,
-  StormTracksBundle,
-} from '../types/radar';
+import type { StormCellAttribute, StormSeverityTier, StormTracksBundle } from '../types/radar';
 
 function finiteNum(val: unknown, fallback = 0): number {
-  const n = typeof val === 'number' ? val : typeof val === 'string' && val.trim() ? Number(val) : NaN;
+  const n =
+    typeof val === 'number' ? val : typeof val === 'string' && val.trim() ? Number(val) : NaN;
   return Number.isFinite(n) ? n : fallback;
 }
 
@@ -72,12 +69,8 @@ export function destinationPoint(
     Math.max(-1, Math.min(1, sinLat1 * cosAng + cosLat1 * sinAng * Math.cos(brng))),
   );
   const lon2 =
-    lon1 +
-    Math.atan2(
-      Math.sin(brng) * sinAng * cosLat1,
-      cosAng - sinLat1 * Math.sin(lat2),
-    );
-  const normLon = ((((lon2 * RAD2DEG) + 540) % 360) + 360) % 360 - 180;
+    lon1 + Math.atan2(Math.sin(brng) * sinAng * cosLat1, cosAng - sinLat1 * Math.sin(lat2));
+  const normLon = ((((lon2 * RAD2DEG + 540) % 360) + 360) % 360) - 180;
   return [normLon, lat2 * RAD2DEG];
 }
 
@@ -129,7 +122,9 @@ function classifyStormCell(
   }
   if (maxHailIn >= 0.5 || posh >= 30 || poh >= 50) {
     const label =
-      maxHailIn >= 0.25 ? `${maxHailIn.toFixed(maxHailIn >= 1 ? 1 : 2).replace(/\.00$/, '')}"` : `${poh}%`;
+      maxHailIn >= 0.25
+        ? `${maxHailIn.toFixed(maxHailIn >= 1 ? 1 : 2).replace(/\.00$/, '')}"`
+        : `${poh}%`;
     return { tier: 'hail', color: '#22c55e', badgeLabel: label };
   }
   if (maxDbz >= 48 || vil >= 18) {
@@ -157,8 +152,16 @@ function buildMotionConePolygon(
     const distKm = speedKmh * (mins / 60);
     // Half-width grows from 2.2 km at origin to max(6 km, 24% of travel distance) at +45m (~±13.5° cone)
     const halfWidthKm = mins === 0 ? 2.2 : Math.max(4.5, distKm * 0.24);
-    const center = mins === 0 ? ([lon, lat] as [number, number]) : destinationPoint(lat, lon, bearingToDeg, distKm);
-    const leftPt = destinationPoint(center[1], center[0], (bearingToDeg - 90 + 360) % 360, halfWidthKm);
+    const center =
+      mins === 0
+        ? ([lon, lat] as [number, number])
+        : destinationPoint(lat, lon, bearingToDeg, distKm);
+    const leftPt = destinationPoint(
+      center[1],
+      center[0],
+      (bearingToDeg - 90 + 360) % 360,
+      halfWidthKm,
+    );
     const rightPt = destinationPoint(center[1], center[0], (bearingToDeg + 90) % 360, halfWidthKm);
     leftEdge.push(leftPt);
     rightEdge.push(rightPt);
@@ -166,12 +169,7 @@ function buildMotionConePolygon(
 
   // Soft curved nose tip beyond +45m center
   const tip45 = destinationPoint(lat, lon, bearingToDeg, speedKmh * (45 / 60) + 3.2);
-  const ring: GeoJSON.Position[] = [
-    ...leftEdge,
-    tip45,
-    ...rightEdge.reverse(),
-    leftEdge[0],
-  ];
+  const ring: GeoJSON.Position[] = [...leftEdge, tip45, ...rightEdge.reverse(), leftEdge[0]];
   return [ring];
 }
 
@@ -197,9 +195,7 @@ export function createEmptyStormTracksBundle(): StormTracksBundle {
  * Deduplicates overlapping detections from neighboring WSR-88D domes and synthesizes
  * +15m / +30m / +45m projected motion tracks & forecast uncertainty cones.
  */
-export async function fetchNexradStormTracks(
-  signal?: AbortSignal,
-): Promise<StormTracksBundle> {
+export async function fetchNexradStormTracks(signal?: AbortSignal): Promise<StormTracksBundle> {
   const res = await fetchWithTimeout(
     IEM_NEXRAD_ATTR_URL,
     {
@@ -229,15 +225,27 @@ export async function fetchNexradStormTracks(
     if (!Array.isArray(coords) || coords.length < 2 || !p) continue;
     const lon = Number(coords[0]);
     const lat = Number(coords[1]);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      Math.abs(lat) > 90 ||
+      Math.abs(lon) > 180
+    ) {
       continue;
     }
 
-    const nexrad = String(p.nexrad ?? '').trim().toUpperCase();
-    const stormId = String(p.storm_id ?? '').trim().toUpperCase() || '??';
+    const nexrad = String(p.nexrad ?? '')
+      .trim()
+      .toUpperCase();
+    const stormId =
+      String(p.storm_id ?? '')
+        .trim()
+        .toUpperCase() || '??';
     if (!nexrad) continue;
 
-    const rawTvs = String(p.tvs ?? 'NONE').trim().toUpperCase();
+    const rawTvs = String(p.tvs ?? 'NONE')
+      .trim()
+      .toUpperCase();
     const tvs: 'TVS' | 'ETVS' | 'NONE' =
       rawTvs === 'TVS' ? 'TVS' : rawTvs === 'ETVS' ? 'ETVS' : 'NONE';
 

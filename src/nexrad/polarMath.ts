@@ -1,8 +1,4 @@
-import type {
-  Level2MomentSlice,
-  Level2Tilt,
-  StormMotionVector,
-} from '../types/radar';
+import type { Level2MomentSlice, Level2Tilt, StormMotionVector } from '../types/radar';
 import { readSliceGate } from './level2Parser';
 
 const EARTH_RADIUS_M = 6371000;
@@ -76,10 +72,8 @@ export function geoToPolar(
   const rangeM = EARTH_RADIUS_M * c;
 
   const y = Math.sin(dLambda) * Math.cos(phi2);
-  const x =
-    Math.cos(phi1) * Math.sin(phi2) -
-    Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
-  const azimuthDeg = ((Math.atan2(y, x) * RAD2DEG) % 360 + 360) % 360;
+  const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+  const azimuthDeg = (((Math.atan2(y, x) * RAD2DEG) % 360) + 360) % 360;
 
   return { rangeM, azimuthDeg };
 }
@@ -203,7 +197,10 @@ export function buildRangeRingsGeoJson(
       const brng = (i / steps) * 2 * Math.PI;
       const sinLat2 = Math.max(
         -1,
-        Math.min(1, Math.sin(latRad) * Math.cos(d) + Math.cos(latRad) * Math.sin(d) * Math.cos(brng)),
+        Math.min(
+          1,
+          Math.sin(latRad) * Math.cos(d) + Math.cos(latRad) * Math.sin(d) * Math.cos(brng),
+        ),
       );
       const lat2 = Math.asin(sinLat2);
       const lon2 =

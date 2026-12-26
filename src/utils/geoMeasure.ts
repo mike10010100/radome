@@ -34,16 +34,18 @@ export function bearingDeg(a: MeasurePoint, b: MeasurePoint): number {
   const lat2 = b.lat * DEG2RAD;
   const dLon = (b.lon - a.lon) * DEG2RAD;
   const y = Math.sin(dLon) * Math.cos(lat2);
-  const x =
-    Math.cos(lat1) * Math.sin(lat2) -
-    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
-  return ((Math.atan2(y, x) * RAD2DEG) + 360) % 360;
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+  return (Math.atan2(y, x) * RAD2DEG + 360) % 360;
 }
 
 /**
  * Generates smooth great-circle intermediate coordinates [lon, lat] for crisp geodesic rendering.
  */
-export function buildGeodesicLine(a: MeasurePoint, b: MeasurePoint, steps = 28): [number, number][] {
+export function buildGeodesicLine(
+  a: MeasurePoint,
+  b: MeasurePoint,
+  steps = 28,
+): [number, number][] {
   if (!isFinitePoint(a) || !isFinitePoint(b)) return [];
   const safeSteps = Number.isFinite(steps) ? Math.max(1, Math.min(256, Math.round(steps))) : 28;
   const lat1 = a.lat * DEG2RAD;
@@ -151,7 +153,7 @@ export function classifyMeasureSteeringAlignment(
   if (!Number.isFinite(lineBearingDeg) || !Number.isFinite(stormToDeg)) {
     return { angleDiffDeg: 0, isMovingAway: false };
   }
-  const diff = Math.abs((((stormToDeg - lineBearingDeg) % 360) + 540) % 360 - 180);
+  const diff = Math.abs(((((stormToDeg - lineBearingDeg) % 360) + 540) % 360) - 180);
   return {
     angleDiffDeg: Math.round(diff),
     isMovingAway: diff > 110,

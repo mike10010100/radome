@@ -50,13 +50,7 @@ export function InstallBanner({
   const showNativePrompt = canInstallPwa;
   const showIosHint = !canInstallPwa && isIos;
 
-  if (
-    !ready ||
-    dismissed ||
-    isStandalonePwa ||
-    suppressed ||
-    (!showNativePrompt && !showIosHint)
-  ) {
+  if (!ready || dismissed || isStandalonePwa || suppressed || (!showNativePrompt && !showIosHint)) {
     return null;
   }
 
@@ -122,11 +116,7 @@ export function InstallBanner({
       </div>
 
       {showNativePrompt && (
-        <button
-          type="button"
-          className="install-banner-cta"
-          onClick={onInstallPwa}
-        >
+        <button type="button" className="install-banner-cta" onClick={onInstallPwa}>
           <Download size={13} aria-hidden="true" />
           <span>Install</span>
         </button>

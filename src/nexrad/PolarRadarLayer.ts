@@ -393,11 +393,7 @@ export class PolarRadarLayer implements maplibregl.CustomLayerInterface {
     return bundle;
   }
 
-  private applyTextureFilter(
-    gl: WebGL2RenderingContext,
-    tex: WebGLTexture,
-    smooth: boolean,
-  ): void {
+  private applyTextureFilter(gl: WebGL2RenderingContext, tex: WebGLTexture, smooth: boolean): void {
     const filter = smooth ? gl.LINEAR : gl.NEAREST;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -412,13 +408,15 @@ export class PolarRadarLayer implements maplibregl.CustomLayerInterface {
       return [0, 0, 0, 0];
     }
     const rangeA =
-      input.sweepA.slice.firstGateM +
-      input.sweepA.slice.gateCount * input.sweepA.slice.gateSizeM;
+      input.sweepA.slice.firstGateM + input.sweepA.slice.gateCount * input.sweepA.slice.gateSizeM;
     const rangeB = input.sweepB
-      ? input.sweepB.slice.firstGateM +
-        input.sweepB.slice.gateCount * input.sweepB.slice.gateSizeM
+      ? input.sweepB.slice.firstGateM + input.sweepB.slice.gateCount * input.sweepB.slice.gateSizeM
       : rangeA;
-    const maxRangeM = Math.max(0, Number.isFinite(rangeA) ? rangeA : 0, Number.isFinite(rangeB) ? rangeB : 0);
+    const maxRangeM = Math.max(
+      0,
+      Number.isFinite(rangeA) ? rangeA : 0,
+      Number.isFinite(rangeB) ? rangeB : 0,
+    );
     if (maxRangeM <= 0) return [0, 0, 0, 0];
     const rectKey = `${input.stationLat.toFixed(4)}|${input.stationLon.toFixed(4)}|${Math.round(maxRangeM)}`;
     if (rectKey === this.cachedRectKey) return this.cachedDomeRect;
@@ -541,17 +539,7 @@ export class PolarRadarLayer implements maplibregl.CustomLayerInterface {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.R8,
-      width,
-      height,
-      0,
-      gl.RED,
-      gl.UNSIGNED_BYTE,
-      packed,
-    );
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, packed);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     this.applyTextureFilter(gl, tex, smooth);
 
@@ -585,17 +573,7 @@ export class PolarRadarLayer implements maplibregl.CustomLayerInterface {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.lutTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      256,
-      1,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      lut,
-    );
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -623,24 +601,14 @@ export class PolarRadarLayer implements maplibregl.CustomLayerInterface {
     const useDual = Boolean(input.sweepB && input.mix > 0.001);
     const entryB =
       useDual && input.sweepB
-        ? this.getOrUploadSweepTexture(
-            gl,
-            input.sweepB,
-            input.moment,
-            input.palette,
-            input.smooth,
-          )
+        ? this.getOrUploadSweepTexture(gl, input.sweepB, input.moment, input.palette, input.smooth)
         : null;
 
     const effectiveMix = entryB ? Math.max(0, Math.min(1, input.mix)) : 0;
     const sliceA = input.sweepA.slice;
     const sliceB = entryB && input.sweepB ? input.sweepB.slice : sliceA;
 
-    gl.uniform2f(
-      bundle.uSiteRad,
-      input.stationLat * DEG2RAD,
-      input.stationLon * DEG2RAD,
-    );
+    gl.uniform2f(bundle.uSiteRad, input.stationLat * DEG2RAD, input.stationLon * DEG2RAD);
     gl.uniform3f(bundle.uGateA, sliceA.firstGateM, sliceA.gateSizeM, entryA.width);
     gl.uniform3f(
       bundle.uGateB,
@@ -675,10 +643,7 @@ export class PolarRadarLayer implements maplibregl.CustomLayerInterface {
     return true;
   }
 
-  render(
-    gl: WebGL2RenderingContext,
-    args: maplibregl.CustomRenderMethodInput,
-  ): void {
+  render(gl: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput): void {
     if (
       !this.visible ||
       !this.currentInput ||

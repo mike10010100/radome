@@ -520,7 +520,12 @@ function sampleWindArraysAt(
 
   const [uA, vA] = sampleSlice(h0);
   const [uB, vB] = h1 === h0 ? [uA, vA] : sampleSlice(h1);
-  if (!Number.isFinite(uA) || !Number.isFinite(vA) || !Number.isFinite(uB) || !Number.isFinite(vB)) {
+  if (
+    !Number.isFinite(uA) ||
+    !Number.isFinite(vA) ||
+    !Number.isFinite(uB) ||
+    !Number.isFinite(vB)
+  ) {
     return null;
   }
   const u = uA + (uB - uA) * th;
@@ -627,8 +632,22 @@ export function computeVectorShearKt(lower: WindSample, upper: WindSample): numb
 }
 
 const COMPASS_16 = [
-  'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
-  'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW',
+  'N',
+  'NNE',
+  'NE',
+  'ENE',
+  'E',
+  'ESE',
+  'SE',
+  'SSE',
+  'S',
+  'SSW',
+  'SW',
+  'WSW',
+  'W',
+  'WNW',
+  'NW',
+  'NNW',
 ];
 
 export function formatWindCompass(deg: number): string {
@@ -685,7 +704,12 @@ export function samplePressureAt(
     const p10 = grid.pressureHpa[i00 + 1];
     const p01 = grid.pressureHpa[i00 + grid.cols];
     const p11 = grid.pressureHpa[i00 + grid.cols + 1];
-    if (!Number.isFinite(p00) || !Number.isFinite(p10) || !Number.isFinite(p01) || !Number.isFinite(p11)) {
+    if (
+      !Number.isFinite(p00) ||
+      !Number.isFinite(p10) ||
+      !Number.isFinite(p01) ||
+      !Number.isFinite(p11)
+    ) {
       return null;
     }
     const p0 = p00 + (p10 - p00) * tx;

@@ -234,9 +234,7 @@ export function ProDock(props: ProDockProps) {
   }, [stations, mapCenter]);
 
   const nearestDomes = useMemo(() => {
-    return [...stationsWithDist]
-      .sort((a, b) => a.distKm - b.distKm)
-      .slice(0, 6);
+    return [...stationsWithDist].sort((a, b) => a.distKm - b.distKm).slice(0, 6);
   }, [stationsWithDist]);
 
   const stationTypeCounts = useMemo(() => {
@@ -321,8 +319,7 @@ export function ProDock(props: ProDockProps) {
       }
     }
   }
-  const srvControlsVisible =
-    selectedMoment === 'SRV' || (splitView && secondaryMoment === 'SRV');
+  const srvControlsVisible = selectedMoment === 'SRV' || (splitView && secondaryMoment === 'SRV');
 
   if (!isOpen) {
     return (
@@ -343,7 +340,10 @@ export function ProDock(props: ProDockProps) {
                     if (!el) return;
                     const step = Math.max(140, Math.round(el.clientWidth * 0.8));
                     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-                    el.scrollTo({ left: Math.max(0, el.scrollLeft - step), behavior: reduced ? 'auto' : 'smooth' });
+                    el.scrollTo({
+                      left: Math.max(0, el.scrollLeft - step),
+                      behavior: reduced ? 'auto' : 'smooth',
+                    });
                   }}
                   aria-label="Scroll Nerd controls left"
                 >
@@ -354,106 +354,106 @@ export function ProDock(props: ProDockProps) {
                 ref={collapsedRailRef}
                 className={`pro-collapsed-rail ${proRailOverflow.left ? 'has-more-left' : ''} ${proRailOverflow.right ? 'has-more-right' : ''}`}
               >
-              <button
-                type="button"
-                className="pro-pill-station"
-                onClick={onToggleOpen}
-                title="Open Nerd controls panel (tilts, scans, overlays)"
-                aria-label={`Open Nerd controls for ${selectedStation.id}`}
-              >
-                {level2Status ? (
-                  <Loader2 size={13} className="spin accent" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="pro-pill-station"
+                  onClick={onToggleOpen}
+                  title="Open Nerd controls panel (tilts, scans, overlays)"
+                  aria-label={`Open Nerd controls for ${selectedStation.id}`}
+                >
+                  {level2Status ? (
+                    <Loader2 size={13} className="spin accent" aria-hidden="true" />
+                  ) : (
+                    <Radio size={13} className="accent" aria-hidden="true" />
+                  )}
+                  <strong>{selectedStation.id}</strong>
+                  {selectedStation.stationType === 'WSR-88D' && !level2Status && (
+                    <span className="pro-pill-tilt">{selectedElevationDeg.toFixed(1)}°</span>
+                  )}
+                  <ChevronDown size={12} className="pro-pill-chevron" aria-hidden="true" />
+                </button>
+
+                <span className="pro-pill-divider" aria-hidden="true" />
+
+                {selectedStation.stationType === 'WSR-88D' ? (
+                  <div className="pro-pill-moments" role="group" aria-label="Quick radar moment">
+                    {COMPACT_MOMENTS.map((m) => {
+                      const spec = getMomentColorSpec(m, palette);
+                      const available = !level2Volume || volumeMoments.has(m);
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          disabled={!available}
+                          className={`pro-pill-moment ${selectedMoment === m ? 'is-active' : ''}`}
+                          onClick={() => onSelectMoment(m)}
+                          aria-pressed={selectedMoment === m}
+                          title={spec.description}
+                        >
+                          {spec.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
                 ) : (
-                  <Radio size={13} className="accent" aria-hidden="true" />
+                  <div className="pro-pill-moments" role="group" aria-label="Quick TDWR product">
+                    <button
+                      type="button"
+                      className={`pro-pill-moment ${tdwrProduct === 'bref1' ? 'is-active' : ''}`}
+                      onClick={() => onSelectTdwrProduct('bref1')}
+                      aria-pressed={tdwrProduct === 'bref1'}
+                    >
+                      REF
+                    </button>
+                    <button
+                      type="button"
+                      className={`pro-pill-moment ${tdwrProduct === 'bvel' ? 'is-active' : ''}`}
+                      onClick={() => onSelectTdwrProduct('bvel')}
+                      aria-pressed={tdwrProduct === 'bvel'}
+                    >
+                      VEL
+                    </button>
+                  </div>
                 )}
-                <strong>{selectedStation.id}</strong>
-                {selectedStation.stationType === 'WSR-88D' && !level2Status && (
-                  <span className="pro-pill-tilt">{selectedElevationDeg.toFixed(1)}°</span>
+
+                {selectedStation.stationType === 'WSR-88D' && (
+                  <>
+                    <button
+                      type="button"
+                      className={`pro-pill-tool ${volumetric3D ? 'is-active' : ''}`}
+                      onClick={onToggleVolumetric3D}
+                      disabled={!level2Volume}
+                      aria-pressed={volumetric3D}
+                      aria-label="Toggle Volumetric 3D Storm Clouds"
+                      title="Volumetric 3D Storm Raymarcher (V)"
+                    >
+                      <Box size={13} aria-hidden="true" />
+                      <span className="show-mobile-lbl">Vol 3D</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`pro-pill-tool ${splitView ? 'is-active' : ''}`}
+                      onClick={onToggleSplitView}
+                      aria-pressed={splitView}
+                      aria-label="Toggle Dual-Pane Split View"
+                      title="Dual-Pane Split View (S)"
+                    >
+                      <Columns2 size={13} aria-hidden="true" />
+                      <span className="show-mobile-lbl">Split</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`pro-pill-tool ${rhiMode ? 'is-active' : ''}`}
+                      onClick={onToggleRhi}
+                      aria-pressed={rhiMode}
+                      aria-label="Toggle 3D Vertical Cross-Section"
+                      title="3D Vertical Cross-Section RHI (X)"
+                    >
+                      <Scissors size={13} aria-hidden="true" />
+                      <span className="show-mobile-lbl">Slice</span>
+                    </button>
+                  </>
                 )}
-                <ChevronDown size={12} className="pro-pill-chevron" aria-hidden="true" />
-              </button>
-
-              <span className="pro-pill-divider" aria-hidden="true" />
-
-              {selectedStation.stationType === 'WSR-88D' ? (
-                <div className="pro-pill-moments" role="group" aria-label="Quick radar moment">
-                  {COMPACT_MOMENTS.map((m) => {
-                    const spec = getMomentColorSpec(m, palette);
-                    const available = !level2Volume || volumeMoments.has(m);
-                    return (
-                      <button
-                        key={m}
-                        type="button"
-                        disabled={!available}
-                        className={`pro-pill-moment ${selectedMoment === m ? 'is-active' : ''}`}
-                        onClick={() => onSelectMoment(m)}
-                        aria-pressed={selectedMoment === m}
-                        title={spec.description}
-                      >
-                        {spec.shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="pro-pill-moments" role="group" aria-label="Quick TDWR product">
-                  <button
-                    type="button"
-                    className={`pro-pill-moment ${tdwrProduct === 'bref1' ? 'is-active' : ''}`}
-                    onClick={() => onSelectTdwrProduct('bref1')}
-                    aria-pressed={tdwrProduct === 'bref1'}
-                  >
-                    REF
-                  </button>
-                  <button
-                    type="button"
-                    className={`pro-pill-moment ${tdwrProduct === 'bvel' ? 'is-active' : ''}`}
-                    onClick={() => onSelectTdwrProduct('bvel')}
-                    aria-pressed={tdwrProduct === 'bvel'}
-                  >
-                    VEL
-                  </button>
-                </div>
-              )}
-
-              {selectedStation.stationType === 'WSR-88D' && (
-                <>
-                  <button
-                    type="button"
-                    className={`pro-pill-tool ${volumetric3D ? 'is-active' : ''}`}
-                    onClick={onToggleVolumetric3D}
-                    disabled={!level2Volume}
-                    aria-pressed={volumetric3D}
-                    aria-label="Toggle Volumetric 3D Storm Clouds"
-                    title="Volumetric 3D Storm Raymarcher (V)"
-                  >
-                    <Box size={13} aria-hidden="true" />
-                    <span className="show-mobile-lbl">Vol 3D</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`pro-pill-tool ${splitView ? 'is-active' : ''}`}
-                    onClick={onToggleSplitView}
-                    aria-pressed={splitView}
-                    aria-label="Toggle Dual-Pane Split View"
-                    title="Dual-Pane Split View (S)"
-                  >
-                    <Columns2 size={13} aria-hidden="true" />
-                    <span className="show-mobile-lbl">Split</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`pro-pill-tool ${rhiMode ? 'is-active' : ''}`}
-                    onClick={onToggleRhi}
-                    aria-pressed={rhiMode}
-                    aria-label="Toggle 3D Vertical Cross-Section"
-                    title="3D Vertical Cross-Section RHI (X)"
-                  >
-                    <Scissors size={13} aria-hidden="true" />
-                    <span className="show-mobile-lbl">Slice</span>
-                  </button>
-                </>
-              )}
               </div>
               {proRailOverflow.right && (
                 <button
@@ -464,7 +464,10 @@ export function ProDock(props: ProDockProps) {
                     if (!el) return;
                     const step = Math.max(140, Math.round(el.clientWidth * 0.8));
                     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-                    el.scrollTo({ left: el.scrollLeft + step, behavior: reduced ? 'auto' : 'smooth' });
+                    el.scrollTo({
+                      left: el.scrollLeft + step,
+                      behavior: reduced ? 'auto' : 'smooth',
+                    });
                   }}
                   aria-label="More Nerd tools — scroll right"
                 >
@@ -641,7 +644,11 @@ export function ProDock(props: ProDockProps) {
             {showingStationBrowser ? (
               <div className="dome-directory">
                 <div className="dome-dir-toolbar">
-                  <div className="dome-type-pills" role="group" aria-label="Filter radar station type">
+                  <div
+                    className="dome-type-pills"
+                    role="group"
+                    aria-label="Filter radar station type"
+                  >
                     <button
                       type="button"
                       className={`dome-filter-pill ${stationTypeFilter === 'all' ? 'is-active' : ''}`}
@@ -734,9 +741,7 @@ export function ProDock(props: ProDockProps) {
                       >
                         <span className={`dome-status-dot is-${tone}`} aria-hidden="true" />
                         <span>{st.id}</span>
-                        <span className="dome-chip-dist">
-                          {formatStationDist(distKm, units)}
-                        </span>
+                        <span className="dome-chip-dist">{formatStationDist(distKm, units)}</span>
                       </button>
                     );
                   })}
@@ -760,9 +765,7 @@ export function ProDock(props: ProDockProps) {
                   >
                     {selectedStation.stationType}
                   </span>
-                  {level2Volume?.vcp && (
-                    <span className="micro-badge">VCP {level2Volume.vcp}</span>
-                  )}
+                  {level2Volume?.vcp && <span className="micro-badge">VCP {level2Volume.vcp}</span>}
                 </div>
                 <div className="station-sub">
                   {selectedStation.name}
@@ -956,7 +959,8 @@ export function ProDock(props: ProDockProps) {
                         ) : (
                           <span
                             className={`micro-badge ${
-                              stormMotion.source === 'bunkers-rm' || stormMotion.source === 'storm-cell'
+                              stormMotion.source === 'bunkers-rm' ||
+                              stormMotion.source === 'storm-cell'
                                 ? 'is-steering'
                                 : ''
                             }`}
@@ -1012,9 +1016,7 @@ export function ProDock(props: ProDockProps) {
                             } as React.CSSProperties
                           }
                           aria-label="Storm motion direction from degrees"
-                          onChange={(e) =>
-                            onChangeStormMotion({ fromDeg: Number(e.target.value) })
-                          }
+                          onChange={(e) => onChangeStormMotion({ fromDeg: Number(e.target.value) })}
                         />
                       </label>
                       <label className="srv-slider-row" htmlFor="pro-srv-speed">
@@ -1036,9 +1038,7 @@ export function ProDock(props: ProDockProps) {
                             } as React.CSSProperties
                           }
                           aria-label="Storm motion speed in knots"
-                          onChange={(e) =>
-                            onChangeStormMotion({ speedKt: Number(e.target.value) })
-                          }
+                          onChange={(e) => onChangeStormMotion({ speedKt: Number(e.target.value) })}
                         />
                       </label>
                     </div>
@@ -1066,82 +1066,89 @@ export function ProDock(props: ProDockProps) {
                 )}
 
                 {/* Recent S3 Volume Scans & Loop Buffer */}
-                {level2Scans.length > 1 && (() => {
-                  const readyCount = level2Scans.filter((sc) => Boolean(level2Volumes[sc.key])).length;
-                  const activeKey =
-                    level2Scans[level2ActiveIndex]?.key ??
-                    level2Volume?.scanKey ??
-                    level2Scans[level2Scans.length - 1]?.key;
-                  return (
-                    <>
-                      <div className="l2-loop-head">
-                        <div className="pro-sublabel" style={{ marginTop: 0 }}>
-                          Level II Loop ({readyCount}/{level2Scans.length})
+                {level2Scans.length > 1 &&
+                  (() => {
+                    const readyCount = level2Scans.filter((sc) =>
+                      Boolean(level2Volumes[sc.key]),
+                    ).length;
+                    const activeKey =
+                      level2Scans[level2ActiveIndex]?.key ??
+                      level2Volume?.scanKey ??
+                      level2Scans[level2Scans.length - 1]?.key;
+                    return (
+                      <>
+                        <div className="l2-loop-head">
+                          <div className="pro-sublabel" style={{ marginTop: 0 }}>
+                            Level II Loop ({readyCount}/{level2Scans.length})
+                          </div>
+                          <button
+                            type="button"
+                            className={`l2-loop-btn ${isPlaying ? 'is-playing' : ''}`}
+                            onClick={onTogglePlay}
+                            disabled={readyCount < 2}
+                            title={
+                              readyCount < 2
+                                ? 'Waiting for at least 2 decoded Level II scans…'
+                                : isPlaying
+                                  ? 'Pause 60 FPS polar loop (Space)'
+                                  : 'Play 60 FPS polar loop (Space)'
+                            }
+                          >
+                            {isPlaying ? (
+                              <Pause size={11} aria-hidden="true" />
+                            ) : (
+                              <Play size={11} aria-hidden="true" />
+                            )}
+                            <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          className={`l2-loop-btn ${isPlaying ? 'is-playing' : ''}`}
-                          onClick={onTogglePlay}
-                          disabled={readyCount < 2}
-                          title={
-                            readyCount < 2
-                              ? 'Waiting for at least 2 decoded Level II scans…'
-                              : isPlaying
-                                ? 'Pause 60 FPS polar loop (Space)'
-                                : 'Play 60 FPS polar loop (Space)'
-                          }
+                        <div
+                          className="l2-buffer-dots"
+                          role="status"
+                          aria-label={`${readyCount} of ${level2Scans.length} NEXRAD Level II scans buffered`}
                         >
-                          {isPlaying ? <Pause size={11} aria-hidden="true" /> : <Play size={11} aria-hidden="true" />}
-                          <span>{isPlaying ? 'Pause' : 'Play'}</span>
-                        </button>
-                      </div>
-                      <div
-                        className="l2-buffer-dots"
-                        role="status"
-                        aria-label={`${readyCount} of ${level2Scans.length} NEXRAD Level II scans buffered`}
-                      >
-                        {level2Scans.map((sc, idx) => {
-                          const isReady = Boolean(level2Volumes[sc.key]);
-                          const isLoading = level2LoadingScanKey === sc.key;
-                          const isActive = idx === level2ActiveIndex;
-                          return (
-                            <button
-                              key={sc.key}
-                              type="button"
-                              className={`l2-buf-seg ${
-                                isReady ? 'is-ready' : isLoading ? 'is-loading' : 'is-pending'
-                              } ${isActive ? 'is-active' : ''}`}
-                              onClick={() => onSelectScanKey(sc.key)}
-                              title={`${sc.label} · ${
-                                isReady ? 'Buffered' : isLoading ? 'Streaming…' : 'Queued'
-                              }`}
-                              aria-label={`Jump to ${sc.label} scan (${isReady ? 'buffered' : 'queued'})`}
-                            />
-                          );
-                        })}
-                      </div>
-                      <select
-                        id="pro-l2-scan-select"
-                        name="l2-scan-time"
-                        className="scan-select"
-                        aria-label="Select NEXRAD Level II scan time"
-                        value={activeKey}
-                        onChange={(e) => onSelectScanKey(e.target.value)}
-                      >
-                        {[...level2Scans].reverse().map((sc, i) => {
-                          const cached = Boolean(level2Volumes[sc.key]);
-                          return (
-                            <option key={sc.key} value={sc.key}>
-                              {cached ? '● ' : '○ '}
-                              {sc.label} {i === 0 ? '(Latest)' : ''} ·{' '}
-                              {(sc.size / 1048576).toFixed(1)} MB
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </>
-                  );
-                })()}
+                          {level2Scans.map((sc, idx) => {
+                            const isReady = Boolean(level2Volumes[sc.key]);
+                            const isLoading = level2LoadingScanKey === sc.key;
+                            const isActive = idx === level2ActiveIndex;
+                            return (
+                              <button
+                                key={sc.key}
+                                type="button"
+                                className={`l2-buf-seg ${
+                                  isReady ? 'is-ready' : isLoading ? 'is-loading' : 'is-pending'
+                                } ${isActive ? 'is-active' : ''}`}
+                                onClick={() => onSelectScanKey(sc.key)}
+                                title={`${sc.label} · ${
+                                  isReady ? 'Buffered' : isLoading ? 'Streaming…' : 'Queued'
+                                }`}
+                                aria-label={`Jump to ${sc.label} scan (${isReady ? 'buffered' : 'queued'})`}
+                              />
+                            );
+                          })}
+                        </div>
+                        <select
+                          id="pro-l2-scan-select"
+                          name="l2-scan-time"
+                          className="scan-select"
+                          aria-label="Select NEXRAD Level II scan time"
+                          value={activeKey}
+                          onChange={(e) => onSelectScanKey(e.target.value)}
+                        >
+                          {[...level2Scans].reverse().map((sc, i) => {
+                            const cached = Boolean(level2Volumes[sc.key]);
+                            return (
+                              <option key={sc.key} value={sc.key}>
+                                {cached ? '● ' : '○ '}
+                                {sc.label} {i === 0 ? '(Latest)' : ''} ·{' '}
+                                {(sc.size / 1048576).toFixed(1)} MB
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </>
+                    );
+                  })()}
               </>
             ) : (
               <>

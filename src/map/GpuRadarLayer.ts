@@ -11,10 +11,7 @@ import {
   buildPaddedField,
   type OpticalFlowPrior,
 } from '../providers/opticalFlow';
-import {
-  buildTileFlowPrior,
-  hasSteeringData,
-} from '../providers/steeringFlow';
+import { buildTileFlowPrior, hasSteeringData } from '../providers/steeringFlow';
 import {
   getCachedFlowRgba,
   getCachedTileField,
@@ -32,12 +29,7 @@ import {
   withSavedSetupGlState,
   type ProjectionUniformLocations,
 } from './projectionUniforms';
-import type {
-  CompositeMode,
-  PaletteId,
-  ResolvedTheme,
-  TimelineFrame,
-} from '../types/radar';
+import type { CompositeMode, PaletteId, ResolvedTheme, TimelineFrame } from '../types/radar';
 
 const TILE_GRID_DIVS = 8; // 8x8 subdivided grid per tile curves smoothly around 3D Globe
 
@@ -326,7 +318,12 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
   private lastTerrainPlayheadBucket = -1;
   private lastConfigSig = '';
   private multiCovMemo = new Map<number, { rev: number; ts: number; ok: boolean }>();
-  private lodTilesMemo: { rev: number; ts: number; idx: number; tiles: LodTileCoord[] | null } | null = null;
+  private lodTilesMemo: {
+    rev: number;
+    ts: number;
+    idx: number;
+    tiles: LodTileCoord[] | null;
+  } | null = null;
   private lastPrewarmRev = -1;
 
   private config: GpuRadarConfig = {
@@ -455,9 +452,7 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
 
     const latToY = (lat: number) => {
       const rad = (lat * Math.PI) / 180;
-      return Math.floor(
-        ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n,
-      );
+      return Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);
     };
     const yMin = Math.max(0, Math.min(n - 1, latToY(north)));
     const yMax = Math.max(0, Math.min(n - 1, latToY(south)));
@@ -470,11 +465,7 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
    * Note: clear-sky tiles store `{ empty: true }` in `fieldCache`, so `entry !== undefined`
    * distinguishes genuinely fetched clear sky from still-loading missing tiles!
    */
-  private isFrameFullyCachedAtZoom(
-    frameIdx: number,
-    z: number,
-    allow512: boolean,
-  ): boolean {
+  private isFrameFullyCachedAtZoom(frameIdx: number, z: number, allow512: boolean): boolean {
     if (frameIdx < 0 || frameIdx >= this.config.frames.length) return false;
     const grid = this.getViewportTileGrid(z);
     if (grid.total === 0 || grid.total > 72) return false;
@@ -998,7 +989,11 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
     this.uploadedPalette = palette;
   }
 
-  private evictIfNeeded(gl: WebGL2RenderingContext, map: Map<string, GpuTexEntry>, cap: number): void {
+  private evictIfNeeded(
+    gl: WebGL2RenderingContext,
+    map: Map<string, GpuTexEntry>,
+    cap: number,
+  ): void {
     while (map.size > cap) {
       let oldestKey: string | null = null;
       let oldestTs = Infinity;
@@ -1071,8 +1066,7 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
           const cx = Math.min(caPadded.size - 1, Math.floor(x * ratio));
           const p0 = padded.data[pRow + x];
           const p1 = caPadded.data[cRow + cx];
-          const packed =
-            (p1 & PRECIP_INTENSITY_MASK) > (p0 & PRECIP_INTENSITY_MASK) ? p1 : p0;
+          const packed = (p1 & PRECIP_INTENSITY_MASK) > (p0 & PRECIP_INTENSITY_MASK) ? p1 : p0;
           const level = packed & PRECIP_INTENSITY_MASK;
           const r = level === 0 ? 0 : Math.min(255, Math.round((level / 63) * 255));
           const cls = (packed >> PRECIP_CLASS_SHIFT) & 3;
@@ -1296,8 +1290,7 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
     const wTag = winter ? 'w1' : 'w0';
     // Use clean pure crossfade across HRRR transitions (nowcast -> HRRR or HRRR -> HRRR 1h jumps)
     // and full optical-flow advection across observed/nowcast scans so storm bands never shear!
-    const allowOpticalFlow =
-      isMorphing && frameA.kind !== 'hrrr' && frameB.kind !== 'hrrr';
+    const allowOpticalFlow = isMorphing && frameA.kind !== 'hrrr' && frameB.kind !== 'hrrr';
 
     const entryA =
       (!cfg.isPlaying
@@ -1307,37 +1300,19 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
 
     const caA =
       mode === 'unified' && frameA.kind !== 'hrrr'
-        ? getCachedTileField(
-            'canada-eccc',
-            256,
-            frameA.isoTime,
-            frameA.iemOffset,
-            z,
-            x,
-            y,
-            winter,
-          )
+        ? getCachedTileField('canada-eccc', 256, frameA.isoTime, frameA.iemOffset, z, x, y, winter)
         : undefined;
 
     const fieldA = entryA?.packedField;
     const caFieldA = caA?.packedField;
-    const resA = fieldA ? entryA!.resPx : caA?.resPx ?? 256;
+    const resA = fieldA ? entryA!.resPx : (caA?.resPx ?? 256);
 
     const entryB = isMorphing
       ? getCachedTileField(mode, 256, frameB.isoTime, frameB.iemOffset, z, x, y, winter)
       : undefined;
     const caB =
       isMorphing && mode === 'unified' && frameB.kind !== 'hrrr'
-        ? getCachedTileField(
-            'canada-eccc',
-            256,
-            frameB.isoTime,
-            frameB.iemOffset,
-            z,
-            x,
-            y,
-            winter,
-          )
+        ? getCachedTileField('canada-eccc', 256, frameB.isoTime, frameB.iemOffset, z, x, y, winter)
         : undefined;
     const tileCanMorph = isMorphing && (entryB !== undefined || caB !== undefined);
     const fieldB = tileCanMorph ? entryB?.packedField : undefined;
@@ -1394,15 +1369,7 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
         : undefined;
 
     const keyA = `${mode}/${wTag}/${resA}/${frameA.isoTime || 'live'}/${frameA.iemOffset || 'now'}/${z}/${x}/${y}`;
-    const texEntryA = this.getOrUploadFieldTexture(
-      gl,
-      keyA,
-      ringA,
-      resA,
-      GPU_PAD_PX,
-      caRingA,
-      256,
-    );
+    const texEntryA = this.getOrUploadFieldTexture(gl, keyA, ringA, resA, GPU_PAD_PX, caRingA, 256);
     if (!texEntryA || !this.neutralFlowTex || !this.precipLutTex) return;
 
     let texB = texEntryA.tex;
@@ -1411,7 +1378,7 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
     let hasFlow = 0;
 
     if (tileCanMorph) {
-      const resB = fieldB ? entryB!.resPx : caB?.resPx ?? 256;
+      const resB = fieldB ? entryB!.resPx : (caB?.resPx ?? 256);
       const ringB = getNeighborTileFields(
         mode,
         resB,
@@ -1481,14 +1448,8 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
     gl.uniform4f(bundle.uTileRect, x * span, y * span, span, span);
     gl.uniform1f(bundle.uBlendT, blendT);
     gl.uniform1f(bundle.uHasFlow, hasFlow);
-    gl.uniform1f(
-      bundle.uTexelSize,
-      1 / Math.max(128, texEntryA.resPx + 2 * texEntryA.padPx),
-    );
-    gl.uniform1f(
-      bundle.uPadFrac,
-      texEntryA.padPx / (texEntryA.resPx + 2 * texEntryA.padPx),
-    );
+    gl.uniform1f(bundle.uTexelSize, 1 / Math.max(128, texEntryA.resPx + 2 * texEntryA.padPx));
+    gl.uniform1f(bundle.uPadFrac, texEntryA.padPx / (texEntryA.resPx + 2 * texEntryA.padPx));
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texEntryA.tex);
@@ -1525,26 +1486,12 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
   ): void {
     for (let y = yMin; y <= yMax; y++) {
       for (let x = xMin; x <= xMax; x++) {
-        this.drawSingleRadarTile(
-          gl,
-          bundle,
-          vertCount,
-          z,
-          x,
-          y,
-          idxA,
-          idxB,
-          rawFrac,
-          isMorphing,
-        );
+        this.drawSingleRadarTile(gl, bundle, vertCount, z, x, y, idxA, idxB, rawFrac, isMorphing);
       }
     }
   }
 
-  render(
-    gl: WebGL2RenderingContext,
-    args: maplibregl.CustomRenderMethodInput,
-  ): void {
+  render(gl: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput): void {
     const cfg = this.config;
     if (
       !cfg.enabled ||
@@ -1579,9 +1526,7 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
       cfg.isPlaying &&
       idxA !== idxB &&
       rawFrac > 0.002 &&
-      (grid
-        ? this.isFrameFullyCachedAtZoom(idxB, grid.z, false)
-        : this.hasMultiZoomCoverage(idxB));
+      (grid ? this.isFrameFullyCachedAtZoom(idxB, grid.z, false) : this.hasMultiZoomCoverage(idxB));
 
     try {
       this.applyPendingFilterUpdate(gl);
@@ -1755,9 +1700,7 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
       cfg.isPlaying &&
       idxA !== idxB &&
       rawFrac > 0.002 &&
-      (grid
-        ? this.isFrameFullyCachedAtZoom(idxB, rz, false)
-        : this.hasMultiZoomCoverage(idxB));
+      (grid ? this.isFrameFullyCachedAtZoom(idxB, rz, false) : this.hasMultiZoomCoverage(idxB));
 
     try {
       this.applyPendingFilterUpdate(gl);
@@ -1816,20 +1759,13 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
       } else if (matchingLod) {
         for (let i = 0; i < matchingLod.length; i++) {
           const t = matchingLod[i];
-          this.drawSingleRadarTile(
-            gl,
-            bundle,
-            6,
-            t.z,
-            t.x,
-            t.y,
-            idxA,
-            idxB,
-            rawFrac,
-            isMorphing,
-          );
+          this.drawSingleRadarTile(gl, bundle, 6, t.z, t.x, t.y, idxA, idxB, rawFrac, isMorphing);
         }
-        if (cfg.isPlaying && !this.interacting && this.lastPrewarmRev !== this.terrainTileRevision) {
+        if (
+          cfg.isPlaying &&
+          !this.interacting &&
+          this.lastPrewarmRev !== this.terrainTileRevision
+        ) {
           this.lastPrewarmRev = this.terrainTileRevision;
           if (lodTiles && lodTiles.length > 0) {
             if (idxA !== idxB) this.prewarmFlowForTiles(lodTiles, idxA, idxB);
@@ -1847,11 +1783,7 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
   }
 
   /** Pre-dispatches async optical-flow worker jobs for a multi-zoom LOD tile list. */
-  private prewarmFlowForTiles(
-    tiles: LodTileCoord[],
-    fromIdx: number,
-    toIdx: number,
-  ): void {
+  private prewarmFlowForTiles(tiles: LodTileCoord[], fromIdx: number, toIdx: number): void {
     const cfg = this.config;
     if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx || toIdx >= cfg.frames.length) return;
     const frameFrom = cfg.frames[fromIdx];
@@ -2024,9 +1956,7 @@ export class GpuRadarLayer implements maplibregl.CustomLayerInterface {
         );
         if (!ringTo.some(Boolean)) continue;
 
-        const prior = wantGuided
-          ? buildTileFlowPrior(z, x, y, dtSec, hourFloat)
-          : null;
+        const prior = wantGuided ? buildTileFlowPrior(z, x, y, dtSec, hourFloat) : null;
         requestFlowRgbaAsync(
           fKey,
           ringFrom,

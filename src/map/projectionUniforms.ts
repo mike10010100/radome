@@ -191,11 +191,7 @@ export function uploadProjectionUniforms(
   proj: maplibregl.CustomLayerProjectionData,
 ): void {
   if (locs.matrix) {
-    gl.uniformMatrix4fv(
-      locs.matrix,
-      false,
-      toFloat32Mat4(proj.mainMatrix, mainMatrixScratch),
-    );
+    gl.uniformMatrix4fv(locs.matrix, false, toFloat32Mat4(proj.mainMatrix, mainMatrixScratch));
   }
   if (locs.fallbackMatrix && proj.fallbackMatrix) {
     gl.uniformMatrix4fv(

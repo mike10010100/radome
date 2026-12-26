@@ -140,7 +140,7 @@ export function getCachedAiEnsemble(lat: number, lon: number): AiEnsembleForecas
 const SHORT_RANGE_WEIGHTS: Record<EnsembleModelKey, number> = {
   wn2: 0.24,
   'euro-ifs': 0.22,
-  'euro-aifs': 0.20,
+  'euro-aifs': 0.2,
   icon: 0.14,
   gfs: 0.13,
   gem: 0.07,
@@ -578,8 +578,7 @@ function classifyDay(
   const wn2MemberCount = wn2Summary?.memberCount ?? 0;
   const aifsMemberCount = aifsSummary?.memberCount ?? 0;
 
-  const wetPct =
-    precipWeightTotal > 0 ? Math.round((wetWeight / precipWeightTotal) * 100) : 0;
+  const wetPct = precipWeightTotal > 0 ? Math.round((wetWeight / precipWeightTotal) * 100) : 0;
   const dryPct =
     pairedWeightTotal > 0
       ? Math.round((dryPairedWeight / pairedWeightTotal) * 100)
@@ -669,12 +668,7 @@ function classifyDay(
     };
   }
   // 3. Cross-model divergence (precip or temperature) among Euro IFS / Euro AIFS / WeatherNext 2 / GFS
-  else if (
-    precipHighModel &&
-    precipLowModel &&
-    maxPrecipDiffMm >= 12 &&
-    maxPrecipRatio >= 1.65
-  ) {
+  else if (precipHighModel && precipLowModel && maxPrecipDiffMm >= 12 && maxPrecipRatio >= 1.65) {
     scenario = {
       kind: 'model-divergence',
       badge: 'Models Split',
@@ -703,8 +697,7 @@ function classifyDay(
   }
 
   const highPrecipUncertainty =
-    precipSpreadMm >= 18 &&
-    (precipMm.p10 < 5 || precipMm.p90 / Math.max(1, precipMm.p50) >= 2.0);
+    precipSpreadMm >= 18 && (precipMm.p10 < 5 || precipMm.p90 / Math.max(1, precipMm.p50) >= 2.0);
   let confidence: EnsembleConfidenceTier = 'high';
   if (
     scenario?.kind === 'rain-snow-split' ||
@@ -762,11 +755,7 @@ function classifyDay(
   };
 }
 
-function buildHeadline(
-  days: AiEnsembleDay[],
-  totalMembers: number,
-  modelCount: number,
-): string {
+function buildHeadline(days: AiEnsembleDay[], totalMembers: number, modelCount: number): string {
   if (days.length === 0) return '10-day global multi-model consensus ready.';
 
   // Prioritize actionable splits in Days 1–7 before Days 8–10 extended spread
@@ -821,12 +810,7 @@ export async function fetchAiEnsembleForecast(
   lon: number,
   signal?: AbortSignal,
 ): Promise<AiEnsembleForecast | null> {
-  if (
-    !Number.isFinite(lat) ||
-    !Number.isFinite(lon) ||
-    Math.abs(lat) > 85 ||
-    Math.abs(lon) > 180
-  ) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) {
     return null;
   }
 

@@ -14,11 +14,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import {
-  formatTripDistance,
-  formatTripDuration,
-  TIER_LABEL,
-} from '../providers/tripCorridor';
+import { formatTripDistance, formatTripDuration, TIER_LABEL } from '../providers/tripCorridor';
 import { searchLocations } from '../providers/weather';
 import { formatTempDeg, formatWindSpeedKmh } from '../utils/units';
 import type {
@@ -141,7 +137,8 @@ export function TripPlannerPanel(props: TripPlannerPanelProps) {
   }, [destination?.label, focusedField]);
 
   // Debounced place search for whichever endpoint input is active
-  const activeQuery = focusedField === 'origin' ? originQuery : focusedField === 'destination' ? destQuery : '';
+  const activeQuery =
+    focusedField === 'origin' ? originQuery : focusedField === 'destination' ? destQuery : '';
   useEffect(() => {
     if (!focusedField) {
       setSuggestions([]);
@@ -150,7 +147,7 @@ export function TripPlannerPanel(props: TripPlannerPanelProps) {
     }
     const q = activeQuery.trim();
     const currentLabel =
-      focusedField === 'origin' ? origin?.label ?? '' : destination?.label ?? '';
+      focusedField === 'origin' ? (origin?.label ?? '') : (destination?.label ?? '');
     if (q.length < 2 || q === currentLabel) {
       setSuggestions([]);
       setSearching(false);
@@ -305,9 +302,7 @@ export function TripPlannerPanel(props: TripPlannerPanelProps) {
               aria-pressed={pickingSlot === 'origin'}
               title="Click map to pick Start point A"
               aria-label="Click map to pick Start point A"
-              onClick={() =>
-                onChangePickingSlot(pickingSlot === 'origin' ? null : 'origin')
-              }
+              onClick={() => onChangePickingSlot(pickingSlot === 'origin' ? null : 'origin')}
             >
               <Crosshair size={13} aria-hidden="true" />
             </button>
@@ -489,10 +484,7 @@ export function TripPlannerPanel(props: TripPlannerPanelProps) {
                   className="trip-opt-btn"
                   onClick={() =>
                     onChangeDepartOffsetHours(
-                      Math.min(
-                        36,
-                        departOffsetHours + evaluation.recommendation!.bestOffsetHours,
-                      ),
+                      Math.min(36, departOffsetHours + evaluation.recommendation!.bestOffsetHours),
                     )
                   }
                 >
@@ -544,10 +536,7 @@ export function TripPlannerPanel(props: TripPlannerPanelProps) {
                       onClick={() => onSelectWaypoint(wp)}
                     >
                       <div className="trip-wp-rail" aria-hidden="true">
-                        <span
-                          className="trip-wp-dot"
-                          style={{ background: wp.color }}
-                        />
+                        <span className="trip-wp-dot" style={{ background: wp.color }} />
                         {!isLast && <span className="trip-wp-stem" />}
                       </div>
                       <div className="trip-wp-info">
@@ -556,9 +545,7 @@ export function TripPlannerPanel(props: TripPlannerPanelProps) {
                           <span className="trip-wp-eta">{fmtClock(wp.arrivalMs)}</span>
                         </div>
                         <div className="trip-wp-bottom">
-                          <span className={`trip-wp-cond is-${wp.tier}`}>
-                            {wp.conditionLabel}
-                          </span>
+                          <span className={`trip-wp-cond is-${wp.tier}`}>{wp.conditionLabel}</span>
                           <span className="trip-wp-metrics">
                             {fmtTemp(wp.tempC, units)}
                             {wp.precipProb >= 20 ? ` · ${wp.precipProb}%` : ''}

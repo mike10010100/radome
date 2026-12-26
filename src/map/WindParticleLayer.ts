@@ -1,9 +1,5 @@
 import * as maplibregl from 'maplibre-gl';
-import {
-  WIND_ALTITUDES,
-  sampleUpperWindAt,
-  sampleWindAt,
-} from '../providers/wind';
+import { WIND_ALTITUDES, sampleUpperWindAt, sampleWindAt } from '../providers/wind';
 import {
   buildProjectionVertexSource,
   getProjectionUniformLocations,
@@ -532,13 +528,18 @@ export class WindParticleLayer implements maplibregl.CustomLayerInterface {
   }
 
   private isStackedGrid(): boolean {
-    return Boolean(this.grid && this.grid.altitude === 'stacked' && this.grid.uUpper && this.grid.vUpper);
+    return Boolean(
+      this.grid && this.grid.altitude === 'stacked' && this.grid.uUpper && this.grid.vUpper,
+    );
   }
 
   private computeSpeedScale(zoom: number, isUpper: boolean): number {
-    const alt = isUpper ? '250hPa' : this.grid?.altitude === 'stacked' ? '10m' : this.grid?.altitude;
-    const altitudeBoost =
-      alt === '250hPa' ? 0.52 : alt === '850hPa' ? 1.25 : 1.85;
+    const alt = isUpper
+      ? '250hPa'
+      : this.grid?.altitude === 'stacked'
+        ? '10m'
+        : this.grid?.altitude;
+    const altitudeBoost = alt === '250hPa' ? 0.52 : alt === '850hPa' ? 1.25 : 1.85;
     return 18500 * Math.pow(2, 4.2 - zoom) * altitudeBoost;
   }
 
@@ -638,13 +639,7 @@ export class WindParticleLayer implements maplibregl.CustomLayerInterface {
       const hx = this.trailX[headIdx];
       const hy = this.trailY[headIdx];
 
-      if (
-        this.ages[i] >= this.maxAges[i] ||
-        hx < minX ||
-        hx > maxX ||
-        hy < minY ||
-        hy > maxY
-      ) {
+      if (this.ages[i] >= this.maxAges[i] || hx < minX || hx > maxX || hy < minY || hy > maxY) {
         this.respawnParticle(i, minX, minY, maxX, maxY, stepScale, isUpper, false);
         continue;
       }
@@ -708,34 +703,73 @@ export class WindParticleLayer implements maplibregl.CustomLayerInterface {
         const ny1 = y1 + dy;
 
         // V0: P0, side -1
-        out[ptr++] = x0; out[ptr++] = y0; out[ptr++] = x1; out[ptr++] = y1;
-        out[ptr++] = -1; out[ptr++] = p0; out[ptr++] = spd; out[ptr++] = life; out[ptr++] = layerFlag;
+        out[ptr++] = x0;
+        out[ptr++] = y0;
+        out[ptr++] = x1;
+        out[ptr++] = y1;
+        out[ptr++] = -1;
+        out[ptr++] = p0;
+        out[ptr++] = spd;
+        out[ptr++] = life;
+        out[ptr++] = layerFlag;
         // V1: P0, side +1
-        out[ptr++] = x0; out[ptr++] = y0; out[ptr++] = x1; out[ptr++] = y1;
-        out[ptr++] = 1; out[ptr++] = p0; out[ptr++] = spd; out[ptr++] = life; out[ptr++] = layerFlag;
+        out[ptr++] = x0;
+        out[ptr++] = y0;
+        out[ptr++] = x1;
+        out[ptr++] = y1;
+        out[ptr++] = 1;
+        out[ptr++] = p0;
+        out[ptr++] = spd;
+        out[ptr++] = life;
+        out[ptr++] = layerFlag;
         // V2: P1, side -1
-        out[ptr++] = x1; out[ptr++] = y1; out[ptr++] = nx1; out[ptr++] = ny1;
-        out[ptr++] = -1; out[ptr++] = p1; out[ptr++] = spd; out[ptr++] = life; out[ptr++] = layerFlag;
+        out[ptr++] = x1;
+        out[ptr++] = y1;
+        out[ptr++] = nx1;
+        out[ptr++] = ny1;
+        out[ptr++] = -1;
+        out[ptr++] = p1;
+        out[ptr++] = spd;
+        out[ptr++] = life;
+        out[ptr++] = layerFlag;
 
         // V3: P0, side +1
-        out[ptr++] = x0; out[ptr++] = y0; out[ptr++] = x1; out[ptr++] = y1;
-        out[ptr++] = 1; out[ptr++] = p0; out[ptr++] = spd; out[ptr++] = life; out[ptr++] = layerFlag;
+        out[ptr++] = x0;
+        out[ptr++] = y0;
+        out[ptr++] = x1;
+        out[ptr++] = y1;
+        out[ptr++] = 1;
+        out[ptr++] = p0;
+        out[ptr++] = spd;
+        out[ptr++] = life;
+        out[ptr++] = layerFlag;
         // V4: P1, side +1
-        out[ptr++] = x1; out[ptr++] = y1; out[ptr++] = nx1; out[ptr++] = ny1;
-        out[ptr++] = 1; out[ptr++] = p1; out[ptr++] = spd; out[ptr++] = life; out[ptr++] = layerFlag;
+        out[ptr++] = x1;
+        out[ptr++] = y1;
+        out[ptr++] = nx1;
+        out[ptr++] = ny1;
+        out[ptr++] = 1;
+        out[ptr++] = p1;
+        out[ptr++] = spd;
+        out[ptr++] = life;
+        out[ptr++] = layerFlag;
         // V5: P1, side -1
-        out[ptr++] = x1; out[ptr++] = y1; out[ptr++] = nx1; out[ptr++] = ny1;
-        out[ptr++] = -1; out[ptr++] = p1; out[ptr++] = spd; out[ptr++] = life; out[ptr++] = layerFlag;
+        out[ptr++] = x1;
+        out[ptr++] = y1;
+        out[ptr++] = nx1;
+        out[ptr++] = ny1;
+        out[ptr++] = -1;
+        out[ptr++] = p1;
+        out[ptr++] = spd;
+        out[ptr++] = life;
+        out[ptr++] = layerFlag;
       }
     }
 
     return ptr / FLOATS_PER_VERTEX;
   }
 
-  render(
-    gl: WebGL2RenderingContext,
-    args: maplibregl.CustomRenderMethodInput,
-  ): void {
+  render(gl: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput): void {
     if (!this.enabled || !this.grid || !this.vbo || !this.map || gl.isContextLost()) {
       return;
     }
@@ -851,17 +885,14 @@ export class WindParticleLayer implements maplibregl.CustomLayerInterface {
       if (hasElevatedShadow) {
         gl.uniform1f(bundle.uShadowPass, 1.0);
         gl.uniform1f(bundle.uMinLayer, stacked ? 0.5 : -0.5);
-        gl.uniform1f(
-          bundle.uOpacity,
-          (this.theme === 'dark' ? 0.34 : 0.22) * pitchBlend,
-        );
+        gl.uniform1f(bundle.uOpacity, (this.theme === 'dark' ? 0.34 : 0.22) * pitchBlend);
         gl.drawArrays(gl.TRIANGLES, 0, vertCount);
       }
 
       // Main luminous multi-altitude 3D wind ribbons pass
       gl.uniform1f(bundle.uShadowPass, 0.0);
       gl.uniform1f(bundle.uMinLayer, -0.5);
-      gl.uniform1f(bundle.uOpacity, this.theme === 'dark' ? 0.88 : 0.80);
+      gl.uniform1f(bundle.uOpacity, this.theme === 'dark' ? 0.88 : 0.8);
       gl.drawArrays(gl.TRIANGLES, 0, vertCount);
 
       if (!bundle.vao) {

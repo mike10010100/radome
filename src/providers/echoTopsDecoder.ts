@@ -37,13 +37,7 @@ export function decodeNoaaEchoTopKft(r: number, g: number, b: number, a: number)
   }
 
   // 60..65 kft: Bright Gray -> White
-  if (
-    r >= 182 &&
-    g >= 182 &&
-    b >= 182 &&
-    Math.abs(r - g) < 24 &&
-    Math.abs(g - b) < 24
-  ) {
+  if (r >= 182 && g >= 182 && b >= 182 && Math.abs(r - g) < 24 && Math.abs(g - b) < 24) {
     const lum = (r + g + b) / 3;
     const t = clamp01((lum - 190) / 65);
     return 60 + t * 5;
@@ -178,19 +172,43 @@ export function smoothEchoTopField(raw: Uint8Array, size: number): Uint8Array {
         const nDn = src[y1 * size + x];
         const nLt = src[rowOff + x0];
         const nRt = src[rowOff + x1];
-        if (nUp > 0) { sum += nUp * 2; wSum += 2; }
-        if (nDn > 0) { sum += nDn * 2; wSum += 2; }
-        if (nLt > 0) { sum += nLt * 2; wSum += 2; }
-        if (nRt > 0) { sum += nRt * 2; wSum += 2; }
+        if (nUp > 0) {
+          sum += nUp * 2;
+          wSum += 2;
+        }
+        if (nDn > 0) {
+          sum += nDn * 2;
+          wSum += 2;
+        }
+        if (nLt > 0) {
+          sum += nLt * 2;
+          wSum += 2;
+        }
+        if (nRt > 0) {
+          sum += nRt * 2;
+          wSum += 2;
+        }
 
         const c00 = src[y0 * size + x0];
         const c10 = src[y0 * size + x1];
         const c01 = src[y1 * size + x0];
         const c11 = src[y1 * size + x1];
-        if (c00 > 0) { sum += c00; wSum += 1; }
-        if (c10 > 0) { sum += c10; wSum += 1; }
-        if (c01 > 0) { sum += c01; wSum += 1; }
-        if (c11 > 0) { sum += c11; wSum += 1; }
+        if (c00 > 0) {
+          sum += c00;
+          wSum += 1;
+        }
+        if (c10 > 0) {
+          sum += c10;
+          wSum += 1;
+        }
+        if (c01 > 0) {
+          sum += c01;
+          wSum += 1;
+        }
+        if (c11 > 0) {
+          sum += c11;
+          wSum += 1;
+        }
 
         dst[rowOff + x] = Math.round(sum / wSum);
       }

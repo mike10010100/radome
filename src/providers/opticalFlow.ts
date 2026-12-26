@@ -55,8 +55,7 @@ export function buildPaddedField(
   padPx: number,
 ): PaddedField {
   const safeRes = Number.isInteger(resPx) && resPx > 0 ? resPx : 0;
-  const safePad =
-    Number.isInteger(padPx) && padPx >= 0 ? Math.min(padPx, safeRes) : 0;
+  const safePad = Number.isInteger(padPx) && padPx >= 0 ? Math.min(padPx, safeRes) : 0;
   const size = safeRes + safePad * 2;
   const out = new Uint8Array(size * size);
   if (safeRes === 0) {
@@ -284,8 +283,7 @@ export function estimatePaddedOpticalFlow(
         let bestDx = cDx;
         let bestDy = cDy;
         let bestSad = priorSad;
-        let bestScore =
-          priorSad + ((cDx - pDx) * (cDx - pDx) + (cDy - pDy) * (cDy - pDy)) * 0.45;
+        let bestScore = priorSad + ((cDx - pDx) * (cDx - pDx) + (cDy - pDy) * (cDy - pDy)) * 0.45;
 
         let coarseDx = cDx;
         let coarseDy = cDy;
@@ -295,8 +293,7 @@ export function estimatePaddedOpticalFlow(
             const dx = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, cDx + ox));
             const dy = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, cDy + oy));
             const sadMean = evalSadMean(dx, dy);
-            const score =
-              sadMean + ((dx - pDx) * (dx - pDx) + (dy - pDy) * (dy - pDy)) * 0.45;
+            const score = sadMean + ((dx - pDx) * (dx - pDx) + (dy - pDy) * (dy - pDy)) * 0.45;
             if (score < bestScore) {
               bestScore = score;
               bestSad = sadMean;
@@ -314,8 +311,7 @@ export function estimatePaddedOpticalFlow(
             const dx = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, coarseDx + ox));
             const dy = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, coarseDy + oy));
             const sadMean = evalSadMean(dx, dy);
-            const score =
-              sadMean + ((dx - pDx) * (dx - pDx) + (dy - pDy) * (dy - pDy)) * 0.45;
+            const score = sadMean + ((dx - pDx) * (dx - pDx) + (dy - pDy) * (dy - pDy)) * 0.45;
             if (score < bestScore) {
               bestScore = score;
               bestSad = sadMean;
@@ -445,12 +441,32 @@ export function estimateOpticalFlow(
 ): OpticalFlowField {
   const padPx = Math.round(resPx * PAD_RATIO);
   const pPrev = buildPaddedField(
-    [undefined, undefined, undefined, undefined, prevField, undefined, undefined, undefined, undefined],
+    [
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      prevField,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ],
     resPx,
     padPx,
   );
   const pCurr = buildPaddedField(
-    [undefined, undefined, undefined, undefined, currField, undefined, undefined, undefined, undefined],
+    [
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      currField,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ],
     resPx,
     padPx,
   );
@@ -577,7 +593,7 @@ export function advectPaddedNowcastField(
           // Matches ECHO_TOP_MAX_KFT = 70 in echoTopsDecoder.ts
           const kft = (echoByte / 255) * 70;
           const t = kft <= 15 ? 0 : kft >= 32 ? 1 : (kft - 15) / 17;
-          const stepRetention = 0.88 + t * 0.10;
+          const stepRetention = 0.88 + t * 0.1;
           pixelDecay = Math.max(0.55, Math.min(0.99, Math.pow(stepRetention, steps15)));
         }
       }
@@ -597,16 +613,36 @@ export function advectPaddedNowcastField(
       const c10 = (p10 >> 6) & 3;
       const c01 = (p01 >> 6) & 3;
       const c11 = (p11 >> 6) & 3;
-      if (c00 === 0) w0 += a00; else if (c00 === 1) w1 += a00; else if (c00 === 2) w2 += a00; else w3 += a00;
-      if (c10 === 0) w0 += a10; else if (c10 === 1) w1 += a10; else if (c10 === 2) w2 += a10; else w3 += a10;
-      if (c01 === 0) w0 += a01; else if (c01 === 1) w1 += a01; else if (c01 === 2) w2 += a01; else w3 += a01;
-      if (c11 === 0) w0 += a11; else if (c11 === 1) w1 += a11; else if (c11 === 2) w2 += a11; else w3 += a11;
+      if (c00 === 0) w0 += a00;
+      else if (c00 === 1) w1 += a00;
+      else if (c00 === 2) w2 += a00;
+      else w3 += a00;
+      if (c10 === 0) w0 += a10;
+      else if (c10 === 1) w1 += a10;
+      else if (c10 === 2) w2 += a10;
+      else w3 += a10;
+      if (c01 === 0) w0 += a01;
+      else if (c01 === 1) w1 += a01;
+      else if (c01 === 2) w2 += a01;
+      else w3 += a01;
+      if (c11 === 0) w0 += a11;
+      else if (c11 === 1) w1 += a11;
+      else if (c11 === 2) w2 += a11;
+      else w3 += a11;
 
       let bestCls = 0;
       let bestW = w0;
-      if (w1 > bestW) { bestW = w1; bestCls = 1; }
-      if (w2 > bestW) { bestW = w2; bestCls = 2; }
-      if (w3 > bestW) { bestCls = 3; }
+      if (w1 > bestW) {
+        bestW = w1;
+        bestCls = 1;
+      }
+      if (w2 > bestW) {
+        bestW = w2;
+        bestCls = 2;
+      }
+      if (w3 > bestW) {
+        bestCls = 3;
+      }
 
       out[rowOut + x] = (bestCls << 6) | Math.min(63, val);
     }

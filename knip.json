@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/main.tsx",
+    "src/nexrad/level2Worker.ts",
+    "src/providers/tileWorker.ts",
+    "src/providers/isobarWorker.ts",
+    "worker/src/index.ts",
+    "worker/local-server.mjs",
+    "worker/cloudflare.config.ts",
+    "tests/**/*.test.ts"
+  ],
+  "project": ["src/**/*.{ts,tsx}", "worker/**/*.{ts,mjs}", "scripts/**/*.mjs", "tests/**/*.ts"],
+  "ignoreBinaries": ["rolldown"],
+  "ignoreDependencies": ["@biomejs/biome"],
+  "rules": {
+    "exports": "warn",
+    "types": "warn"
+  }
+}

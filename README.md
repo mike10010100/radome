@@ -230,7 +230,7 @@ https://baric.app/#map=6.70/35.333/-97.278&3d=1&p=52&nerd=1&dome=KTLX&m=SRV&spli
 
 ---
 
-## Local Development, Typechecking & Build
+## Local Development, Quality Gates & Build
 
 Requires **Node.js 22+** and npm.
 
@@ -240,14 +240,21 @@ npm install
 # Run Vite development server
 npm run dev
 
-# Frontend TypeScript check
+# Run all automated CI quality gates locally:
+# (TS 7 typecheck + worker typecheck/build + type-aware Oxlint + SonarSource cognitive
+#  complexity ratchet + Prettier format check + Knip dead-code audit + Vitest + Vite build)
+npm run check
+
+# Individual checks
 npm run typecheck
-
-# Production build (tsc -b && vite build -> dist/)
-npm run build
-
-# Preview production bundle locally
-npm run preview
+npm run typecheck:worker
+npm run lint
+npm run complexity          # Print ranked top-15 cognitive complexity hotspots
+npm run format              # Auto-format with Prettier
+npm run knip                # Dead files, unused deps & export hygiene
+npm run test                # Run fast Vitest pure-logic regression suite
+npm run build               # Production build (tsc -b && vite build -> dist/)
+npm run preview             # Preview production bundle locally
 ```
 
 Deploy `dist/` to GitHub Pages, Cloudflare Pages, Netlify, or any static host—`vite.config.ts` sets `base: './'` so it works identically from root domains and subpaths.

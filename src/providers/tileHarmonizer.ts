@@ -151,9 +151,7 @@ export function getCachedTileField(
   y: number,
   winterPrecip = true,
 ): CachedField | undefined {
-  return fieldCache.get(
-    buildFieldCacheKey(mode, resPx, timeIso, iemOffset, z, x, y, winterPrecip),
-  );
+  return fieldCache.get(buildFieldCacheKey(mode, resPx, timeIso, iemOffset, z, x, y, winterPrecip));
 }
 
 export interface CachedTilePresence {
@@ -178,10 +176,7 @@ export function getCachedTilePresenceForFrame(
 ): CachedTilePresence[] {
   const wFlag = winterPrecip ? 'w1' : 'w0';
   const tTag = `${timeIso || 'live'}/${iemOffset || 'now'}/`;
-  const prefixes = [
-    `${mode}/${wFlag}/256/${tTag}`,
-    `${mode}/${wFlag}/512/${tTag}`,
-  ];
+  const prefixes = [`${mode}/${wFlag}/256/${tTag}`, `${mode}/${wFlag}/512/${tTag}`];
   if (includeCanada && mode === 'unified') {
     prefixes.push(`canada-eccc/${wFlag}/256/${tTag}`);
   }
@@ -228,13 +223,7 @@ export function getCachedTileCoordsForFrame(
   winterPrecip = true,
   includeCanada = false,
 ): Array<{ z: number; x: number; y: number }> {
-  return getCachedTilePresenceForFrame(
-    mode,
-    timeIso,
-    iemOffset,
-    winterPrecip,
-    includeCanada,
-  )
+  return getCachedTilePresenceForFrame(mode, timeIso, iemOffset, winterPrecip, includeCanada)
     .filter((t) => !t.empty)
     .map(({ z, x, y }) => ({ z, x, y }));
 }
@@ -285,16 +274,8 @@ export function getNeighborTileFields(
   y: number,
   winterPrecip = true,
 ): Array<Uint8Array | undefined> {
-  return getNeighborTileFieldsWithKnown(
-    mode,
-    resPx,
-    timeIso,
-    iemOffset,
-    z,
-    x,
-    y,
-    winterPrecip,
-  ).ring;
+  return getNeighborTileFieldsWithKnown(mode, resPx, timeIso, iemOffset, z, x, y, winterPrecip)
+    .ring;
 }
 
 export function getCachedFlowRgba(flowKey: string): CachedFlowRgba | undefined {
@@ -466,9 +447,7 @@ class TileWorkerPool {
     const id = this.nextId++;
 
     return new Promise((resolve, reject) => {
-      const cleanupAbort = signal
-        ? () => signal.removeEventListener('abort', onAbort)
-        : undefined;
+      const cleanupAbort = signal ? () => signal.removeEventListener('abort', onAbort) : undefined;
 
       const onAbort = () => {
         const entry = this.pending.get(id);
@@ -607,11 +586,7 @@ class TileWorkerPool {
     );
   }
 
-  runEchoTops(
-    urls: string[],
-    resPx: number,
-    signal?: AbortSignal,
-  ): Promise<TileWorkerResponse> {
+  runEchoTops(urls: string[], resPx: number, signal?: AbortSignal): Promise<TileWorkerResponse> {
     return this.dispatch(
       (id) => ({
         type: 'echo-tops',
@@ -941,16 +916,7 @@ export function registerBaricTileProtocol(): void {
     const reqGen = cacheGeneration;
 
     // Palette-independent cache key: switching palettes or re-looping hits RAM with 0 network!
-    const fieldKey = buildFieldCacheKey(
-      mode,
-      resPx,
-      timeIso,
-      iemOffset,
-      z,
-      x,
-      y,
-      winterPrecip,
-    );
+    const fieldKey = buildFieldCacheKey(mode, resPx, timeIso, iemOffset, z, x, y, winterPrecip);
     const cached = fieldCache.get(fieldKey);
     if (cached) {
       if (cached.empty || !cached.packedField) {
@@ -963,8 +929,7 @@ export function registerBaricTileProtocol(): void {
     // Client-side Steering-Guided Optical-Flow Nowcast (+15m) & Smooth HRRR Blend (+30m / +45m / +60m)
     if (timeIso.startsWith('nowcast:')) {
       const payload = timeIso.slice(8);
-      const [scaleStr, rawBase, rawPrev, rawDtSec, rawHrrrCode, rawHrrrWeight] =
-        payload.split('|');
+      const [scaleStr, rawBase, rawPrev, rawDtSec, rawHrrrCode, rawHrrrWeight] = payload.split('|');
       const scale = Math.max(0.25, Math.min(8, parseFloat(scaleStr) || 1.25));
       const baseIso = rawBase === 'live' ? '' : rawBase || '';
       const prevIso = rawPrev === 'live' ? '' : rawPrev || '';
@@ -972,12 +937,8 @@ export function registerBaricTileProtocol(): void {
       const dtSec = Number.isFinite(parsedDt) && parsedDt >= 60 ? parsedDt : 720;
       const hrrrCode = rawHrrrCode || '';
       const parsedWeight = rawHrrrWeight ? parseFloat(rawHrrrWeight) : 0;
-      const hrrrWeight = Number.isFinite(parsedWeight)
-        ? Math.max(0, Math.min(1, parsedWeight))
-        : 0;
-      const wantHrrr = Boolean(
-        hrrrCode && hrrrWeight > 0 && tileIntersectsHrrr(z, x, y),
-      );
+      const hrrrWeight = Number.isFinite(parsedWeight) ? Math.max(0, Math.min(1, parsedWeight)) : 0;
+      const wantHrrr = Boolean(hrrrCode && hrrrWeight > 0 && tileIntersectsHrrr(z, x, y));
       const nowRes = 256;
       const padPx = Math.round(nowRes * PAD_RATIO); // 80 px halo
       const n = 2 ** z;
@@ -1011,13 +972,15 @@ export function registerBaricTileProtocol(): void {
                   winterPrecip,
                   abortController.signal,
                   false,
-                ).then((entry) => {
-                  if (entry && !entry.empty && entry.packedField) {
-                    ring[idx] = entry.packedField;
-                  }
-                }).catch((err) => {
-                  if (abortController.signal.aborted || isAbortError(err)) throw err;
-                }),
+                )
+                  .then((entry) => {
+                    if (entry && !entry.empty && entry.packedField) {
+                      ring[idx] = entry.packedField;
+                    }
+                  })
+                  .catch((err) => {
+                    if (abortController.signal.aborted || isAbortError(err)) throw err;
+                  }),
               );
             } else {
               const cachedNbr = fieldCache.get(
@@ -1058,9 +1021,7 @@ export function registerBaricTileProtocol(): void {
       ]);
 
       const hrrrField =
-        hrrrEntry && !hrrrEntry.empty && hrrrEntry.packedField
-          ? hrrrEntry.packedField
-          : null;
+        hrrrEntry && !hrrrEntry.empty && hrrrEntry.packedField ? hrrrEntry.packedField : null;
       const hrrrFadeToClear = Boolean(wantHrrr && hrrrEntry?.empty);
       const effectiveHrrrWeight = hrrrField || hrrrFadeToClear ? hrrrWeight : 0;
       const tileBounds = effectiveHrrrWeight > 0 ? tileToGeoBounds(z, x, y) : undefined;
@@ -1079,9 +1040,7 @@ export function registerBaricTileProtocol(): void {
       const decay = Math.max(0.82, 1 - scale * 0.04);
       const prior = hasAnyCurr ? buildTileFlowPrior(z, x, y, dtSec, 0) : null;
       // Opportunistically read any already-cached NOAA 1 km Echo Tops ring in RAM (0 extra requests!)
-      const echoTopInfo = hasAnyCurr
-        ? getCachedEchoTopRingForTile(baseIso, z, x, y)
-        : null;
+      const echoTopInfo = hasAnyCurr ? getCachedEchoTopRingForTile(baseIso, z, x, y) : null;
       const pool = getWorkerPool();
 
       if (pool) {
@@ -1111,7 +1070,12 @@ export function registerBaricTileProtocol(): void {
         }
         if (resp) {
           if (resp.type !== 'done' || resp.empty) {
-            if (resp.type === 'done' && resp.empty && resp.cacheable !== false && reqGen === cacheGeneration) {
+            if (
+              resp.type === 'done' &&
+              resp.empty &&
+              resp.cacheable !== false &&
+              reqGen === cacheGeneration
+            ) {
               fieldCache.set(fieldKey, { empty: true, resPx: nowRes });
               notifyFieldListeners();
             }
@@ -1316,16 +1280,7 @@ async function ensureFieldCached(
   if (signal.aborted) {
     throw new DOMException('Aborted', 'AbortError');
   }
-  const fieldKey = buildFieldCacheKey(
-    mode,
-    resPx,
-    timeIso,
-    iemOffset,
-    z,
-    x,
-    y,
-    winterPrecip,
-  );
+  const fieldKey = buildFieldCacheKey(mode, resPx, timeIso, iemOffset, z, x, y, winterPrecip);
   const wTag = winterPrecip ? 'w1' : 'w0';
   const cached = fieldCache.get(fieldKey);
   if (cached) return cached;
@@ -1363,16 +1318,7 @@ async function ensureFieldCached(
           throw new DOMException('Aborted', 'AbortError');
         }
       }
-      const tasks = resolveUpstreamTasks(
-        mode,
-        z,
-        x,
-        y,
-        timeIso,
-        iemOffset,
-        resPx,
-        winterPrecip,
-      );
+      const tasks = resolveUpstreamTasks(mode, z, x, y, timeIso, iemOffset, resPx, winterPrecip);
       if (tasks.length === 0) {
         const emptyEntry: CachedField = { empty: true, resPx };
         if (reqGen === cacheGeneration) {
@@ -1389,7 +1335,12 @@ async function ensureFieldCached(
         try {
           const resp = await pool.runRender(tasks, bbox, resPx, paletteId, sharedSignal);
           if (resp.type !== 'done' || resp.empty) {
-            if (resp.type === 'done' && resp.empty && resp.cacheable !== false && reqGen === cacheGeneration) {
+            if (
+              resp.type === 'done' &&
+              resp.empty &&
+              resp.cacheable !== false &&
+              reqGen === cacheGeneration
+            ) {
               fieldCache.set(fieldKey, { empty: true, resPx });
               notifyFieldListeners();
             }
@@ -1522,7 +1473,14 @@ export function sampleLiveFieldFineAt(
   const mercY = (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2;
   const mercX = ((((lon + 180) % 360) + 360) % 360) / 360;
 
-  const modes: CompositeMode[] = ['unified', 'canada-eccc', 'us-noaa', 'us-iem', 'europe-beta', 'japan-jma'];
+  const modes: CompositeMode[] = [
+    'unified',
+    'canada-eccc',
+    'us-noaa',
+    'us-iem',
+    'europe-beta',
+    'japan-jma',
+  ];
   const resolutions = [512, 256];
 
   for (const z of zCandidates) {
@@ -1544,7 +1502,12 @@ export function sampleLiveFieldFineAt(
         );
         if (!entry) continue;
         anyCovered = true;
-        if (entry.empty || !entry.packedField || entry.resPx <= 0 || entry.packedField.length < entry.resPx * entry.resPx) {
+        if (
+          entry.empty ||
+          !entry.packedField ||
+          entry.resPx <= 0 ||
+          entry.packedField.length < entry.resPx * entry.resPx
+        ) {
           continue;
         }
         const px = Math.min(entry.resPx - 1, Math.max(0, Math.floor((xFloat - x) * entry.resPx)));

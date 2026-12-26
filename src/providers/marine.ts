@@ -53,7 +53,7 @@ function clamp(n: number, min: number, max: number): number {
 }
 
 function wrapLon180(lon: number): number {
-  let w = ((lon + 180) % 360 + 360) % 360 - 180;
+  let w = ((((lon + 180) % 360) + 360) % 360) - 180;
   if (w === -180 && lon > 0) w = 180;
   return w;
 }
@@ -106,7 +106,7 @@ function normalizeViewport(vp: MarineViewport): {
   // while keeping horizontal & vertical km spacing isotropic across widescreen desktop & vertical phones!)
   const qSpanLon = Math.max(1, qEast - qWest);
   const qSpanLat = Math.max(1, qNorth - qSouth);
-  const midLatRad = (((qSouth + qNorth) * 0.5) * Math.PI) / 180;
+  const midLatRad = ((qSouth + qNorth) * 0.5 * Math.PI) / 180;
   const kmAspect = clamp((qSpanLon * Math.max(0.3, Math.cos(midLatRad))) / qSpanLat, 0.5, 2.2);
   const targetPts = qSpanLon >= 140 ? 180 : 225;
   const cols = clamp(Math.round(Math.sqrt(targetPts * kmAspect)), 10, 20);
@@ -126,10 +126,7 @@ function normalizeViewport(vp: MarineViewport): {
  * Checks whether an already-fetched MarineGrid cleanly covers the current viewport
  * without being stale or significantly coarser than the user's current zoom level.
  */
-export function marineGridCoversViewport(
-  grid: MarineGrid | null,
-  vp: MarineViewport,
-): boolean {
+export function marineGridCoversViewport(grid: MarineGrid | null, vp: MarineViewport): boolean {
   if (!grid) return false;
   if (Date.now() - grid.fetchedAtMs > CACHE_TTL_MS) return false;
 
@@ -443,9 +440,7 @@ export function sampleMarineAt(
   if (wSum < 0.3) return null;
 
   const waveDirDeg =
-    dirW > 0.01
-      ? (((Math.atan2(dirSin / dirW, dirCos / dirW) * 180) / Math.PI) + 360) % 360
-      : null;
+    dirW > 0.01 ? ((Math.atan2(dirSin / dirW, dirCos / dirW) * 180) / Math.PI + 360) % 360 : null;
 
   return {
     waveHeightM: hSum / wSum,
@@ -475,7 +470,8 @@ export function buildSwellArrowsGeoJson(
 
   const features: GeoJSON.Feature[] = [];
   for (let r = 0; r < grid.rows; r++) {
-    const lat = grid.south + (grid.rows > 1 ? (r / (grid.rows - 1)) * (grid.north - grid.south) : 0);
+    const lat =
+      grid.south + (grid.rows > 1 ? (r / (grid.rows - 1)) * (grid.north - grid.south) : 0);
     for (let c = 0; c < grid.cols; c++) {
       const idx = r * grid.cols + c;
       const wh = sampleHourScalar(grid.waveHeightM, pointCount, h0, h1, hf, idx);
@@ -486,7 +482,7 @@ export function buildSwellArrowsGeoJson(
         grid.west + (grid.cols > 1 ? (c / (grid.cols - 1)) * (grid.east - grid.west) : 0);
       const lon = wrapLon180(lonRaw);
       // Meteorological wave_direction is FROM; arrows point TO propagation direction
-      const bearing = Math.round(((wd + 180) % 360 + 360) % 360);
+      const bearing = Math.round((((wd + 180) % 360) + 360) % 360);
 
       features.push({
         type: 'Feature',
@@ -569,7 +565,11 @@ export async function fetchPointMarine(
       const hTimes = Array.isArray(json?.hourly?.time) ? json!.hourly!.time : [];
       for (let i = 0; i < hHeights.length; i++) {
         const v = hHeights[i];
-        if (typeof v === 'number' && Number.isFinite(v) && (peak24hWaveM === null || v > peak24hWaveM)) {
+        if (
+          typeof v === 'number' &&
+          Number.isFinite(v) &&
+          (peak24hWaveM === null || v > peak24hWaveM)
+        ) {
           peak24hWaveM = v;
           if (typeof hTimes[i] === 'string') peak24hTime = hTimes[i];
         }
@@ -613,7 +613,10 @@ export function formatWaveHeight(meters: number, units: UnitPreferences | UnitsS
 }
 
 /** Standard WMO / Douglas Sea Scale descriptive label for significant wave height */
-export function describeSeaState(meters: number): { label: string; tier: 'calm' | 'slight' | 'moderate' | 'rough' | 'high' } {
+export function describeSeaState(meters: number): {
+  label: string;
+  tier: 'calm' | 'slight' | 'moderate' | 'rough' | 'high';
+} {
   if (meters < 0.5) return { label: 'Calm', tier: 'calm' };
   if (meters < 1.25) return { label: 'Slight', tier: 'slight' };
   if (meters < 2.5) return { label: 'Moderate', tier: 'moderate' };

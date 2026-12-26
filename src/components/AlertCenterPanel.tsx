@@ -139,7 +139,9 @@ export function AlertCenterPanel(props: AlertCenterPanelProps) {
   const [testSent, setTestSent] = useState<'idle' | 'sent' | 'failed'>('idle');
   const [pushBusy, setPushBusy] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
-  const [pushTestState, setPushTestState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
+  const [pushTestState, setPushTestState] = useState<'idle' | 'sending' | 'sent' | 'failed'>(
+    'idle',
+  );
   const [addCityOpen, setAddCityOpen] = useState(false);
   const [addCityQuery, setAddCityQuery] = useState('');
   const [addCityResults, setAddCityResults] = useState<SearchResult[]>([]);
@@ -379,776 +381,784 @@ export function AlertCenterPanel(props: AlertCenterPanelProps) {
         }
       }}
     >
-        <div className="alert-center-header">
-          <div className="alert-center-title-group">
-            <span className={`alert-center-icon ${totalActiveAlerts > 0 ? 'has-active' : ''}`}>
-              {totalActiveAlerts > 0 ? (
-                <BellRing size={16} aria-hidden="true" />
-              ) : (
-                <Bell size={16} aria-hidden="true" />
-              )}
-            </span>
-            <div>
-              <h2 id="alert-center-title" className="alert-center-title">
-                My Weather Alerts
-              </h2>
-              <p className="alert-center-sub">
-                {checking
-                  ? 'Checking live radar & alerts…'
-                  : lastUpdatedMs > 0
-                    ? `Checked ${fmtRelativeTime(lastUpdatedMs)} · rain, lightning & warnings`
-                    : 'Hyperlocal rain onset, lightning & severe warnings'}
-              </p>
-            </div>
-          </div>
-          <div className="alert-center-header-actions">
-            <button
-              type="button"
-              className="alert-inline-btn"
-              onClick={onRefreshNow}
-              disabled={checking}
-              aria-label="Check watched locations now"
-              title="Check watched locations now"
-            >
-              <RefreshCw size={12} className={checking ? 'spin' : ''} aria-hidden="true" />
-              <span>{checking ? 'Checking…' : 'Check'}</span>
-            </button>
-            <button
-              type="button"
-              className="icon-mini-btn"
-              onClick={onClose}
-              autoFocus
-              aria-label="Close My Weather Alerts"
-              title="Close (Esc)"
-            >
-              <X size={15} aria-hidden="true" />
-            </button>
+      <div className="alert-center-header">
+        <div className="alert-center-title-group">
+          <span className={`alert-center-icon ${totalActiveAlerts > 0 ? 'has-active' : ''}`}>
+            {totalActiveAlerts > 0 ? (
+              <BellRing size={16} aria-hidden="true" />
+            ) : (
+              <Bell size={16} aria-hidden="true" />
+            )}
+          </span>
+          <div>
+            <h2 id="alert-center-title" className="alert-center-title">
+              My Weather Alerts
+            </h2>
+            <p className="alert-center-sub">
+              {checking
+                ? 'Checking live radar & alerts…'
+                : lastUpdatedMs > 0
+                  ? `Checked ${fmtRelativeTime(lastUpdatedMs)} · rain, lightning & warnings`
+                  : 'Hyperlocal rain onset, lightning & severe warnings'}
+            </p>
           </div>
         </div>
+        <div className="alert-center-header-actions">
+          <button
+            type="button"
+            className="alert-inline-btn"
+            onClick={onRefreshNow}
+            disabled={checking}
+            aria-label="Check watched locations now"
+            title="Check watched locations now"
+          >
+            <RefreshCw size={12} className={checking ? 'spin' : ''} aria-hidden="true" />
+            <span>{checking ? 'Checking…' : 'Check'}</span>
+          </button>
+          <button
+            type="button"
+            className="icon-mini-btn"
+            onClick={onClose}
+            autoFocus
+            aria-label="Close My Weather Alerts"
+            title="Close (Esc)"
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
 
-        <div className="alert-center-body">
-          {/* Notification Delivery Card (On-Device + Closed-App Encrypted Push) */}
-          <section className="alert-card alert-notify-card" aria-label="Notification delivery settings">
-            <div className="alert-card-row">
-              <div className="alert-card-info">
-                <span className="alert-card-heading">
-                  {permState === 'granted' && rules.browserNotifications
-                    ? 'On-Device Alerts Active'
-                    : permState === 'denied'
-                      ? 'Notifications Blocked in Browser'
-                      : 'On-Device Alerts (While Open)'}
-                </span>
-                <span className="alert-card-meta">
-                  {permState === 'unsupported'
-                    ? 'Live in-app alerts & history remain active while Baric is open (browser lacks Web Notifications).'
-                    : permState === 'denied'
-                      ? 'In-app alerts & history still work while open. To unlock OS & background push, allow Notifications in your browser address-bar site settings.'
-                      : 'Instant rain onset, lightning & warning popups while Baric is open.'}
-                </span>
-              </div>
-              {permState !== 'unsupported' && permState !== 'denied' && (
-                <button
-                  type="button"
-                  className={`chip-toggle ${
-                    permState === 'granted' && rules.browserNotifications ? 'is-on' : ''
-                  }`}
-                  onClick={handleEnableOsNotifications}
-                  aria-pressed={permState === 'granted' && rules.browserNotifications}
-                  aria-label={
-                    permState === 'granted' && rules.browserNotifications
-                      ? 'On — On-Device Alerts'
-                      : permState === 'granted'
-                        ? 'Off — On-Device Alerts'
-                        : 'Enable On-Device Alerts'
-                  }
-                >
-                  {permState === 'granted' && rules.browserNotifications ? (
-                    <>
-                      <BellRing size={13} aria-hidden="true" /> On
-                    </>
-                  ) : permState === 'granted' ? (
-                    <>
-                      <BellOff size={13} aria-hidden="true" /> Off
-                    </>
-                  ) : (
-                    <>
-                      <Bell size={13} aria-hidden="true" /> Enable
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
-
-            <div className="alert-card-divider" />
-
-            {/* Closed-App Encrypted Web Push via baric-api Cloudflare Worker */}
-            <div className="alert-card-row">
-              <div className="alert-card-info">
-                <span className="alert-card-heading alert-heading-inline">
-                  <Radio size={13} className="accent" aria-hidden="true" />
-                  Background Push (Closed App)
-                </span>
-                <span className="alert-card-meta">
-                  {pushCap.isIosNeedsHomescreen
-                    ? 'On iPhone/iPad, tap Share → Add to Home Screen first to unlock closed-app push.'
-                    : !pushCap.supported
-                      ? 'Push API unavailable in this browser.'
-                      : rules.backgroundPush && permState === 'granted'
-                        ? 'Encrypted Web Push active · checks NWS/ECCC warnings & rain onset every 5 min while closed.'
-                        : 'Closed-app NWS/ECCC warnings & rain onset (zero account). Lightning, wind & freeze run while Baric is open.'}
-                </span>
-              </div>
-              {pushCap.supported && permState !== 'denied' && (
-                <button
-                  type="button"
-                  className={`chip-toggle ${
-                    rules.backgroundPush && permState === 'granted' ? 'is-on' : ''
-                  }`}
-                  onClick={handleToggleBackgroundPush}
-                  disabled={pushBusy}
-                  aria-pressed={rules.backgroundPush && permState === 'granted'}
-                  aria-label={
-                    pushBusy
-                      ? 'Saving Background Push setting'
-                      : rules.backgroundPush && permState === 'granted'
-                        ? 'On — Background Push'
-                        : 'Enable Background Push'
-                  }
-                >
-                  {pushBusy ? 'Saving…' : rules.backgroundPush && permState === 'granted' ? 'On' : 'Enable'}
-                </button>
-              )}
-            </div>
-
-            {pushError && permState !== 'denied' && (
-              <p className="alert-push-error" role="alert">
-                {pushError}
-              </p>
-            )}
-
-            {permState === 'granted' && (rules.browserNotifications || rules.backgroundPush) && (
-              <div className="alert-test-row">
-                <div className="alert-test-btns">
-                  {rules.browserNotifications && (
-                    <button
-                      type="button"
-                      className="alert-test-btn"
-                      onClick={handleTestNotification}
-                    >
-                      {testSent === 'sent' ? (
-                        <>
-                          <CheckCircle2 size={13} aria-hidden="true" /> Local Sent
-                        </>
-                      ) : (
-                        <>
-                          <Send size={13} aria-hidden="true" /> Local Test
-                        </>
-                      )}
-                    </button>
-                  )}
-                  {rules.backgroundPush && (
-                    <button
-                      type="button"
-                      className="alert-test-btn is-push"
-                      onClick={handleRealPushTest}
-                      disabled={pushTestState === 'sending'}
-                    >
-                      {pushTestState === 'sent' ? (
-                        <>
-                          <CheckCircle2 size={13} aria-hidden="true" /> Push Verified
-                        </>
-                      ) : pushTestState === 'sending' ? (
-                        <>Sending…</>
-                      ) : (
-                        <>
-                          <Radio size={13} aria-hidden="true" /> Test Push
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-                <span className="alert-test-note">Zero account · Anonymous</span>
-              </div>
-            )}
-          </section>
-
-          {/* One-Tap Quick Presets */}
-          <section className="alert-section" aria-label="Quick notification profiles">
-            <div className="alert-section-head">
-              <span className="alert-section-title">
-                <Sparkles size={11} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
-                Quick Profile
+      <div className="alert-center-body">
+        {/* Notification Delivery Card (On-Device + Closed-App Encrypted Push) */}
+        <section
+          className="alert-card alert-notify-card"
+          aria-label="Notification delivery settings"
+        >
+          <div className="alert-card-row">
+            <div className="alert-card-info">
+              <span className="alert-card-heading">
+                {permState === 'granted' && rules.browserNotifications
+                  ? 'On-Device Alerts Active'
+                  : permState === 'denied'
+                    ? 'Notifications Blocked in Browser'
+                    : 'On-Device Alerts (While Open)'}
               </span>
-              {activePreset === 'custom' && (
-                <span className="micro-badge">Custom</span>
-              )}
+              <span className="alert-card-meta">
+                {permState === 'unsupported'
+                  ? 'Live in-app alerts & history remain active while Baric is open (browser lacks Web Notifications).'
+                  : permState === 'denied'
+                    ? 'In-app alerts & history still work while open. To unlock OS & background push, allow Notifications in your browser address-bar site settings.'
+                    : 'Instant rain onset, lightning & warning popups while Baric is open.'}
+              </span>
             </div>
-            <div
-              className="alert-presets-row"
-              role="radiogroup"
-              aria-label="Notification preset"
-              onKeyDown={handleRadioGroupKeyDown}
-            >
-              {ALERT_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={activePreset === preset.id}
-                  className={`alert-preset-btn ${activePreset === preset.id ? 'is-active' : ''}`}
-                  title={preset.description}
-                  onClick={() => onUpdateRules(preset.patch)}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-            <p className="alert-preset-summary">
-              {activePresetMeta
-                ? activePresetMeta.description
-                : 'Custom rule mix — tap any preset above to reset.'}
-            </p>
-          </section>
-
-          {/* Watched Locations Live Dark Sky Status */}
-          <section className="alert-section" aria-label="Watched locations">
-            <div className="alert-section-head">
-              <span className="alert-section-title">Watched Places ({statuses.length})</span>
-              <div className="alert-section-actions">
-                {onAddWatchedPlace && (
-                  <button
-                    type="button"
-                    className={`alert-inline-btn ${addCityOpen ? 'is-accent' : ''}`}
-                    onClick={() => setAddCityOpen((v) => !v)}
-                    aria-expanded={addCityOpen}
-                  >
-                    <Plus size={12} aria-hidden="true" />
-                    <span>Add City</span>
-                  </button>
-                )}
-                {!hasUserLocation && (
-                  <button
-                    type="button"
-                    className="alert-inline-btn"
-                    onClick={onLocateMe}
-                    disabled={locating}
-                  >
-                    <Crosshair size={12} aria-hidden="true" />
-                    {locating ? 'Locating…' : 'Use My Location'}
-                  </button>
-                )}
-                {canPinSelectedSpot && selectedSpotName && (
-                  <button
-                    type="button"
-                    className="alert-inline-btn is-accent"
-                    onClick={onPinSelectedSpot}
-                  >
-                    <MapPin size={12} aria-hidden="true" />
-                    Watch {selectedSpotName}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {addCityOpen && onAddWatchedPlace && (
-              <div className="alert-add-city-box">
-                <div className="alert-add-city-input-wrap">
-                  <Search size={13} className="search-icon" aria-hidden="true" />
-                  <input
-                    id="baric-alert-add-city"
-                    name="watch-city-search"
-                    type="search"
-                    className="search-input"
-                    value={addCityQuery}
-                    onChange={(e) => setAddCityQuery(e.target.value)}
-                    placeholder="Type a city to watch…"
-                    aria-label="Search city to watch in My Weather Alerts"
-                    autoComplete="off"
-                  />
-                </div>
-                {addCityResults.length > 0 && (
-                  <ul className="alert-add-city-results" aria-label="Matching cities">
-                    {addCityResults.map((item) => {
-                      const label = item.subtitle ? `${item.title}, ${item.subtitle}` : item.title;
-                      return (
-                        <li key={item.id}>
-                          <button
-                            type="button"
-                            className="menu-row"
-                            onClick={() => {
-                              onAddWatchedPlace({ name: label, lat: item.lat, lon: item.lon });
-                              setAddCityQuery('');
-                              setAddCityResults([]);
-                              setAddCityOpen(false);
-                            }}
-                          >
-                            <MapPin size={13} className="row-icon" aria-hidden="true" />
-                            <span className="row-text">
-                              <span className="row-title">{item.title}</span>
-                              <span className="row-sub">{item.subtitle}</span>
-                            </span>
-                            <span className="micro-badge">Watch</span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            )}
-
-            {statuses.length === 0 ? (
-              <div className="alert-empty-box">
-                <p>
-                  No places watched yet. Click <strong>Use My Location</strong> or tap any city on
-                  the map and hit <strong>Watch</strong> to track minute-by-minute rain, lightning
-                  &amp; severe warnings here.
-                </p>
-              </div>
-            ) : (
-              <div className="watched-places-list">
-                {statuses.map((st) => {
-                  const eta = st.precipEta;
-                  const bars = eta?.bars ?? [];
-                  const isMuted = rules.mutedPlaceIds.includes(st.id);
-                  return (
-                    <div
-                      key={st.id}
-                      className={`watched-place-card ${
-                        !isMuted && st.activeAlerts.length > 0 ? 'has-alerts' : ''
-                      } ${isMuted ? 'is-muted' : ''}`}
-                    >
-                      <div className="watched-place-top">
-                        <button
-                          type="button"
-                          className="watched-place-name-btn"
-                          onClick={() => onFlyToPlace(st.lat, st.lon, st.name)}
-                          title={`Jump to ${st.name}`}
-                        >
-                          {st.isCurrentLocation ? (
-                            <Navigation size={13} className="watched-place-pin is-gps" aria-hidden="true" />
-                          ) : (
-                            <MapPin size={13} className="watched-place-pin" aria-hidden="true" />
-                          )}
-                          <span className="watched-place-name">{st.name}</span>
-                          {st.tempC !== null && (
-                            <span className="watched-place-temp">{fmtTemp(st.tempC, units)}</span>
-                          )}
-                          {isMuted && <span className="watched-muted-pill">Muted</span>}
-                        </button>
-                        <div className="watched-place-actions">
-                          <button
-                            type="button"
-                            className={`icon-mini-btn ${isMuted ? 'is-muted-btn' : ''}`}
-                            onClick={() => onToggleMutePlace(st.id)}
-                            aria-pressed={isMuted}
-                            aria-label={isMuted ? `Unmute alerts for ${st.name}` : `Mute alerts for ${st.name}`}
-                            title={isMuted ? `Unmute alerts for ${st.name}` : `Mute alerts for ${st.name}`}
-                          >
-                            {isMuted ? (
-                              <BellOff size={13} aria-hidden="true" />
-                            ) : (
-                              <Bell size={13} aria-hidden="true" />
-                            )}
-                          </button>
-                          {!st.isCurrentLocation && (
-                            <button
-                              type="button"
-                              className="icon-mini-btn"
-                              onClick={() => onRemoveSavedLocation(st.id)}
-                              aria-label={`Stop watching ${st.name}`}
-                              title={`Stop watching ${st.name}`}
-                            >
-                              <Trash2 size={13} aria-hidden="true" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Official active warning pills for this location */}
-                      {st.officialAlerts.length > 0 && (
-                        <div className="watched-official-row">
-                          {st.officialAlerts.slice(0, 2).map((oa) => (
-                            <button
-                              key={oa.id}
-                              type="button"
-                              className="watched-official-pill"
-                              style={{ borderColor: oa.categoryColor, color: oa.categoryColor }}
-                              onClick={() => onOpenOfficialAlert(oa)}
-                            >
-                              <AlertTriangle size={11} aria-hidden="true" />
-                              <span>{oa.event}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Dark Sky minute-by-minute precip headline + 2-hour sparkbar */}
-                      {eta && (
-                        <div className={`watched-eta-block is-${eta.status}`}>
-                          <div className="watched-eta-head">
-                            <span className="watched-eta-headline">{eta.headline}</span>
-                            <span className="watched-eta-sub">{eta.subline}</span>
-                          </div>
-                          {bars.length > 0 && eta.status !== 'dry' && (
-                            <div className="watched-spark-row" aria-hidden="true">
-                              {bars.map((b) => (
-                                <div key={b.offsetMin} className="watched-spark-col">
-                                  <div className="watched-spark-track">
-                                    <div
-                                      className={`watched-spark-fill is-${b.precipType}`}
-                                      style={{
-                                        height: `${Math.max(8, Math.round(b.level01 * 100))}%`,
-                                        opacity: b.level01 > 0 ? 0.95 : 0.16,
-                                      }}
-                                    />
-                                  </div>
-                                  <span className="watched-spark-lbl">{b.label}</span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Quick metrics strip (lightning proximity & wind gusts) */}
-                      {(st.nearestLightningKm !== null || (st.gustKmh !== null && st.gustKmh >= 30)) && (
-                        <div className="watched-metrics-strip">
-                          {st.nearestLightningKm !== null && (
-                            <span className="watched-metric is-lightning">
-                              <Zap size={11} aria-hidden="true" />
-                              Lightning {fmtDist(st.nearestLightningKm, units)} away
-                            </span>
-                          )}
-                          {st.gustKmh !== null && st.gustKmh >= 30 && (
-                            <span className="watched-metric">
-                              <Wind size={11} aria-hidden="true" />
-                              Gusts {fmtSpeed(st.gustKmh, units)}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Customizable Watchdog Rules */}
-          <section className="alert-section" aria-label="Alert trigger rules">
-            <div className="alert-section-head">
-              <span className="alert-section-title">Fine-Tune Triggers</span>
+            {permState !== 'unsupported' && permState !== 'denied' && (
               <button
                 type="button"
-                className={`chip-toggle ${rules.enabled && statuses.length > 0 ? 'is-on' : ''}`}
-                onClick={() => onUpdateRules({ enabled: !rules.enabled })}
-                aria-pressed={rules.enabled}
-                aria-label={rules.enabled ? 'Active — All alert triggers' : 'Paused — All alert triggers'}
+                className={`chip-toggle ${
+                  permState === 'granted' && rules.browserNotifications ? 'is-on' : ''
+                }`}
+                onClick={handleEnableOsNotifications}
+                aria-pressed={permState === 'granted' && rules.browserNotifications}
+                aria-label={
+                  permState === 'granted' && rules.browserNotifications
+                    ? 'On — On-Device Alerts'
+                    : permState === 'granted'
+                      ? 'Off — On-Device Alerts'
+                      : 'Enable On-Device Alerts'
+                }
               >
-                {rules.enabled ? 'Active' : 'Paused'}
+                {permState === 'granted' && rules.browserNotifications ? (
+                  <>
+                    <BellRing size={13} aria-hidden="true" /> On
+                  </>
+                ) : permState === 'granted' ? (
+                  <>
+                    <BellOff size={13} aria-hidden="true" /> Off
+                  </>
+                ) : (
+                  <>
+                    <Bell size={13} aria-hidden="true" /> Enable
+                  </>
+                )}
               </button>
+            )}
+          </div>
+
+          <div className="alert-card-divider" />
+
+          {/* Closed-App Encrypted Web Push via baric-api Cloudflare Worker */}
+          <div className="alert-card-row">
+            <div className="alert-card-info">
+              <span className="alert-card-heading alert-heading-inline">
+                <Radio size={13} className="accent" aria-hidden="true" />
+                Background Push (Closed App)
+              </span>
+              <span className="alert-card-meta">
+                {pushCap.isIosNeedsHomescreen
+                  ? 'On iPhone/iPad, tap Share → Add to Home Screen first to unlock closed-app push.'
+                  : !pushCap.supported
+                    ? 'Push API unavailable in this browser.'
+                    : rules.backgroundPush && permState === 'granted'
+                      ? 'Encrypted Web Push active · checks NWS/ECCC warnings & rain onset every 5 min while closed.'
+                      : 'Closed-app NWS/ECCC warnings & rain onset (zero account). Lightning, wind & freeze run while Baric is open.'}
+              </span>
             </div>
+            {pushCap.supported && permState !== 'denied' && (
+              <button
+                type="button"
+                className={`chip-toggle ${
+                  rules.backgroundPush && permState === 'granted' ? 'is-on' : ''
+                }`}
+                onClick={handleToggleBackgroundPush}
+                disabled={pushBusy}
+                aria-pressed={rules.backgroundPush && permState === 'granted'}
+                aria-label={
+                  pushBusy
+                    ? 'Saving Background Push setting'
+                    : rules.backgroundPush && permState === 'granted'
+                      ? 'On — Background Push'
+                      : 'Enable Background Push'
+                }
+              >
+                {pushBusy
+                  ? 'Saving…'
+                  : rules.backgroundPush && permState === 'granted'
+                    ? 'On'
+                    : 'Enable'}
+              </button>
+            )}
+          </div>
 
-            <div className={`alert-rules-box ${!rules.enabled ? 'is-paused' : ''}`}>
-              {/* Rain & Snow Onset + Intensity */}
-              <div className="alert-rule-stack">
-                <div className="alert-rule-row">
-                  <span className="alert-rule-label">
-                    <CloudRain size={14} aria-hidden="true" />
-                    Rain &amp; Snow Onset (Dark Sky)
-                  </span>
+          {pushError && permState !== 'denied' && (
+            <p className="alert-push-error" role="alert">
+              {pushError}
+            </p>
+          )}
+
+          {permState === 'granted' && (rules.browserNotifications || rules.backgroundPush) && (
+            <div className="alert-test-row">
+              <div className="alert-test-btns">
+                {rules.browserNotifications && (
+                  <button type="button" className="alert-test-btn" onClick={handleTestNotification}>
+                    {testSent === 'sent' ? (
+                      <>
+                        <CheckCircle2 size={13} aria-hidden="true" /> Local Sent
+                      </>
+                    ) : (
+                      <>
+                        <Send size={13} aria-hidden="true" /> Local Test
+                      </>
+                    )}
+                  </button>
+                )}
+                {rules.backgroundPush && (
                   <button
                     type="button"
-                    className={`chip-toggle ${rules.rainOnset ? 'is-on' : ''}`}
-                    onClick={() => onUpdateRules({ rainOnset: !rules.rainOnset })}
-                    aria-pressed={rules.rainOnset}
-                    aria-label={`${rules.rainOnset ? 'On' : 'Off'} — Rain and Snow Onset alerts`}
+                    className="alert-test-btn is-push"
+                    onClick={handleRealPushTest}
+                    disabled={pushTestState === 'sending'}
                   >
-                    {rules.rainOnset ? 'On' : 'Off'}
+                    {pushTestState === 'sent' ? (
+                      <>
+                        <CheckCircle2 size={13} aria-hidden="true" /> Push Verified
+                      </>
+                    ) : pushTestState === 'sending' ? (
+                      <>Sending…</>
+                    ) : (
+                      <>
+                        <Radio size={13} aria-hidden="true" /> Test Push
+                      </>
+                    )}
                   </button>
-                </div>
-                {rules.rainOnset && (
-                  <div
-                    className="segmented-2"
-                    role="radiogroup"
-                    aria-label="Minimum precipitation intensity"
-                    onKeyDown={handleRadioGroupKeyDown}
-                  >
-                    {precipIntensityOptions.map((opt) => (
-                      <button
-                        key={opt.val}
-                        type="button"
-                        role="radio"
-                        aria-checked={rules.precipMinIntensity === opt.val}
-                        className={`seg-btn ${
-                          rules.precipMinIntensity === opt.val ? 'is-active' : ''
-                        }`}
-                        onClick={() => onUpdateRules({ precipMinIntensity: opt.val })}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
                 )}
               </div>
+              <span className="alert-test-note">Zero account · Anonymous</span>
+            </div>
+          )}
+        </section>
 
-              {/* Official Severe Warnings + Tier Filter */}
-              <div className="alert-rule-stack">
-                <div className="alert-rule-row">
-                  <span className="alert-rule-label">
-                    <AlertTriangle size={14} aria-hidden="true" />
-                    Official Weather Alerts
-                  </span>
-                  <button
-                    type="button"
-                    className={`chip-toggle ${rules.severeWarnings ? 'is-on' : ''}`}
-                    onClick={() => onUpdateRules({ severeWarnings: !rules.severeWarnings })}
-                    aria-pressed={rules.severeWarnings}
-                    aria-label={`${rules.severeWarnings ? 'On' : 'Off'} — Official Weather Alerts`}
-                  >
-                    {rules.severeWarnings ? 'On' : 'Off'}
-                  </button>
-                </div>
-                {rules.severeWarnings && (
-                  <div
-                    className="segmented-3"
-                    role="radiogroup"
-                    aria-label="Official alert severity filter"
-                    onKeyDown={handleRadioGroupKeyDown}
-                  >
-                    {warningTierOptions.map((opt) => (
-                      <button
-                        key={opt.val}
-                        type="button"
-                        role="radio"
-                        aria-checked={rules.warningTier === opt.val}
-                        className={`seg-btn ${rules.warningTier === opt.val ? 'is-active' : ''}`}
-                        onClick={() => onUpdateRules({ warningTier: opt.val })}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+        {/* One-Tap Quick Presets */}
+        <section className="alert-section" aria-label="Quick notification profiles">
+          <div className="alert-section-head">
+            <span className="alert-section-title">
+              <Sparkles
+                size={11}
+                aria-hidden="true"
+                style={{ marginRight: 4, verticalAlign: -1 }}
+              />
+              Quick Profile
+            </span>
+            {activePreset === 'custom' && <span className="micro-badge">Custom</span>}
+          </div>
+          <div
+            className="alert-presets-row"
+            role="radiogroup"
+            aria-label="Notification preset"
+            onKeyDown={handleRadioGroupKeyDown}
+          >
+            {ALERT_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                role="radio"
+                aria-checked={activePreset === preset.id}
+                className={`alert-preset-btn ${activePreset === preset.id ? 'is-active' : ''}`}
+                title={preset.description}
+                onClick={() => onUpdateRules(preset.patch)}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <p className="alert-preset-summary">
+            {activePresetMeta
+              ? activePresetMeta.description
+              : 'Custom rule mix — tap any preset above to reset.'}
+          </p>
+        </section>
+
+        {/* Watched Locations Live Dark Sky Status */}
+        <section className="alert-section" aria-label="Watched locations">
+          <div className="alert-section-head">
+            <span className="alert-section-title">Watched Places ({statuses.length})</span>
+            <div className="alert-section-actions">
+              {onAddWatchedPlace && (
+                <button
+                  type="button"
+                  className={`alert-inline-btn ${addCityOpen ? 'is-accent' : ''}`}
+                  onClick={() => setAddCityOpen((v) => !v)}
+                  aria-expanded={addCityOpen}
+                >
+                  <Plus size={12} aria-hidden="true" />
+                  <span>Add City</span>
+                </button>
+              )}
+              {!hasUserLocation && (
+                <button
+                  type="button"
+                  className="alert-inline-btn"
+                  onClick={onLocateMe}
+                  disabled={locating}
+                >
+                  <Crosshair size={12} aria-hidden="true" />
+                  {locating ? 'Locating…' : 'Use My Location'}
+                </button>
+              )}
+              {canPinSelectedSpot && selectedSpotName && (
+                <button
+                  type="button"
+                  className="alert-inline-btn is-accent"
+                  onClick={onPinSelectedSpot}
+                >
+                  <MapPin size={12} aria-hidden="true" />
+                  Watch {selectedSpotName}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {addCityOpen && onAddWatchedPlace && (
+            <div className="alert-add-city-box">
+              <div className="alert-add-city-input-wrap">
+                <Search size={13} className="search-icon" aria-hidden="true" />
+                <input
+                  id="baric-alert-add-city"
+                  name="watch-city-search"
+                  type="search"
+                  className="search-input"
+                  value={addCityQuery}
+                  onChange={(e) => setAddCityQuery(e.target.value)}
+                  placeholder="Type a city to watch…"
+                  aria-label="Search city to watch in My Weather Alerts"
+                  autoComplete="off"
+                />
               </div>
+              {addCityResults.length > 0 && (
+                <ul className="alert-add-city-results" aria-label="Matching cities">
+                  {addCityResults.map((item) => {
+                    const label = item.subtitle ? `${item.title}, ${item.subtitle}` : item.title;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          className="menu-row"
+                          onClick={() => {
+                            onAddWatchedPlace({ name: label, lat: item.lat, lon: item.lon });
+                            setAddCityQuery('');
+                            setAddCityResults([]);
+                            setAddCityOpen(false);
+                          }}
+                        >
+                          <MapPin size={13} className="row-icon" aria-hidden="true" />
+                          <span className="row-text">
+                            <span className="row-title">{item.title}</span>
+                            <span className="row-sub">{item.subtitle}</span>
+                          </span>
+                          <span className="micro-badge">Watch</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
 
-              {/* Live GOES GLM Lightning Proximity */}
-              <div className="alert-rule-stack">
-                <div className="alert-rule-row">
-                  <span className="alert-rule-label">
-                    <Zap size={14} aria-hidden="true" />
-                    Lightning Proximity (GLM)
-                  </span>
-                  <button
-                    type="button"
-                    className={`chip-toggle ${rules.lightningProximity ? 'is-on' : ''}`}
-                    onClick={() =>
-                      onUpdateRules({ lightningProximity: !rules.lightningProximity })
-                    }
-                    aria-pressed={rules.lightningProximity}
-                    aria-label={`${rules.lightningProximity ? 'On' : 'Off'} — Lightning Proximity alerts`}
-                  >
-                    {rules.lightningProximity ? 'On' : 'Off'}
-                  </button>
-                </div>
-                {rules.lightningProximity && (
+          {statuses.length === 0 ? (
+            <div className="alert-empty-box">
+              <p>
+                No places watched yet. Click <strong>Use My Location</strong> or tap any city on the
+                map and hit <strong>Watch</strong> to track minute-by-minute rain, lightning &amp;
+                severe warnings here.
+              </p>
+            </div>
+          ) : (
+            <div className="watched-places-list">
+              {statuses.map((st) => {
+                const eta = st.precipEta;
+                const bars = eta?.bars ?? [];
+                const isMuted = rules.mutedPlaceIds.includes(st.id);
+                return (
                   <div
-                    className="segmented-3"
-                    role="radiogroup"
-                    aria-label="Lightning alert radius"
-                    onKeyDown={handleRadioGroupKeyDown}
+                    key={st.id}
+                    className={`watched-place-card ${
+                      !isMuted && st.activeAlerts.length > 0 ? 'has-alerts' : ''
+                    } ${isMuted ? 'is-muted' : ''}`}
                   >
-                    {lightningOptions.map((opt) => (
+                    <div className="watched-place-top">
                       <button
-                        key={opt.val}
                         type="button"
-                        role="radio"
-                        aria-checked={rules.lightningRadiusKm === opt.val}
-                        className={`seg-btn ${
-                          rules.lightningRadiusKm === opt.val ? 'is-active' : ''
-                        }`}
-                        onClick={() => onUpdateRules({ lightningRadiusKm: opt.val })}
+                        className="watched-place-name-btn"
+                        onClick={() => onFlyToPlace(st.lat, st.lon, st.name)}
+                        title={`Jump to ${st.name}`}
                       >
-                        {opt.label}
+                        {st.isCurrentLocation ? (
+                          <Navigation
+                            size={13}
+                            className="watched-place-pin is-gps"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <MapPin size={13} className="watched-place-pin" aria-hidden="true" />
+                        )}
+                        <span className="watched-place-name">{st.name}</span>
+                        {st.tempC !== null && (
+                          <span className="watched-place-temp">{fmtTemp(st.tempC, units)}</span>
+                        )}
+                        {isMuted && <span className="watched-muted-pill">Muted</span>}
                       </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+                      <div className="watched-place-actions">
+                        <button
+                          type="button"
+                          className={`icon-mini-btn ${isMuted ? 'is-muted-btn' : ''}`}
+                          onClick={() => onToggleMutePlace(st.id)}
+                          aria-pressed={isMuted}
+                          aria-label={
+                            isMuted ? `Unmute alerts for ${st.name}` : `Mute alerts for ${st.name}`
+                          }
+                          title={
+                            isMuted ? `Unmute alerts for ${st.name}` : `Mute alerts for ${st.name}`
+                          }
+                        >
+                          {isMuted ? (
+                            <BellOff size={13} aria-hidden="true" />
+                          ) : (
+                            <Bell size={13} aria-hidden="true" />
+                          )}
+                        </button>
+                        {!st.isCurrentLocation && (
+                          <button
+                            type="button"
+                            className="icon-mini-btn"
+                            onClick={() => onRemoveSavedLocation(st.id)}
+                            aria-label={`Stop watching ${st.name}`}
+                            title={`Stop watching ${st.name}`}
+                          >
+                            <Trash2 size={13} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
-              {/* High Wind Gust Threshold */}
-              <div className="alert-rule-stack">
+                    {/* Official active warning pills for this location */}
+                    {st.officialAlerts.length > 0 && (
+                      <div className="watched-official-row">
+                        {st.officialAlerts.slice(0, 2).map((oa) => (
+                          <button
+                            key={oa.id}
+                            type="button"
+                            className="watched-official-pill"
+                            style={{ borderColor: oa.categoryColor, color: oa.categoryColor }}
+                            onClick={() => onOpenOfficialAlert(oa)}
+                          >
+                            <AlertTriangle size={11} aria-hidden="true" />
+                            <span>{oa.event}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Dark Sky minute-by-minute precip headline + 2-hour sparkbar */}
+                    {eta && (
+                      <div className={`watched-eta-block is-${eta.status}`}>
+                        <div className="watched-eta-head">
+                          <span className="watched-eta-headline">{eta.headline}</span>
+                          <span className="watched-eta-sub">{eta.subline}</span>
+                        </div>
+                        {bars.length > 0 && eta.status !== 'dry' && (
+                          <div className="watched-spark-row" aria-hidden="true">
+                            {bars.map((b) => (
+                              <div key={b.offsetMin} className="watched-spark-col">
+                                <div className="watched-spark-track">
+                                  <div
+                                    className={`watched-spark-fill is-${b.precipType}`}
+                                    style={{
+                                      height: `${Math.max(8, Math.round(b.level01 * 100))}%`,
+                                      opacity: b.level01 > 0 ? 0.95 : 0.16,
+                                    }}
+                                  />
+                                </div>
+                                <span className="watched-spark-lbl">{b.label}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Quick metrics strip (lightning proximity & wind gusts) */}
+                    {(st.nearestLightningKm !== null ||
+                      (st.gustKmh !== null && st.gustKmh >= 30)) && (
+                      <div className="watched-metrics-strip">
+                        {st.nearestLightningKm !== null && (
+                          <span className="watched-metric is-lightning">
+                            <Zap size={11} aria-hidden="true" />
+                            Lightning {fmtDist(st.nearestLightningKm, units)} away
+                          </span>
+                        )}
+                        {st.gustKmh !== null && st.gustKmh >= 30 && (
+                          <span className="watched-metric">
+                            <Wind size={11} aria-hidden="true" />
+                            Gusts {fmtSpeed(st.gustKmh, units)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Customizable Watchdog Rules */}
+        <section className="alert-section" aria-label="Alert trigger rules">
+          <div className="alert-section-head">
+            <span className="alert-section-title">Fine-Tune Triggers</span>
+            <button
+              type="button"
+              className={`chip-toggle ${rules.enabled && statuses.length > 0 ? 'is-on' : ''}`}
+              onClick={() => onUpdateRules({ enabled: !rules.enabled })}
+              aria-pressed={rules.enabled}
+              aria-label={
+                rules.enabled ? 'Active — All alert triggers' : 'Paused — All alert triggers'
+              }
+            >
+              {rules.enabled ? 'Active' : 'Paused'}
+            </button>
+          </div>
+
+          <div className={`alert-rules-box ${!rules.enabled ? 'is-paused' : ''}`}>
+            {/* Rain & Snow Onset + Intensity */}
+            <div className="alert-rule-stack">
+              <div className="alert-rule-row">
                 <span className="alert-rule-label">
-                  <Wind size={14} aria-hidden="true" />
-                  High Wind Gust Threshold
+                  <CloudRain size={14} aria-hidden="true" />
+                  Rain &amp; Snow Onset (Dark Sky)
                 </span>
+                <button
+                  type="button"
+                  className={`chip-toggle ${rules.rainOnset ? 'is-on' : ''}`}
+                  onClick={() => onUpdateRules({ rainOnset: !rules.rainOnset })}
+                  aria-pressed={rules.rainOnset}
+                  aria-label={`${rules.rainOnset ? 'On' : 'Off'} — Rain and Snow Onset alerts`}
+                >
+                  {rules.rainOnset ? 'On' : 'Off'}
+                </button>
+              </div>
+              {rules.rainOnset && (
                 <div
-                  className="segmented-4"
+                  className="segmented-2"
                   role="radiogroup"
-                  aria-label="High wind gust alert threshold"
+                  aria-label="Minimum precipitation intensity"
                   onKeyDown={handleRadioGroupKeyDown}
                 >
-                  {windOptions.map((opt) => (
+                  {precipIntensityOptions.map((opt) => (
                     <button
-                      key={String(opt.val)}
+                      key={opt.val}
                       type="button"
                       role="radio"
-                      aria-checked={rules.highWindThresholdKmh === opt.val}
+                      aria-checked={rules.precipMinIntensity === opt.val}
                       className={`seg-btn ${
-                        rules.highWindThresholdKmh === opt.val ? 'is-active' : ''
+                        rules.precipMinIntensity === opt.val ? 'is-active' : ''
                       }`}
-                      onClick={() => onUpdateRules({ highWindThresholdKmh: opt.val })}
+                      onClick={() => onUpdateRules({ precipMinIntensity: opt.val })}
                     >
                       {opt.label}
                     </button>
                   ))}
                 </div>
-              </div>
+              )}
+            </div>
 
-              {/* Freeze / Black Ice */}
+            {/* Official Severe Warnings + Tier Filter */}
+            <div className="alert-rule-stack">
               <div className="alert-rule-row">
                 <span className="alert-rule-label">
-                  <Snowflake size={14} aria-hidden="true" />
-                  Freeze / Black Ice ({units.temp === 'F' ? '≤ 32°F' : '≤ 0°C'})
+                  <AlertTriangle size={14} aria-hidden="true" />
+                  Official Weather Alerts
                 </span>
                 <button
                   type="button"
-                  className={`chip-toggle ${rules.freezeAlert ? 'is-on' : ''}`}
-                  onClick={() => onUpdateRules({ freezeAlert: !rules.freezeAlert })}
-                  aria-pressed={rules.freezeAlert}
-                  aria-label={`${rules.freezeAlert ? 'On' : 'Off'} — Freeze and Black Ice alerts`}
+                  className={`chip-toggle ${rules.severeWarnings ? 'is-on' : ''}`}
+                  onClick={() => onUpdateRules({ severeWarnings: !rules.severeWarnings })}
+                  aria-pressed={rules.severeWarnings}
+                  aria-label={`${rules.severeWarnings ? 'On' : 'Off'} — Official Weather Alerts`}
                 >
-                  {rules.freezeAlert ? 'On' : 'Off'}
+                  {rules.severeWarnings ? 'On' : 'Off'}
                 </button>
               </div>
-
-              {/* Custom Quiet Hours Schedule + Extreme Bypass */}
-              <div className="alert-rule-stack">
-                <div className="alert-rule-row">
-                  <span className="alert-rule-label">
-                    <Moon size={14} aria-hidden="true" />
-                    Quiet Hours
-                  </span>
-                  <button
-                    type="button"
-                    className={`chip-toggle ${rules.quietHoursEnabled ? 'is-on' : ''}`}
-                    onClick={() =>
-                      onUpdateRules({ quietHoursEnabled: !rules.quietHoursEnabled })
-                    }
-                    aria-pressed={rules.quietHoursEnabled}
-                    aria-label={
-                      rules.quietHoursEnabled
-                        ? `${formatHourLabel(rules.quietStartHour)}–${formatHourLabel(rules.quietEndHour)} — Quiet Hours enabled`
-                        : 'Off — Quiet Hours'
-                    }
-                  >
-                    {rules.quietHoursEnabled
-                      ? `${formatHourLabel(rules.quietStartHour)}–${formatHourLabel(rules.quietEndHour)}`
-                      : 'Off'}
-                  </button>
+              {rules.severeWarnings && (
+                <div
+                  className="segmented-3"
+                  role="radiogroup"
+                  aria-label="Official alert severity filter"
+                  onKeyDown={handleRadioGroupKeyDown}
+                >
+                  {warningTierOptions.map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      role="radio"
+                      aria-checked={rules.warningTier === opt.val}
+                      className={`seg-btn ${rules.warningTier === opt.val ? 'is-active' : ''}`}
+                      onClick={() => onUpdateRules({ warningTier: opt.val })}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
-
-                {rules.quietHoursEnabled && (
-                  <div className="alert-sub-rule">
-                    <div className="quiet-hours-controls">
-                      <label className="quiet-hour-field" htmlFor="baric-quiet-start">
-                        <span>From</span>
-                        <select
-                          id="baric-quiet-start"
-                          name="quiet-start-hour"
-                          className="quiet-hour-select"
-                          value={rules.quietStartHour}
-                          onChange={(e) =>
-                            onUpdateRules({ quietStartHour: Number(e.target.value) })
-                          }
-                          aria-label="Quiet hours start time"
-                        >
-                          {HOURS_24.map((h) => (
-                            <option key={h} value={h}>
-                              {formatHourLabel(h)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <span className="quiet-hour-dash" aria-hidden="true">
-                        to
-                      </span>
-                      <label className="quiet-hour-field" htmlFor="baric-quiet-end">
-                        <span className="sr-only">Until</span>
-                        <select
-                          id="baric-quiet-end"
-                          name="quiet-end-hour"
-                          className="quiet-hour-select"
-                          value={rules.quietEndHour}
-                          onChange={(e) =>
-                            onUpdateRules({ quietEndHour: Number(e.target.value) })
-                          }
-                          aria-label="Quiet hours end time"
-                        >
-                          {HOURS_24.map((h) => (
-                            <option key={h} value={h}>
-                              {formatHourLabel(h)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                    <div className="alert-rule-row quiet-bypass-row">
-                      <span className="alert-sub-label">
-                        <ShieldAlert size={12} aria-hidden="true" />
-                        Tornadoes &amp; Extreme bypass quiet hours
-                      </span>
-                      <button
-                        type="button"
-                        className={`chip-toggle ${rules.quietBypassExtreme ? 'is-on' : ''}`}
-                        onClick={() =>
-                          onUpdateRules({ quietBypassExtreme: !rules.quietBypassExtreme })
-                        }
-                        aria-pressed={rules.quietBypassExtreme}
-                        aria-label={
-                          rules.quietBypassExtreme
-                            ? 'Bypass — Extreme alerts bypass quiet hours'
-                            : 'Silence All — Silence extreme alerts during quiet hours'
-                        }
-                      >
-                        {rules.quietBypassExtreme ? 'Bypass' : 'Silence All'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+              )}
             </div>
-          </section>
 
-          {/* Recent Alert Log */}
-          {logEntries.length > 0 && (
-            <section className="alert-section" aria-label="Recent triggered alerts">
-              <div className="alert-section-head">
-                <span className="alert-section-title">Recent History ({logEntries.length})</span>
-                <button type="button" className="alert-inline-btn" onClick={onClearLog}>
-                  Clear
+            {/* Live GOES GLM Lightning Proximity */}
+            <div className="alert-rule-stack">
+              <div className="alert-rule-row">
+                <span className="alert-rule-label">
+                  <Zap size={14} aria-hidden="true" />
+                  Lightning Proximity (GLM)
+                </span>
+                <button
+                  type="button"
+                  className={`chip-toggle ${rules.lightningProximity ? 'is-on' : ''}`}
+                  onClick={() => onUpdateRules({ lightningProximity: !rules.lightningProximity })}
+                  aria-pressed={rules.lightningProximity}
+                  aria-label={`${rules.lightningProximity ? 'On' : 'Off'} — Lightning Proximity alerts`}
+                >
+                  {rules.lightningProximity ? 'On' : 'Off'}
                 </button>
               </div>
-              <div className="alert-log-list">
-                {logEntries.slice(0, 8).map((entry) => (
+              {rules.lightningProximity && (
+                <div
+                  className="segmented-3"
+                  role="radiogroup"
+                  aria-label="Lightning alert radius"
+                  onKeyDown={handleRadioGroupKeyDown}
+                >
+                  {lightningOptions.map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      role="radio"
+                      aria-checked={rules.lightningRadiusKm === opt.val}
+                      className={`seg-btn ${
+                        rules.lightningRadiusKm === opt.val ? 'is-active' : ''
+                      }`}
+                      onClick={() => onUpdateRules({ lightningRadiusKm: opt.val })}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* High Wind Gust Threshold */}
+            <div className="alert-rule-stack">
+              <span className="alert-rule-label">
+                <Wind size={14} aria-hidden="true" />
+                High Wind Gust Threshold
+              </span>
+              <div
+                className="segmented-4"
+                role="radiogroup"
+                aria-label="High wind gust alert threshold"
+                onKeyDown={handleRadioGroupKeyDown}
+              >
+                {windOptions.map((opt) => (
                   <button
-                    key={entry.id}
+                    key={String(opt.val)}
                     type="button"
-                    className={`alert-log-item is-${entry.category}`}
-                    onClick={() => onFlyToPlace(entry.lat, entry.lon, entry.placeName)}
+                    role="radio"
+                    aria-checked={rules.highWindThresholdKmh === opt.val}
+                    className={`seg-btn ${
+                      rules.highWindThresholdKmh === opt.val ? 'is-active' : ''
+                    }`}
+                    onClick={() => onUpdateRules({ highWindThresholdKmh: opt.val })}
                   >
-                    <div className="alert-log-top">
-                      <span className="alert-log-title">{entry.title}</span>
-                      <span className="alert-log-time">{fmtRelativeTime(entry.firedAtMs)}</span>
-                    </div>
-                    <span className="alert-log-body">{entry.body}</span>
+                    {opt.label}
                   </button>
                 ))}
               </div>
-            </section>
-          )}
-        </div>
+            </div>
+
+            {/* Freeze / Black Ice */}
+            <div className="alert-rule-row">
+              <span className="alert-rule-label">
+                <Snowflake size={14} aria-hidden="true" />
+                Freeze / Black Ice ({units.temp === 'F' ? '≤ 32°F' : '≤ 0°C'})
+              </span>
+              <button
+                type="button"
+                className={`chip-toggle ${rules.freezeAlert ? 'is-on' : ''}`}
+                onClick={() => onUpdateRules({ freezeAlert: !rules.freezeAlert })}
+                aria-pressed={rules.freezeAlert}
+                aria-label={`${rules.freezeAlert ? 'On' : 'Off'} — Freeze and Black Ice alerts`}
+              >
+                {rules.freezeAlert ? 'On' : 'Off'}
+              </button>
+            </div>
+
+            {/* Custom Quiet Hours Schedule + Extreme Bypass */}
+            <div className="alert-rule-stack">
+              <div className="alert-rule-row">
+                <span className="alert-rule-label">
+                  <Moon size={14} aria-hidden="true" />
+                  Quiet Hours
+                </span>
+                <button
+                  type="button"
+                  className={`chip-toggle ${rules.quietHoursEnabled ? 'is-on' : ''}`}
+                  onClick={() => onUpdateRules({ quietHoursEnabled: !rules.quietHoursEnabled })}
+                  aria-pressed={rules.quietHoursEnabled}
+                  aria-label={
+                    rules.quietHoursEnabled
+                      ? `${formatHourLabel(rules.quietStartHour)}–${formatHourLabel(rules.quietEndHour)} — Quiet Hours enabled`
+                      : 'Off — Quiet Hours'
+                  }
+                >
+                  {rules.quietHoursEnabled
+                    ? `${formatHourLabel(rules.quietStartHour)}–${formatHourLabel(rules.quietEndHour)}`
+                    : 'Off'}
+                </button>
+              </div>
+
+              {rules.quietHoursEnabled && (
+                <div className="alert-sub-rule">
+                  <div className="quiet-hours-controls">
+                    <label className="quiet-hour-field" htmlFor="baric-quiet-start">
+                      <span>From</span>
+                      <select
+                        id="baric-quiet-start"
+                        name="quiet-start-hour"
+                        className="quiet-hour-select"
+                        value={rules.quietStartHour}
+                        onChange={(e) => onUpdateRules({ quietStartHour: Number(e.target.value) })}
+                        aria-label="Quiet hours start time"
+                      >
+                        {HOURS_24.map((h) => (
+                          <option key={h} value={h}>
+                            {formatHourLabel(h)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <span className="quiet-hour-dash" aria-hidden="true">
+                      to
+                    </span>
+                    <label className="quiet-hour-field" htmlFor="baric-quiet-end">
+                      <span className="sr-only">Until</span>
+                      <select
+                        id="baric-quiet-end"
+                        name="quiet-end-hour"
+                        className="quiet-hour-select"
+                        value={rules.quietEndHour}
+                        onChange={(e) => onUpdateRules({ quietEndHour: Number(e.target.value) })}
+                        aria-label="Quiet hours end time"
+                      >
+                        {HOURS_24.map((h) => (
+                          <option key={h} value={h}>
+                            {formatHourLabel(h)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="alert-rule-row quiet-bypass-row">
+                    <span className="alert-sub-label">
+                      <ShieldAlert size={12} aria-hidden="true" />
+                      Tornadoes &amp; Extreme bypass quiet hours
+                    </span>
+                    <button
+                      type="button"
+                      className={`chip-toggle ${rules.quietBypassExtreme ? 'is-on' : ''}`}
+                      onClick={() =>
+                        onUpdateRules({ quietBypassExtreme: !rules.quietBypassExtreme })
+                      }
+                      aria-pressed={rules.quietBypassExtreme}
+                      aria-label={
+                        rules.quietBypassExtreme
+                          ? 'Bypass — Extreme alerts bypass quiet hours'
+                          : 'Silence All — Silence extreme alerts during quiet hours'
+                      }
+                    >
+                      {rules.quietBypassExtreme ? 'Bypass' : 'Silence All'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Recent Alert Log */}
+        {logEntries.length > 0 && (
+          <section className="alert-section" aria-label="Recent triggered alerts">
+            <div className="alert-section-head">
+              <span className="alert-section-title">Recent History ({logEntries.length})</span>
+              <button type="button" className="alert-inline-btn" onClick={onClearLog}>
+                Clear
+              </button>
+            </div>
+            <div className="alert-log-list">
+              {logEntries.slice(0, 8).map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={`alert-log-item is-${entry.category}`}
+                  onClick={() => onFlyToPlace(entry.lat, entry.lon, entry.placeName)}
+                >
+                  <div className="alert-log-top">
+                    <span className="alert-log-title">{entry.title}</span>
+                    <span className="alert-log-time">{fmtRelativeTime(entry.firedAtMs)}</span>
+                  </div>
+                  <span className="alert-log-body">{entry.body}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
     </dialog>
   );
 }

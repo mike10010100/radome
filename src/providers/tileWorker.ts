@@ -10,11 +10,7 @@ import {
   type PackedDecoderKind,
 } from '../data/palettes';
 import type { PaletteId } from '../types/radar';
-import {
-  decodeNoaaEchoTopKft,
-  encodeEchoTopKftByte,
-  smoothEchoTopField,
-} from './echoTopsDecoder';
+import { decodeNoaaEchoTopKft, encodeEchoTopKftByte, smoothEchoTopField } from './echoTopsDecoder';
 import {
   PAD_RATIO,
   advectPaddedNowcastField,
@@ -75,14 +71,12 @@ const CANADA_CLIP_POLYGON: Array<[number, number]> = [
   [-50.0, 70.0],
 ];
 
-const CANADA_CLIP_MERCATOR: Array<[number, number]> = CANADA_CLIP_POLYGON.map(
-  ([lon, lat]) => {
-    const x = (lon * ORIGIN_SHIFT) / 180;
-    const rad = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
-    const y = (Math.log(Math.tan(Math.PI / 4 + rad / 2)) * ORIGIN_SHIFT) / Math.PI;
-    return [x, y];
-  },
-);
+const CANADA_CLIP_MERCATOR: Array<[number, number]> = CANADA_CLIP_POLYGON.map(([lon, lat]) => {
+  const x = (lon * ORIGIN_SHIFT) / 180;
+  const rad = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
+  const y = (Math.log(Math.tan(Math.PI / 4 + rad / 2)) * ORIGIN_SHIFT) / Math.PI;
+  return [x, y];
+});
 
 interface PaletteLuts {
   rainLut: Uint8Array;
@@ -275,11 +269,7 @@ async function fetchTaskPixels(
   signal: AbortSignal,
 ): Promise<{ pixels: Uint8ClampedArray | null; ok: boolean }> {
   try {
-    const res = await fetchWithTimeout(
-      task.url,
-      { mode: 'cors', signal },
-      WORKER_FETCH_TIMEOUT_MS,
-    );
+    const res = await fetchWithTimeout(task.url, { mode: 'cors', signal }, WORKER_FETCH_TIMEOUT_MS);
     if (!res.ok) return { pixels: null, ok: false };
     const blob = await res.blob();
     if (signal.aborted) return { pixels: null, ok: false };
@@ -643,7 +633,10 @@ self.onmessage = async (ev: MessageEvent<TileWorkerRequest>) => {
     );
 
     if (controller.signal.aborted) {
-      (self as unknown as Worker).postMessage({ type: 'aborted', id: msg.id } satisfies TileWorkerResponse);
+      (self as unknown as Worker).postMessage({
+        type: 'aborted',
+        id: msg.id,
+      } satisfies TileWorkerResponse);
       return;
     }
 
@@ -812,7 +805,10 @@ self.onmessage = async (ev: MessageEvent<TileWorkerRequest>) => {
   } catch {
     bitmap?.close();
     if (controller.signal.aborted) {
-      (self as unknown as Worker).postMessage({ type: 'aborted', id: msg.id } satisfies TileWorkerResponse);
+      (self as unknown as Worker).postMessage({
+        type: 'aborted',
+        id: msg.id,
+      } satisfies TileWorkerResponse);
     } else {
       postEmpty(msg.id, false);
     }

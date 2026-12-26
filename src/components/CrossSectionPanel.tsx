@@ -349,10 +349,7 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
       ctx.stroke();
 
       ctx.fillStyle = '#94a3b8';
-      const label =
-        isImpDist
-          ? `${Math.round(aKm * KM_TO_KFT)}k`
-          : `${Math.round(aKm)}km`;
+      const label = isImpDist ? `${Math.round(aKm * KM_TO_KFT)}k` : `${Math.round(aKm)}km`;
       ctx.fillText(label, PAD_L - 6, yPx);
     }
 
@@ -365,10 +362,7 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
     const xTicks = [0, 0.25, 0.5, 0.75, 1];
     for (const frac of xTicks) {
       const xPx = PAD_L + frac * plotW;
-      const distVal =
-        isImpDist
-          ? sliceData.lengthKm * frac * KM_TO_MI
-          : sliceData.lengthKm * frac;
+      const distVal = isImpDist ? sliceData.lengthKm * frac * KM_TO_MI : sliceData.lengthKm * frac;
       const unitStr = isImpDist ? 'mi' : 'km';
       ctx.textAlign = frac === 0 ? 'left' : frac === 1 ? 'right' : 'center';
       ctx.fillStyle = frac === 0 || frac === 1 ? '#f59e0b' : '#94a3b8';
@@ -548,9 +542,7 @@ export function CrossSectionPanel(props: CrossSectionPanelProps) {
           <button
             type="button"
             className="rhi-action-pill"
-            onClick={() =>
-              setCeilingOverride(effectiveCeilingKm <= 10 ? 'high' : 'low')
-            }
+            onClick={() => setCeilingOverride(effectiveCeilingKm <= 10 ? 'high' : 'low')}
             title="Toggle vertical altitude ceiling between shallow (26k ft / 8 km) and deep convective (60k ft / 18 km)"
           >
             <span>

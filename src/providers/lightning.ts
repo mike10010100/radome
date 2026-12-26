@@ -164,10 +164,7 @@ function lerp(a: number, b: number, t: number): number {
  * Maps normalized GLM flash density [0..1] to luminous electric gold-to-white colors
  * engineered to stand out cleanly above both rain (blue/purple) and snow (icy cyan-white).
  */
-function mapGlmColor(
-  t: number,
-  theme: ResolvedTheme,
-): [number, number, number, number] {
+function mapGlmColor(t: number, theme: ResolvedTheme): [number, number, number, number] {
   if (theme === 'dark') {
     // Translucent warm gold aura -> vivid electric yellow -> incandescent white-gold core
     if (t < 0.26) {
@@ -189,7 +186,12 @@ function mapGlmColor(
       ];
     }
     const f = Math.min(1, (t - 0.62) / 0.38);
-    return [255, Math.round(lerp(244, 255, f)), Math.round(lerp(148, 250, f)), Math.round(lerp(232, 255, f))];
+    return [
+      255,
+      Math.round(lerp(244, 255, f)),
+      Math.round(lerp(148, 250, f)),
+      Math.round(lerp(232, 255, f)),
+    ];
   }
 
   // Light mode: crisp translucent electric orange-gold -> vivid amber-yellow -> bright gold core
@@ -212,7 +214,12 @@ function mapGlmColor(
     ];
   }
   const f = Math.min(1, (t - 0.62) / 0.38);
-  return [255, Math.round(lerp(206, 246, f)), Math.round(lerp(36, 150, f)), Math.round(lerp(230, 255, f))];
+  return [
+    255,
+    Math.round(lerp(206, 246, f)),
+    Math.round(lerp(36, 150, f)),
+    Math.round(lerp(230, 255, f)),
+  ];
 }
 
 async function fetchTilePixels(
@@ -236,9 +243,7 @@ async function fetchTilePixels(
               height: TILE_PX,
             });
       const ctx = canvas.getContext('2d') as
-        | OffscreenCanvasRenderingContext2D
-        | CanvasRenderingContext2D
-        | null;
+        OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
       if (!ctx) {
         return { pixels: null, ok: false };
       }
@@ -296,9 +301,7 @@ export function registerBaricGlmProtocol(): void {
   maplibregl.addProtocol(
     'baric-glm',
     async (params, abortController): Promise<{ data: ArrayBuffer }> => {
-      const match = /^baric-glm:\/\/(dark|light)\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(
-        params.url,
-      );
+      const match = /^baric-glm:\/\/(dark|light)\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(params.url);
       if (!match) return { data: EMPTY_PNG_BYTES.slice(0) };
 
       const theme = match[1] as ResolvedTheme;
@@ -340,9 +343,7 @@ export function registerBaricGlmProtocol(): void {
         throw new DOMException('Aborted', 'AbortError');
       }
       const allOk = results.every((r) => r.ok);
-      const valid = results
-        .map((r) => r.pixels)
-        .filter((d): d is Uint8ClampedArray => d !== null);
+      const valid = results.map((r) => r.pixels).filter((d): d is Uint8ClampedArray => d !== null);
       if (valid.length === 0) {
         // Only cache verified-empty responses; transient network/5xx errors remain retryable
         if (allOk && reqGen === cacheGeneration) {

@@ -55,14 +55,8 @@ const MODE_META: Array<{ id: ClipMode; label: string; desc: string }> = [
 ];
 
 export function StormClipPanel(props: StormClipPanelProps) {
-  const {
-    open,
-    mapCaptureRef,
-    getHudState,
-    onBeforeStartClip,
-    onRecordingStateChange,
-    onClose,
-  } = props;
+  const { open, mapCaptureRef, getHudState, onBeforeStartClip, onRecordingStateChange, onClose } =
+    props;
 
   const [mode, setMode] = useState<ClipMode>('orbit');
   const [durationSec, setDurationSec] = useState<ClipPresetDuration>(6);
@@ -120,29 +114,32 @@ export function StormClipPanel(props: StormClipPanelProps) {
     onBeforeStartClip(mode);
 
     // Give React + MapLibre a short tick to apply 3D world / playback state before frame 1
-    window.setTimeout(() => {
-      setRecording(true);
-      sessionRef.current = startStormClipRecording({
-        map,
-        mode,
-        durationSec,
-        getHud: () => getHudState(includeHud),
-        onProgress: (el, p01) => {
-          setElapsedSec(el);
-          setProgress01(p01);
-        },
-        onComplete: (res) => {
-          sessionRef.current = null;
-          setRecording(false);
-          setResult(res);
-        },
-        onError: (msg) => {
-          sessionRef.current = null;
-          setRecording(false);
-          setError(msg);
-        },
-      });
-    }, mode === 'orbit' ? 140 : 40);
+    window.setTimeout(
+      () => {
+        setRecording(true);
+        sessionRef.current = startStormClipRecording({
+          map,
+          mode,
+          durationSec,
+          getHud: () => getHudState(includeHud),
+          onProgress: (el, p01) => {
+            setElapsedSec(el);
+            setProgress01(p01);
+          },
+          onComplete: (res) => {
+            sessionRef.current = null;
+            setRecording(false);
+            setResult(res);
+          },
+          onError: (msg) => {
+            sessionRef.current = null;
+            setRecording(false);
+            setError(msg);
+          },
+        });
+      },
+      mode === 'orbit' ? 140 : 40,
+    );
   };
 
   const handleSnapshot = async () => {
@@ -223,10 +220,7 @@ export function StormClipPanel(props: StormClipPanelProps) {
             REC {elapsedSec.toFixed(1)}s / {maxSec}s
           </span>
           <div className="clip-rec-track" aria-hidden="true">
-            <div
-              className="clip-rec-fill"
-              style={{ width: `${Math.round(progress01 * 100)}%` }}
-            />
+            <div className="clip-rec-fill" style={{ width: `${Math.round(progress01 * 100)}%` }} />
           </div>
         </div>
         <button
@@ -328,20 +322,12 @@ export function StormClipPanel(props: StormClipPanelProps) {
             </div>
 
             <div className="clip-result-actions">
-              <button
-                type="button"
-                className="clip-primary-btn"
-                onClick={handleDownload}
-              >
+              <button type="button" className="clip-primary-btn" onClick={handleDownload}>
                 <Download size={14} aria-hidden="true" />
                 <span>Download {result.extension.toUpperCase()}</span>
               </button>
               {canNativeShare && (
-                <button
-                  type="button"
-                  className="clip-secondary-btn"
-                  onClick={handleNativeShare}
-                >
+                <button type="button" className="clip-secondary-btn" onClick={handleNativeShare}>
                   {sharedFeedback ? (
                     <Check size={14} aria-hidden="true" />
                   ) : (
@@ -352,11 +338,7 @@ export function StormClipPanel(props: StormClipPanelProps) {
               )}
             </div>
 
-            <button
-              type="button"
-              className="clip-again-btn"
-              onClick={() => setResult(null)}
-            >
+            <button type="button" className="clip-again-btn" onClick={() => setResult(null)}>
               <RotateCcw size={13} aria-hidden="true" />
               <span>Record another clip</span>
             </button>
@@ -445,8 +427,8 @@ export function StormClipPanel(props: StormClipPanelProps) {
 
             {!support.canRecordVideo && webglReady && (
               <p className="ai-attribution-note">
-                This browser does not expose MediaRecorder canvas capture — HD PNG Snapshot is
-                ready to use.
+                This browser does not expose MediaRecorder canvas capture — HD PNG Snapshot is ready
+                to use.
               </p>
             )}
 

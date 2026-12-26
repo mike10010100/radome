@@ -66,9 +66,13 @@ export function MeasureBar(props: MeasureBarProps) {
       ) : (
         <div className="measure-metrics">
           <strong className="measure-dist">{formatMeasureDistance(distKm, units)}</strong>
-          <span className="measure-sep measure-brg-sep" aria-hidden="true">·</span>
+          <span className="measure-sep measure-brg-sep" aria-hidden="true">
+            ·
+          </span>
           <span className="measure-brg">{formatMeasureBearing(brg)}</span>
-          <span className="measure-sep" aria-hidden="true">·</span>
+          <span className="measure-sep" aria-hidden="true">
+            ·
+          </span>
           {alignment?.isMovingAway ? (
             <span
               className="measure-away"

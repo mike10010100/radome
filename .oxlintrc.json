@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "jsx-a11y", "unicorn", "import", "oxc", "vitest"],
+  "env": {
+    "browser": true,
+    "es2024": true,
+    "worker": true
+  },
+  "ignorePatterns": ["dist/**", "worker/dist/**", "public/**", "node_modules/**"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "perf": "warn"
+  },
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "react/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "warn",
+    "typescript/no-base-to-string": "error",
+    "typescript/no-meaningless-void-operator": "error",
+    "typescript/no-unsafe-type-assertion": "off",
+    "unicorn/no-useless-fallback-in-spread": "error",
+    "unicorn/require-post-message-target-origin": "off",
+    "unicorn/no-new-array": "off",
+    "eslint/no-control-regex": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/no-noninteractive-tabindex": "off",
+    "jsx-a11y/no-noninteractive-element-to-interactive-role": "off",
+    "jsx-a11y/no-noninteractive-element-interactions": "off",
+    "jsx-a11y/interactive-supports-focus": "warn",
+    "jsx-a11y/click-events-have-key-events": "warn",
+    "typescript/no-floating-promises": "warn",
+    "react/refs": "warn",
+    "react/set-state-in-effect": "warn",
+    "react/purity": "warn",
+    "react/immutability": "warn",
+    "react/preserve-manual-memoization": "warn",
+    "oxc/no-accumulating-spread": "warn"
+  }
+}

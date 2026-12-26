@@ -144,9 +144,7 @@ function jsonRes(
   });
 }
 
-type BoundedJsonResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; reason: 'too_large' | 'invalid' };
+type BoundedJsonResult<T> = { ok: true; data: T } | { ok: false; reason: 'too_large' | 'invalid' };
 
 async function readBoundedJson<T extends Record<string, unknown>>(
   request: Request,
@@ -262,9 +260,7 @@ export function sanitizeRules(raw: unknown): PushRulesPayload {
       : 'warnings';
   const precipMin = r.precipMinIntensity === 'heavy' ? 'heavy' : 'any';
   const wind =
-    r.highWindThresholdKmh === 48 ||
-    r.highWindThresholdKmh === 64 ||
-    r.highWindThresholdKmh === 80
+    r.highWindThresholdKmh === 48 || r.highWindThresholdKmh === 64 || r.highWindThresholdKmh === 80
       ? r.highWindThresholdKmh
       : null;
   const qStart =
@@ -367,8 +363,7 @@ function pointInRing(x: number, y: number, ring: number[][]): boolean {
     ) {
       continue;
     }
-    const intersect =
-      yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-12) + xi;
+    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-12) + xi;
     if (intersect) inside = !inside;
   }
   return inside;
@@ -497,7 +492,9 @@ const UPSTREAM_PROBES: Array<{
   },
 ];
 
-async function runUpstreamHealthProbes(env: BaricWorkerEnv): Promise<
+async function runUpstreamHealthProbes(
+  env: BaricWorkerEnv,
+): Promise<
   Array<{ provider: string; ok: boolean; status: number; latencyMs: number; detail: string }>
 > {
   const now = Date.now();
@@ -519,7 +516,7 @@ async function runUpstreamHealthProbes(env: BaricWorkerEnv): Promise<
           method: p.method ?? 'HEAD',
           headers: {
             'User-Agent': 'BaricWeatherOps/1.0 (https://baric.app, alerts@baric.app)',
-            ...(p.headers ?? {}),
+            ...p.headers,
           },
           signal: ctrl.signal,
         });
@@ -547,7 +544,12 @@ async function runUpstreamHealthProbes(env: BaricWorkerEnv): Promise<
     }),
   );
 
-  const degraded: Array<{ provider: string; status: number; detail: string; consecutiveFails: number }> = [];
+  const degraded: Array<{
+    provider: string;
+    status: number;
+    detail: string;
+    consecutiveFails: number;
+  }> = [];
 
   for (const r of results) {
     const nextFails = r.ok ? 0 : (prevFails.get(r.provider) ?? 0) + 1;
@@ -783,7 +785,12 @@ async function fetchGridForecast(lat: number, lon: number): Promise<GridForecast
           const code = cArr[i] ?? 0;
           if (code === 56 || code === 57 || code === 66 || code === 67) {
             nextPrecipWord = 'Freezing rain';
-          } else if ((sArr[i] ?? 0) > 0.02 || (code >= 71 && code <= 77) || code === 85 || code === 86) {
+          } else if (
+            (sArr[i] ?? 0) > 0.02 ||
+            (code >= 71 && code <= 77) ||
+            code === 85 ||
+            code === 86
+          ) {
             nextPrecipWord = 'Snow';
           } else {
             nextPrecipWord = 'Rain';
@@ -889,10 +896,9 @@ async function runPushCronTick(env: BaricWorkerEnv): Promise<void> {
   const [nwsAlerts, gridSnapshots] = await Promise.all([
     anyNeedNws ? fetchActiveNwsPolygons() : Promise.resolve([]),
     Promise.all(
-      Array.from(gridCells.entries()).map(async ([key, pt]) => [
-        key,
-        await fetchGridForecast(pt.lat, pt.lon),
-      ] as const),
+      Array.from(gridCells.entries()).map(
+        async ([key, pt]) => [key, await fetchGridForecast(pt.lat, pt.lon)] as const,
+      ),
     ),
   ]);
 
@@ -1283,7 +1289,9 @@ export default {
           )
             .bind(Date.now() - 24 * 60 * 60 * 1000)
             .all(),
-          env.DB.prepare('SELECT COUNT(*) AS n FROM push_subscriptions WHERE fail_count < 6').first<{
+          env.DB.prepare(
+            'SELECT COUNT(*) AS n FROM push_subscriptions WHERE fail_count < 6',
+          ).first<{
             n: number;
           }>(),
         ]);
@@ -1408,12 +1416,9 @@ export default {
         if (!env.VAPID_PUBLIC_KEY) {
           return jsonRes(request, { error: 'Web Push not configured' }, 503);
         }
-        return jsonRes(
-          request,
-          { publicKey: env.VAPID_PUBLIC_KEY },
-          200,
-          { 'Cache-Control': 'public, max-age=3600' },
-        );
+        return jsonRes(request, { publicKey: env.VAPID_PUBLIC_KEY }, 200, {
+          'Cache-Control': 'public, max-age=3600',
+        });
       }
 
       // 3. Upsert Anonymous Closed-App Push Subscription + Watched Places + Configurable Rules
@@ -1434,9 +1439,12 @@ export default {
         }
         const body = parsed.data;
 
-        const endpoint = typeof body.subscription?.endpoint === 'string' ? body.subscription.endpoint : '';
-        const p256dh = typeof body.subscription?.keys?.p256dh === 'string' ? body.subscription.keys.p256dh : '';
-        const auth = typeof body.subscription?.keys?.auth === 'string' ? body.subscription.keys.auth : '';
+        const endpoint =
+          typeof body.subscription?.endpoint === 'string' ? body.subscription.endpoint : '';
+        const p256dh =
+          typeof body.subscription?.keys?.p256dh === 'string' ? body.subscription.keys.p256dh : '';
+        const auth =
+          typeof body.subscription?.keys?.auth === 'string' ? body.subscription.keys.auth : '';
 
         if (
           !isValidPushEndpoint(endpoint) ||
@@ -1569,9 +1577,12 @@ export default {
         }
         const body = parsed.data;
 
-        const endpoint = typeof body.subscription?.endpoint === 'string' ? body.subscription.endpoint : '';
-        const p256dh = typeof body.subscription?.keys?.p256dh === 'string' ? body.subscription.keys.p256dh : '';
-        const auth = typeof body.subscription?.keys?.auth === 'string' ? body.subscription.keys.auth : '';
+        const endpoint =
+          typeof body.subscription?.endpoint === 'string' ? body.subscription.endpoint : '';
+        const p256dh =
+          typeof body.subscription?.keys?.p256dh === 'string' ? body.subscription.keys.p256dh : '';
+        const auth =
+          typeof body.subscription?.keys?.auth === 'string' ? body.subscription.keys.auth : '';
         if (
           !isValidPushEndpoint(endpoint) ||
           !isValidPushKeys(p256dh, auth) ||
@@ -1647,7 +1658,9 @@ export default {
           return jsonRes(request, { ok: true, ignored: true }, 202);
         }
 
-        const fingerprint = (await sha256Hex(`${kind}|${provider ?? ''}|${message.slice(0, 120)}`)).slice(0, 24);
+        const fingerprint = (
+          await sha256Hex(`${kind}|${provider ?? ''}|${message.slice(0, 120)}`)
+        ).slice(0, 24);
         const now = Date.now();
 
         await env.DB.prepare(
@@ -1730,7 +1743,9 @@ export default {
 
       try {
         // Run synthetic upstream health probes every 15 minutes (or on first boot when table is empty)
-        const hasProbe = await env.DB.prepare('SELECT 1 AS ok FROM upstream_health LIMIT 1').first();
+        const hasProbe = await env.DB.prepare(
+          'SELECT 1 AS ok FROM upstream_health LIMIT 1',
+        ).first();
         if (!hasProbe || minute % 15 < 5) {
           await runUpstreamHealthProbes(env);
         }

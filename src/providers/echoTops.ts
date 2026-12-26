@@ -6,11 +6,7 @@ import {
   encodeEchoTopKftByte,
   smoothEchoTopField,
 } from './echoTopsDecoder';
-import {
-  tileToGeoBounds,
-  tileToMercatorBbox,
-  type GeoBounds,
-} from './registry';
+import { tileToGeoBounds, tileToMercatorBbox, type GeoBounds } from './registry';
 import { runEchoTopsWorkerJob } from './tileHarmonizer';
 
 export const ECHO_TOP_TILE_RES = 128;
@@ -462,10 +458,7 @@ function startEchoTopFetch(job: QueuedEchoTopJob): void {
 }
 
 function drainEchoTopQueue(): void {
-  while (
-    inflightEchoTops.size < MAX_CONCURRENT_ECHO_TOP_FETCHES &&
-    queuedEchoTops.size > 0
-  ) {
+  while (inflightEchoTops.size < MAX_CONCURRENT_ECHO_TOP_FETCHES && queuedEchoTops.size > 0) {
     // Always prioritize visible on-screen ('high') tiles ahead of neighbor/lookahead ('low') tiles
     let nextJob: QueuedEchoTopJob | undefined;
     for (const job of queuedEchoTops.values()) {
@@ -567,8 +560,7 @@ export function sampleEchoTopAt(
   );
 
   const latRad = (lat * Math.PI) / 180;
-  const mercYUnit =
-    (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2;
+  const mercYUnit = (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2;
   const mercXUnit = (lon + 180) / 360;
 
   for (const z of zCandidates) {
@@ -581,7 +573,12 @@ export function sampleEchoTopAt(
 
     const entry = lruGet(buildEchoTopCacheKey(timeKey, z, x, y));
     if (!entry) continue;
-    if (entry.empty || !entry.heightField || entry.resPx <= 0 || entry.heightField.length < entry.resPx * entry.resPx) {
+    if (
+      entry.empty ||
+      !entry.heightField ||
+      entry.resPx <= 0 ||
+      entry.heightField.length < entry.resPx * entry.resPx
+    ) {
       return null;
     }
 
@@ -612,10 +609,22 @@ export function sampleEchoTopAt(
     const w10 = tx * (1 - ty);
     const w01 = (1 - tx) * ty;
     const w11 = tx * ty;
-    if (v00 > 0) { sum += v00 * w00; wSum += w00; }
-    if (v10 > 0) { sum += v10 * w10; wSum += w10; }
-    if (v01 > 0) { sum += v01 * w01; wSum += w01; }
-    if (v11 > 0) { sum += v11 * w11; wSum += w11; }
+    if (v00 > 0) {
+      sum += v00 * w00;
+      wSum += w00;
+    }
+    if (v10 > 0) {
+      sum += v10 * w10;
+      wSum += w10;
+    }
+    if (v01 > 0) {
+      sum += v01 * w01;
+      wSum += w01;
+    }
+    if (v11 > 0) {
+      sum += v11 * w11;
+      wSum += w11;
+    }
 
     const interpByte = wSum > 0 ? sum / wSum : centerByte;
     const kft = decodeEchoTopByteToKft(interpByte);
