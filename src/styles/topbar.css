@@ -525,6 +525,13 @@
   color: light-dark(#15803d, #4ade80);
 }
 
+.chip-toggle.is-aqi.is-on,
+.overlay-chip.is-aqi.is-on {
+  background: rgba(234, 179, 8, 0.18);
+  border-color: rgba(250, 204, 21, 0.54);
+  color: light-dark(#a16207, #facc15);
+}
+
 .view3d-btn {
   padding: 0 10px;
   font-weight: 600;

@@ -137,6 +137,37 @@ export interface TemperatureGrid {
   fetchedAtMs: number;
 }
 
+export type AirQualityMode = 'off' | 'aqi' | 'uv';
+
+export interface AirQualityGrid {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+  cols: number;
+  rows: number;
+  hours: number;
+  /** Flattened [hour * rows * cols + row * cols + col], US EPA AQI (0..500) */
+  usAqi: Float32Array;
+  /** Flattened [hour * rows * cols + row * cols + col], PM2.5 (µg/m³) */
+  pm25: Float32Array;
+  /** Flattened [hour * rows * cols + row * cols + col], UV index (0..14+) */
+  uvIndex: Float32Array;
+  hasData: boolean;
+  fetchedAtMs: number;
+}
+
+export interface PointAirQuality {
+  usAqi: number | null;
+  europeanAqi: number | null;
+  pm25: number | null;
+  pm10: number | null;
+  uvIndex: number | null;
+  uvMaxToday: number | null;
+  dust: number | null;
+  timeIso: string;
+}
+
 export interface BuoyObservation {
   id: string;
   lat: number;
@@ -313,6 +344,10 @@ export interface CursorTelemetry {
   pressureHpa?: number | null;
   /** Marine Significant Wave Height, period, direction, primary swell & optional live NDBC buoy when Waves is active */
   waveHeightM?: number | null;
+  /** Air Quality (US AQI, PM2.5) & UV Index hover readout when AQI/UV overlay is active */
+  airQualityAqi?: number | null;
+  airQualityPm25?: number | null;
+  airQualityUv?: number | null;
   wavePeriodS?: number | null;
   waveDirDeg?: number | null;
   swellHeightM?: number | null;

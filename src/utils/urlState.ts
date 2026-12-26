@@ -1,4 +1,5 @@
 import type {
+  AirQualityMode,
   BasemapStyle,
   CompositeMode,
   OverlayState,
@@ -32,6 +33,7 @@ export interface ParsedUrlState {
   isobarsEnabled?: boolean;
   frontsEnabled?: boolean;
   metarsEnabled?: boolean;
+  airQualityMode?: AirQualityMode;
   wavesEnabled?: boolean;
   tempEnabled?: boolean;
   futureEnabled?: boolean;
@@ -76,6 +78,7 @@ export interface ShareableAppState {
   isobarsEnabled: boolean;
   frontsEnabled?: boolean;
   metarsEnabled?: boolean;
+  airQualityMode?: AirQualityMode;
   wavesEnabled: boolean;
   tempEnabled: boolean;
   futureEnabled: boolean;
@@ -300,6 +303,17 @@ function parseOverlayParams(params: URLSearchParams, out: ParsedUrlState): void 
   applyBoolField(params, 'metars', out, (v) => {
     out.metarsEnabled = v;
   });
+  const aqRaw = params.get('aqi');
+  if (aqRaw === '1' || aqRaw === 'aqi' || aqRaw === 'smoke') {
+    out.airQualityMode = 'aqi';
+    out.hasAnyParam = true;
+  } else if (aqRaw === 'uv') {
+    out.airQualityMode = 'uv';
+    out.hasAnyParam = true;
+  } else if (aqRaw === '0' || aqRaw === 'off') {
+    out.airQualityMode = 'off';
+    out.hasAnyParam = true;
+  }
   applyBoolField(params, 'waves', out, (v) => {
     out.wavesEnabled = v;
   });
@@ -509,22 +523,29 @@ function appendCameraAnd3DParams(parts: string[], state: ShareableAppState): voi
 }
 
 function appendOverlayParams(parts: string[], state: ShareableAppState): void {
-  if (state.proMode) parts.push('nerd=1');
-  if (state.windEnabled) parts.push(`wind=${state.windAltitude}`);
-  if (state.isobarsEnabled) parts.push('iso=1');
-  if (state.frontsEnabled) parts.push('fronts=1');
-  if (state.metarsEnabled) parts.push('metars=1');
-  if (state.wavesEnabled) parts.push('waves=1');
-  if (state.tempEnabled) parts.push('temp=1');
-  if (state.futureEnabled) parts.push('f=1');
-  if (!state.overlays.nwsAlerts) parts.push('alerts=0');
-  if (state.overlays.satellite !== 'off') parts.push(`sat=${state.overlays.satellite}`);
-  if (state.overlays.spcOutlook) parts.push('spc=1');
-  if (state.overlays.stormReports) parts.push('lsr=1');
-  if (state.overlays.stormTracks) parts.push('tracks=1');
-  if (state.overlays.lightning) parts.push('ltg=1');
-  if (state.proMode && !state.overlays.radarDomes) parts.push('domes=0');
-  if (state.proMode && !state.overlays.rangeRings) parts.push('rings=0');
+  const entries: Array<[boolean, string]> = [
+    [state.proMode, 'nerd=1'],
+    [state.windEnabled, `wind=${state.windAltitude}`],
+    [state.isobarsEnabled, 'iso=1'],
+    [Boolean(state.frontsEnabled), 'fronts=1'],
+    [Boolean(state.metarsEnabled), 'metars=1'],
+    [state.airQualityMode === 'aqi', 'aqi=1'],
+    [state.airQualityMode === 'uv', 'aqi=uv'],
+    [state.wavesEnabled, 'waves=1'],
+    [state.tempEnabled, 'temp=1'],
+    [state.futureEnabled, 'f=1'],
+    [!state.overlays.nwsAlerts, 'alerts=0'],
+    [state.overlays.satellite !== 'off', `sat=${state.overlays.satellite}`],
+    [state.overlays.spcOutlook, 'spc=1'],
+    [state.overlays.stormReports, 'lsr=1'],
+    [state.overlays.stormTracks, 'tracks=1'],
+    [state.overlays.lightning, 'ltg=1'],
+    [state.proMode && !state.overlays.radarDomes, 'domes=0'],
+    [state.proMode && !state.overlays.rangeRings, 'rings=0'],
+  ];
+  for (const [cond, param] of entries) {
+    if (cond) parts.push(param);
+  }
 }
 
 function appendCompositeAndStyleParams(parts: string[], state: ShareableAppState): void {

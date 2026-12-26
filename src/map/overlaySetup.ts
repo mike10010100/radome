@@ -11,6 +11,7 @@ import type {
   TemperatureGrid,
   UnitPreferences,
 } from '../types/radar';
+import type { AirQualityLayer } from './AirQualityLayer';
 import type { GpuRadarLayer } from './GpuRadarLayer';
 import type { GpuSatelliteLayer } from './GpuSatelliteLayer';
 import type { StormColumns3DLayer } from './StormColumns3DLayer';
@@ -90,6 +91,7 @@ import {
 
 export interface OverlayCustomLayers {
   tempLayer: TemperatureLayer | null;
+  aqLayer: AirQualityLayer | null;
   waveLayer: WaveHeightLayer | null;
   gpuSatLayer: GpuSatelliteLayer;
   gpuLayer: GpuRadarLayer;
@@ -133,9 +135,10 @@ function setupCustomWebGlAndSwellLayers(
   layers: OverlayCustomLayers,
   theme: ResolvedTheme,
 ): void {
-  // 1a. GPU Surface 2 m Temperature Gradient Layer (beneath coastlines, waves, clouds, radar & labels)
+  // 1a. GPU Surface 2 m Temperature & Air Quality / UV Layers (beneath coastlines, waves, clouds, radar & labels)
   const waveBefore = map.getLayer('baric-coastline') ? 'baric-coastline' : anchor;
   addOptionalCustomLayer(map, layers.tempLayer, waveBefore);
+  addOptionalCustomLayer(map, layers.aqLayer, waveBefore);
 
   // 1b. GPU Marine Significant Wave Height Layer (sits on water beneath coastlines, clouds, radar & labels)
   addOptionalCustomLayer(map, layers.waveLayer, waveBefore);

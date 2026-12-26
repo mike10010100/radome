@@ -541,6 +541,32 @@ body,
   flex-shrink: 0;
 }
 
+.active-overlay-pill.is-aqi {
+  gap: 8px;
+  padding: 5px 6px 5px 10px;
+  border-color: rgba(234, 179, 8, 0.48);
+}
+
+.active-overlay-pill.is-aqi > svg {
+  color: light-dark(#a16207, #facc15);
+  flex-shrink: 0;
+}
+
+.overlay-pill-mode-btn {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-hover);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.overlay-pill-mode-btn:hover {
+  border-color: var(--accent);
+}
+
 .overlay-swatch-row {
   display: inline-flex;
   align-items: center;

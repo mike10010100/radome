@@ -11,6 +11,7 @@ import {
   Radio,
   Ruler,
   Sparkles,
+  Sun,
   Target,
   Thermometer,
   Waves,
@@ -21,6 +22,7 @@ import { RADAR_PALETTES, buildGradientCss } from '../../data/palettes';
 import { SATELLITE_LAYERS } from '../../providers/satellite';
 import { handleRadioGroupKeyDown } from '../../utils/a11y';
 import type {
+  AirQualityMode,
   CompositeMode,
   OverlayState,
   PaletteId,
@@ -47,6 +49,8 @@ interface OverlayAndCompositeSectionsProps {
   onToggleFronts: () => void;
   metarsEnabled: boolean;
   onToggleMetars: () => void;
+  airQualityMode: AirQualityMode;
+  onCycleAirQuality: () => void;
   tempEnabled: boolean;
   onToggleTemp: () => void;
   wavesEnabled: boolean;
@@ -86,6 +90,22 @@ const SATELLITE_RGB_OPTIONS: Array<[Exclude<SatelliteMode, 'off'>, string]> = [
   ['airmass', 'Air Mass'],
 ];
 
+function OverlayToggleChip(props: {
+  active: boolean;
+  onClick: () => void;
+  variant?: string;
+  title?: string;
+  children: React.ReactNode;
+}) {
+  const { active, onClick, variant, title, children } = props;
+  const cls = `overlay-chip${variant ? ` ${variant}` : ''}${active ? ' is-on' : ''}`;
+  return (
+    <button type="button" className={cls} onClick={onClick} aria-pressed={active} title={title}>
+      {children}
+    </button>
+  );
+}
+
 function WindAndShadersSection(props: {
   windEnabled: boolean;
   onToggleWind: () => void;
@@ -97,6 +117,8 @@ function WindAndShadersSection(props: {
   onToggleFronts: () => void;
   metarsEnabled: boolean;
   onToggleMetars: () => void;
+  airQualityMode: AirQualityMode;
+  onCycleAirQuality: () => void;
   tempEnabled: boolean;
   onToggleTemp: () => void;
   wavesEnabled: boolean;
@@ -123,6 +145,8 @@ function WindAndShadersSection(props: {
     onToggleFronts,
     metarsEnabled,
     onToggleMetars,
+    airQualityMode,
+    onCycleAirQuality,
     tempEnabled,
     onToggleTemp,
     wavesEnabled,
@@ -159,58 +183,53 @@ function WindAndShadersSection(props: {
       </div>
 
       <div className="overlay-toggles">
-        <button
-          type="button"
-          className={`overlay-chip ${windEnabled ? 'is-on' : ''}`}
-          onClick={onToggleWind}
-          aria-pressed={windEnabled}
-        >
+        <OverlayToggleChip active={windEnabled} onClick={onToggleWind}>
           <Wind size={13} aria-hidden="true" /> Wind Flow
-        </button>
-        <button
-          type="button"
-          className={`overlay-chip is-temp ${tempEnabled ? 'is-on' : ''}`}
+        </OverlayToggleChip>
+        <OverlayToggleChip
+          active={tempEnabled}
           onClick={onToggleTemp}
-          aria-pressed={tempEnabled}
+          variant="is-temp"
           title="Live 2 m Surface Temperature Gradient & local microclimate labels (E)"
         >
           <Thermometer size={13} aria-hidden="true" /> Temp
-        </button>
-        <button
-          type="button"
-          className={`overlay-chip ${isobarsEnabled ? 'is-on' : ''}`}
-          onClick={onToggleIsobars}
-          aria-pressed={isobarsEnabled}
-        >
+        </OverlayToggleChip>
+        <OverlayToggleChip active={isobarsEnabled} onClick={onToggleIsobars}>
           Isobars (H/L)
-        </button>
-        <button
-          type="button"
-          className={`overlay-chip is-fronts ${frontsEnabled ? 'is-on' : ''}`}
+        </OverlayToggleChip>
+        <OverlayToggleChip
+          active={frontsEnabled}
           onClick={onToggleFronts}
-          aria-pressed={frontsEnabled}
+          variant="is-fronts"
           title="NOAA WPC analyzed Cold, Warm, Stationary & Occluded Fronts plus Troughs (G)"
         >
           <Activity size={13} aria-hidden="true" /> Fronts
-        </button>
-        <button
-          type="button"
-          className={`overlay-chip is-metars ${metarsEnabled ? 'is-on' : ''}`}
+        </OverlayToggleChip>
+        <OverlayToggleChip
+          active={metarsEnabled}
           onClick={onToggleMetars}
-          aria-pressed={metarsEnabled}
+          variant="is-metars"
           title="Global live airport METAR stations colored by VFR / MVFR / IFR / LIFR flight category (K)"
         >
           <Plane size={13} aria-hidden="true" /> METARs
-        </button>
-        <button
-          type="button"
-          className={`overlay-chip is-waves ${wavesEnabled ? 'is-on' : ''}`}
+        </OverlayToggleChip>
+        <OverlayToggleChip
+          active={airQualityMode !== 'off'}
+          onClick={onCycleAirQuality}
+          variant="is-aqi"
+          title="Cycle Global US AQI + Wildfire Smoke Plumes, UV Index, or Off (Q)"
+        >
+          <Sun size={13} aria-hidden="true" />{' '}
+          {airQualityMode === 'uv' ? 'UV Index' : 'AQI · Smoke'}
+        </OverlayToggleChip>
+        <OverlayToggleChip
+          active={wavesEnabled}
           onClick={onToggleWaves}
-          aria-pressed={wavesEnabled}
+          variant="is-waves"
           title="Live Significant Wave Height & Swell overlay across Global Oceans & Great Lakes (O)"
         >
           <Waves size={13} aria-hidden="true" /> Waves
-        </button>
+        </OverlayToggleChip>
         <button
           type="button"
           className={`overlay-chip ${measureMode ? 'is-on' : ''}`}
@@ -393,6 +412,8 @@ export function OverlayAndCompositeSections(props: OverlayAndCompositeSectionsPr
     onToggleFronts,
     metarsEnabled,
     onToggleMetars,
+    airQualityMode,
+    onCycleAirQuality,
     tempEnabled,
     onToggleTemp,
     wavesEnabled,
@@ -445,6 +466,8 @@ export function OverlayAndCompositeSections(props: OverlayAndCompositeSectionsPr
         onToggleFronts={onToggleFronts}
         metarsEnabled={metarsEnabled}
         onToggleMetars={onToggleMetars}
+        airQualityMode={airQualityMode}
+        onCycleAirQuality={onCycleAirQuality}
         tempEnabled={tempEnabled}
         onToggleTemp={onToggleTemp}
         wavesEnabled={wavesEnabled}

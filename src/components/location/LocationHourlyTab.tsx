@@ -26,6 +26,7 @@ import type {
   UnitPreferences,
 } from '../../types/radar';
 import { AirColumnCard } from '../AirColumnCard';
+import { LocationAirQualityCard } from './LocationAirQualityCard';
 import { LocationMarineCard } from './LocationMarineCard';
 import { LocationMetarCard } from './LocationMetarCard';
 import {
@@ -182,6 +183,8 @@ export function LocationHourlyTab(props: LocationHourlyTabProps) {
   return (
     <div className="drawer-tab-content">
       <MetricsGrid weather={weather} units={units} />
+
+      <LocationAirQualityCard weather={weather} />
 
       <LocationMarineCard
         weather={weather}

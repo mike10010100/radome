@@ -4,6 +4,7 @@ import { haversineKm } from '../data/stations';
 import { getUniqueElevations } from '../nexrad/level2Parser';
 import type { Level2ScanRef } from '../nexrad/s3Client';
 import type {
+  AirQualityMode,
   CompositeMode,
   Level2Volume,
   OverlayState,
@@ -41,6 +42,8 @@ interface ProDockProps {
   onToggleFronts: () => void;
   metarsEnabled: boolean;
   onToggleMetars: () => void;
+  airQualityMode: AirQualityMode;
+  onCycleAirQuality: () => void;
   tempEnabled: boolean;
   onToggleTemp: () => void;
   wavesEnabled: boolean;
@@ -155,6 +158,8 @@ export function ProDock(props: ProDockProps) {
     onToggleFronts,
     metarsEnabled,
     onToggleMetars,
+    airQualityMode,
+    onCycleAirQuality,
     tempEnabled,
     onToggleTemp,
     wavesEnabled,
@@ -427,6 +432,8 @@ export function ProDock(props: ProDockProps) {
         onToggleFronts={onToggleFronts}
         metarsEnabled={metarsEnabled}
         onToggleMetars={onToggleMetars}
+        airQualityMode={airQualityMode}
+        onCycleAirQuality={onCycleAirQuality}
         tempEnabled={tempEnabled}
         onToggleTemp={onToggleTemp}
         wavesEnabled={wavesEnabled}

@@ -3,6 +3,7 @@ import type { DualPaneSyncBus } from '../utils/dualPaneSync';
 import type { Level2ScanRef } from '../nexrad/s3Client';
 import type { SteeringVector } from '../providers/steeringFlow';
 import type {
+  AirQualityMode,
   BasemapStyle,
   BuoyObservation,
   CompositeMode,
@@ -69,6 +70,7 @@ export interface RadarMapProps {
   isobarsEnabled: boolean;
   frontsEnabled?: boolean;
   metarsEnabled?: boolean;
+  airQualityMode?: AirQualityMode;
   wavesEnabled: boolean;
   tempEnabled: boolean;
   units: UnitPreferences;
@@ -208,6 +210,11 @@ export const BUOYS_DOT = 'baric-buoys-dot';
 export const BUOYS_LABEL = 'baric-buoys-label';
 export const TEMP_LABELS_SOURCE = 'baric-temp-labels-src';
 export const TEMP_LABELS_LAYER = 'baric-temp-labels-layer';
+export const SMOKE_SOURCE = 'baric-smoke-src';
+export const SMOKE_FILL = 'baric-smoke-fill';
+export const SMOKE_LINE = 'baric-smoke-line';
+export const AQI_LABELS_SOURCE = 'baric-aqi-labels-src';
+export const AQI_LABELS_LAYER = 'baric-aqi-labels-layer';
 export const TDWR_SOURCE = 'baric-tdwr-src';
 export const TDWR_LAYER = 'baric-tdwr-layer';
 export const SPC_SOURCE = 'baric-spc-src';

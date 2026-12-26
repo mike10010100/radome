@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Activity, Compass, Plane, Thermometer, Waves, X, Zap } from 'lucide-react';
+import { Activity, Compass, Plane, Sun, Thermometer, Waves, X, Zap } from 'lucide-react';
 import { DarkSkyBanner } from './components/DarkSkyBanner';
 import { InstallBanner } from './components/InstallBanner';
 import { TelemetryBar } from './components/TelemetryBar';
@@ -33,6 +33,7 @@ import {
 } from './providers/satellite';
 import { setSharedStormTracks } from './providers/steeringFlow';
 import type {
+  AirQualityMode,
   CompositeMode,
   CursorTelemetry,
   Level2Volume,
@@ -314,11 +315,81 @@ function MetarsLegendPill({ onHide }: { onHide: () => void }) {
   );
 }
 
+const AQI_LEGEND_GRADIENT =
+  'linear-gradient(to right, #22c55e 0%, #84cc16 17%, #eab308 33%, #f97316 50%, #ef4444 67%, #a855f7 85%, #be123c 100%)';
+const UV_LEGEND_GRADIENT =
+  'linear-gradient(to right, #22c55e 0%, #84cc16 20%, #eab308 42%, #f97316 62%, #ef4444 80%, #a855f7 100%)';
+
+function AirQualityLegendPill({
+  mode,
+  onToggleMode,
+  onHide,
+}: {
+  mode: Exclude<AirQualityMode, 'off'>;
+  onToggleMode: () => void;
+  onHide: () => void;
+}) {
+  const isUv = mode === 'uv';
+  return (
+    <div
+      className="active-overlay-pill glass-pill is-aqi"
+      aria-label={isUv ? 'UV Index color scale' : 'Air Quality and Smoke color scale'}
+    >
+      <Sun size={12} aria-hidden="true" />
+      <span className="wave-legend-title">{isUv ? 'UV Index' : 'AQI · Smoke'}</span>
+      <div className="wave-legend-scale">
+        <span
+          className="wave-legend-bar"
+          style={{ background: isUv ? UV_LEGEND_GRADIENT : AQI_LEGEND_GRADIENT }}
+          aria-hidden="true"
+        />
+        <span className="wave-legend-ticks">
+          {isUv ? (
+            <>
+              <span>0</span>
+              <span>3</span>
+              <span>6</span>
+              <span>8</span>
+              <span>11+</span>
+            </>
+          ) : (
+            <>
+              <span>0</span>
+              <span>50</span>
+              <span>100</span>
+              <span>150</span>
+              <span>250+</span>
+            </>
+          )}
+        </span>
+      </div>
+      <button
+        type="button"
+        className="overlay-pill-mode-btn"
+        onClick={onToggleMode}
+        title={isUv ? 'Switch to US AQI + Wildfire Smoke' : 'Switch to UV Index'}
+      >
+        {isUv ? 'AQI' : 'UV'}
+      </button>
+      <button
+        type="button"
+        className="overlay-pill-close"
+        onClick={onHide}
+        aria-label="Hide Air Quality and UV overlay"
+        title="Hide Air Quality / UV (Q)"
+      >
+        <X size={11} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 function ActiveOverlayPills({
   tempEnabled,
   wavesEnabled,
   frontsEnabled,
   metarsEnabled,
+  airQualityMode,
   units,
   overlays,
   stormTracksBundle,
@@ -326,6 +397,8 @@ function ActiveOverlayPills({
   onHideWaves,
   onHideFronts,
   onHideMetars,
+  onSwapAirQuality,
+  onHideAirQuality,
   onHideStormTracks,
   onHideLightning,
 }: {
@@ -333,6 +406,7 @@ function ActiveOverlayPills({
   wavesEnabled: boolean;
   frontsEnabled: boolean;
   metarsEnabled: boolean;
+  airQualityMode: AirQualityMode;
   units: UnitPreferences;
   overlays: OverlayState;
   stormTracksBundle: StormTracksBundle | null;
@@ -340,6 +414,8 @@ function ActiveOverlayPills({
   onHideWaves: () => void;
   onHideFronts: () => void;
   onHideMetars: () => void;
+  onSwapAirQuality: () => void;
+  onHideAirQuality: () => void;
   onHideStormTracks: () => void;
   onHideLightning: () => void;
 }) {
@@ -349,7 +425,8 @@ function ActiveOverlayPills({
     wavesEnabled ||
     tempEnabled ||
     frontsEnabled ||
-    metarsEnabled;
+    metarsEnabled ||
+    airQualityMode !== 'off';
   if (!anyVisible) return null;
 
   return (
@@ -448,6 +525,13 @@ function ActiveOverlayPills({
       )}
       {frontsEnabled && <FrontsLegendPill onHide={onHideFronts} />}
       {metarsEnabled && <MetarsLegendPill onHide={onHideMetars} />}
+      {airQualityMode !== 'off' && (
+        <AirQualityLegendPill
+          mode={airQualityMode}
+          onToggleMode={onSwapAirQuality}
+          onHide={onHideAirQuality}
+        />
+      )}
       {overlays.stormTracks && (
         <div className="active-overlay-pill glass-pill">
           <Compass size={12} className="accent" aria-hidden="true" />
@@ -535,6 +619,9 @@ export default function App() {
   );
   const [metarsEnabled, setMetarsEnabled] = useState<boolean>(
     () => initialUrl.metarsEnabled ?? false,
+  );
+  const [airQualityMode, setAirQualityMode] = useState<AirQualityMode>(
+    () => initialUrl.airQualityMode ?? 'off',
   );
   const [tempEnabled, setTempEnabled] = useState<boolean>(() => initialUrl.tempEnabled ?? false);
   const [wavesEnabled, setWavesEnabled] = useState<boolean>(() => initialUrl.wavesEnabled ?? false);
@@ -848,6 +935,7 @@ export default function App() {
       isobarsEnabled,
       frontsEnabled,
       metarsEnabled,
+      airQualityMode,
       tempEnabled,
       wavesEnabled,
       futureEnabled,
@@ -884,6 +972,7 @@ export default function App() {
       isobarsEnabled,
       frontsEnabled,
       metarsEnabled,
+      airQualityMode,
       tempEnabled,
       wavesEnabled,
       futureEnabled,
@@ -979,6 +1068,10 @@ export default function App() {
       return { ...o, satellite: next };
     });
   }, [proMode, bumpSatelliteBucket]);
+
+  const handleCycleAirQuality = useCallback(() => {
+    setAirQualityMode((cur) => (cur === 'off' ? 'aqi' : cur === 'aqi' ? 'uv' : 'off'));
+  }, []);
 
   const handleToggleStormTracks = useCallback(() => {
     setOverlays((o) => ({ ...o, stormTracks: !o.stormTracks }));
@@ -1184,6 +1277,7 @@ export default function App() {
     onToggleIsobars: () => setIsobarsEnabled((v) => !v),
     onToggleFronts: () => setFrontsEnabled((v) => !v),
     onToggleMetars: () => setMetarsEnabled((v) => !v),
+    onCycleAirQuality: handleCycleAirQuality,
     onToggleTemp: () => setTempEnabled((v) => !v),
     onToggleWaves: () => setWavesEnabled((v) => !v),
     onToggleMeasureMode: tripClip.handleToggleMeasureMode,
@@ -1252,6 +1346,7 @@ export default function App() {
         wavesEnabled ||
         frontsEnabled ||
         metarsEnabled ||
+        airQualityMode !== 'off' ||
         overlays.stormTracks ||
         overlays.lightning,
     });
@@ -1310,6 +1405,8 @@ export default function App() {
         onToggleFronts={() => setFrontsEnabled((v) => !v)}
         metarsEnabled={metarsEnabled}
         onToggleMetars={() => setMetarsEnabled((v) => !v)}
+        airQualityMode={airQualityMode}
+        onCycleAirQuality={handleCycleAirQuality}
         tempEnabled={tempEnabled}
         onToggleTemp={() => setTempEnabled((v) => !v)}
         wavesEnabled={wavesEnabled}
@@ -1384,6 +1481,7 @@ export default function App() {
             isobarsEnabled={isobarsEnabled}
             frontsEnabled={frontsEnabled}
             metarsEnabled={metarsEnabled}
+            airQualityMode={airQualityMode}
             tempEnabled={tempEnabled}
             wavesEnabled={wavesEnabled}
             units={themePrefs.units}
@@ -1507,6 +1605,7 @@ export default function App() {
           wavesEnabled={wavesEnabled}
           frontsEnabled={frontsEnabled}
           metarsEnabled={metarsEnabled}
+          airQualityMode={airQualityMode}
           units={themePrefs.units}
           overlays={overlays}
           stormTracksBundle={stormTracksBundle}
@@ -1514,6 +1613,8 @@ export default function App() {
           onHideWaves={() => setWavesEnabled(false)}
           onHideFronts={() => setFrontsEnabled(false)}
           onHideMetars={() => setMetarsEnabled(false)}
+          onSwapAirQuality={() => setAirQualityMode((m) => (m === 'aqi' ? 'uv' : 'aqi'))}
+          onHideAirQuality={() => setAirQualityMode('off')}
           onHideStormTracks={() => setOverlays((o) => ({ ...o, stormTracks: false }))}
           onHideLightning={() => setOverlays((o) => ({ ...o, lightning: false }))}
         />
@@ -1566,6 +1667,8 @@ export default function App() {
             onToggleFronts={() => setFrontsEnabled((v) => !v)}
             metarsEnabled={metarsEnabled}
             onToggleMetars={() => setMetarsEnabled((v) => !v)}
+            airQualityMode={airQualityMode}
+            onCycleAirQuality={handleCycleAirQuality}
             tempEnabled={tempEnabled}
             onToggleTemp={() => setTempEnabled((v) => !v)}
             wavesEnabled={wavesEnabled}
