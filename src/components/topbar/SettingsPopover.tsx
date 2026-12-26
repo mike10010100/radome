@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Compass, Download, Ruler, Waves, X, Zap } from 'lucide-react';
+import { Check, Compass, Download, Ruler, Thermometer, Waves, X, Zap } from 'lucide-react';
 import { RADAR_PALETTES, buildGradientCss } from '../../data/palettes';
 import { REGION_PRESETS } from '../../data/regions';
 import { BASEMAP_ORDER, BASEMAP_SPECS } from '../../map/basemap';
@@ -72,6 +72,8 @@ interface SettingsPopoverProps {
   onToggleStormTracks: () => void;
   lightningEnabled: boolean;
   onToggleLightning: () => void;
+  tempEnabled: boolean;
+  onToggleTemp: () => void;
   wavesEnabled: boolean;
   onToggleWaves: () => void;
   telemetryEnabled: boolean;
@@ -697,6 +699,8 @@ function LayersSettingsTab(props: {
   onToggleStormTracks: () => void;
   lightningEnabled: boolean;
   onToggleLightning: () => void;
+  tempEnabled: boolean;
+  onToggleTemp: () => void;
   wavesEnabled: boolean;
   onToggleWaves: () => void;
   onHidePopover: () => void;
@@ -730,6 +734,8 @@ function LayersSettingsTab(props: {
     onToggleStormTracks,
     lightningEnabled,
     onToggleLightning,
+    tempEnabled,
+    onToggleTemp,
     wavesEnabled,
     onToggleWaves,
     onHidePopover,
@@ -851,6 +857,24 @@ function LayersSettingsTab(props: {
             <Zap size={12} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
             {lightningEnabled ? 'Live' : 'Off'}
             <span className="kbd-hint"> (L)</span>
+          </button>
+        </div>
+        <div className="setting-label-row">
+          <span className="setting-label">Surface Temperature</span>
+          <button
+            type="button"
+            className={`chip-toggle is-temp ${tempEnabled ? 'is-on' : ''}`}
+            onClick={onToggleTemp}
+            aria-pressed={tempEnabled}
+            title="Live 2 m Surface Temperature Gradient & coast-to-inland microclimate labels (E)"
+          >
+            <Thermometer
+              size={12}
+              aria-hidden="true"
+              style={{ marginRight: 4, verticalAlign: -1 }}
+            />
+            {tempEnabled ? 'Active' : 'Off'}
+            <span className="kbd-hint"> (E)</span>
           </button>
         </div>
         <div className="setting-label-row">
@@ -1009,6 +1033,8 @@ export function SettingsPopover(props: SettingsPopoverProps) {
     onToggleStormTracks,
     lightningEnabled,
     onToggleLightning,
+    tempEnabled,
+    onToggleTemp,
     wavesEnabled,
     onToggleWaves,
     telemetryEnabled,
@@ -1178,6 +1204,8 @@ export function SettingsPopover(props: SettingsPopoverProps) {
           onToggleStormTracks={onToggleStormTracks}
           lightningEnabled={lightningEnabled}
           onToggleLightning={onToggleLightning}
+          tempEnabled={tempEnabled}
+          onToggleTemp={onToggleTemp}
           wavesEnabled={wavesEnabled}
           onToggleWaves={onToggleWaves}
           onHidePopover={hidePopover}

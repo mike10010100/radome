@@ -8,6 +8,7 @@ import {
 } from '../providers/echoTops';
 import { sampleMarineAt } from '../providers/marine';
 import { sampleSteeringVectorAt } from '../providers/steeringFlow';
+import { sampleTemperatureAt } from '../providers/temperature';
 import { sampleCompositeAt } from '../providers/tileHarmonizer';
 import {
   computeVectorShearKt,
@@ -20,6 +21,7 @@ import type {
   CursorTelemetry,
   MarineGrid,
   SingleSiteProduct,
+  TemperatureGrid,
   WindGrid,
 } from '../types/radar';
 import {
@@ -44,6 +46,7 @@ export interface MouseMoveContext {
   buoysById: Map<string, BuoyObservation>;
   windGrid: WindGrid | null;
   marineGrid: MarineGrid | null;
+  tempGrid: TemperatureGrid | null;
   lastMoveTsRef: { current: number };
   setAlertHoverTip: (
     updater: AlertHoverTip | null | ((prev: AlertHoverTip | null) => AlertHoverTip | null),
@@ -369,6 +372,10 @@ function buildCompositeTelemetry(
     cur.wavesEnabled && ctx.marineGrid
       ? sampleMarineAt(ctx.marineGrid, lat, lon, forecastHour)
       : null;
+  const tempSampleC =
+    cur.tempEnabled && ctx.tempGrid
+      ? sampleTemperatureAt(ctx.tempGrid, lat, lon, forecastHour)
+      : null;
   const hoveredBuoy = sampleHoveredBuoy(map, e.point, cur.wavesEnabled, ctx.buoysById);
 
   const { echoTopKft, echoTopSource } = resolveCursorEchoTop(
@@ -401,6 +408,7 @@ function buildCompositeTelemetry(
     buoyId: hoveredBuoy?.id ?? null,
     buoyWaterTempC: hoveredBuoy?.waterTempC ?? null,
     swellHeightM: marineSample?.swellHeightM ?? null,
+    tempC: tempSampleC,
   };
 }
 

@@ -49,7 +49,7 @@
 }
 
 /* Desktop responsive scaling so brand+search and actions NEVER collide or clip at any width */
-@media (max-width: 1520px) and (min-width: 1201px) {
+@media (max-width: 1600px) and (min-width: 1201px) {
   .baric-topbar {
     left: 10px;
     right: 10px;
@@ -87,9 +87,10 @@
   }
 }
 
-@media (max-width: 1440px) and (min-width: 1201px) {
+@media (max-width: 1500px) and (min-width: 1201px) {
   .sat-btn .action-label,
   .wind-btn .action-label,
+  .temp-btn .action-label,
   .isobars-btn .action-label,
   .waves-btn .action-label,
   .basemap-btn .action-label,
@@ -99,6 +100,7 @@
 
   .sat-btn,
   .wind-btn,
+  .temp-btn,
   .isobars-btn,
   .waves-btn,
   .basemap-btn,
@@ -225,9 +227,10 @@
   }
 }
 
-@media (max-width: 960px) and (min-width: 821px) {
+@media (max-width: 990px) and (min-width: 821px) {
   .sat-btn .action-label,
   .wind-btn .action-label,
+  .temp-btn .action-label,
   .isobars-btn .action-label,
   .waves-btn .action-label,
   .basemap-btn .action-label,
@@ -237,6 +240,7 @@
 
   .sat-btn,
   .wind-btn,
+  .temp-btn,
   .isobars-btn,
   .waves-btn,
   .basemap-btn,
@@ -466,6 +470,25 @@
   background: rgba(245, 158, 11, 0.14);
   border-color: rgba(245, 158, 11, 0.45);
   color: var(--text);
+}
+
+.temp-btn.is-on {
+  background: rgba(249, 115, 22, 0.18);
+  border-color: rgba(251, 146, 60, 0.56);
+  color: var(--text);
+  box-shadow: 0 0 0 1px rgba(251, 146, 60, 0.14) inset;
+}
+
+.chip-toggle.is-temp.is-on,
+.overlay-chip.is-temp.is-on {
+  background: rgba(249, 115, 22, 0.18);
+  border-color: rgba(251, 146, 60, 0.54);
+  color: #fb923c;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='light']) .chip-toggle.is-temp.is-on,
+:root:has(> head > meta[name='color-scheme'][content='light']) .overlay-chip.is-temp.is-on {
+  color: #c2410c;
 }
 
 .isobars-btn.is-on {

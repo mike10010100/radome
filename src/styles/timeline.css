@@ -649,6 +649,11 @@
   font-weight: 600;
 }
 
+.tel-temp {
+  color: #c2410c;
+  font-weight: 600;
+}
+
 .tel-buoy {
   color: #0f766e;
   font-weight: 600;
@@ -670,6 +675,9 @@
   .tel-waves {
     color: #38bdf8;
   }
+  .tel-temp {
+    color: #fb923c;
+  }
   .tel-buoy {
     color: #2dd4bf;
   }
@@ -689,6 +697,9 @@
 :root:has(> head > meta[name='color-scheme'][content='dark']) .tel-waves {
   color: #38bdf8;
 }
+:root:has(> head > meta[name='color-scheme'][content='dark']) .tel-temp {
+  color: #fb923c;
+}
 :root:has(> head > meta[name='color-scheme'][content='dark']) .tel-buoy {
   color: #2dd4bf;
 }
@@ -706,6 +717,9 @@
 }
 :root:has(> head > meta[name='color-scheme'][content='light']) .tel-waves {
   color: #0284c7;
+}
+:root:has(> head > meta[name='color-scheme'][content='light']) .tel-temp {
+  color: #c2410c;
 }
 :root:has(> head > meta[name='color-scheme'][content='light']) .tel-buoy {
   color: #0f766e;

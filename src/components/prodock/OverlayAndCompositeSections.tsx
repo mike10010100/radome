@@ -10,6 +10,7 @@ import {
   Ruler,
   Sparkles,
   Target,
+  Thermometer,
   Waves,
   Wind,
   Zap,
@@ -40,6 +41,8 @@ interface OverlayAndCompositeSectionsProps {
   onChangeWindAltitude: (alt: WindAltitude) => void;
   isobarsEnabled: boolean;
   onToggleIsobars: () => void;
+  tempEnabled: boolean;
+  onToggleTemp: () => void;
   wavesEnabled: boolean;
   onToggleWaves: () => void;
   measureMode: boolean;
@@ -84,6 +87,8 @@ function WindAndShadersSection(props: {
   onChangeWindAltitude: (alt: WindAltitude) => void;
   isobarsEnabled: boolean;
   onToggleIsobars: () => void;
+  tempEnabled: boolean;
+  onToggleTemp: () => void;
   wavesEnabled: boolean;
   onToggleWaves: () => void;
   measureMode: boolean;
@@ -104,6 +109,8 @@ function WindAndShadersSection(props: {
     onChangeWindAltitude,
     isobarsEnabled,
     onToggleIsobars,
+    tempEnabled,
+    onToggleTemp,
     wavesEnabled,
     onToggleWaves,
     measureMode,
@@ -145,6 +152,15 @@ function WindAndShadersSection(props: {
           aria-pressed={windEnabled}
         >
           <Wind size={13} aria-hidden="true" /> Wind Flow
+        </button>
+        <button
+          type="button"
+          className={`overlay-chip is-temp ${tempEnabled ? 'is-on' : ''}`}
+          onClick={onToggleTemp}
+          aria-pressed={tempEnabled}
+          title="Live 2 m Surface Temperature Gradient & local microclimate labels (E)"
+        >
+          <Thermometer size={13} aria-hidden="true" /> Temp
         </button>
         <button
           type="button"
@@ -341,6 +357,8 @@ export function OverlayAndCompositeSections(props: OverlayAndCompositeSectionsPr
     onChangeWindAltitude,
     isobarsEnabled,
     onToggleIsobars,
+    tempEnabled,
+    onToggleTemp,
     wavesEnabled,
     onToggleWaves,
     measureMode,
@@ -387,6 +405,8 @@ export function OverlayAndCompositeSections(props: OverlayAndCompositeSectionsPr
         onChangeWindAltitude={onChangeWindAltitude}
         isobarsEnabled={isobarsEnabled}
         onToggleIsobars={onToggleIsobars}
+        tempEnabled={tempEnabled}
+        onToggleTemp={onToggleTemp}
         wavesEnabled={wavesEnabled}
         onToggleWaves={onToggleWaves}
         measureMode={measureMode}

@@ -34,6 +34,7 @@
   .future-btn.is-on,
   .sat-btn-group.is-on,
   .wind-btn-group.is-on,
+  .temp-btn.is-on,
   .isobars-btn.is-on,
   .waves-btn.is-on {
     background: Highlight;
@@ -362,26 +363,29 @@
   .action-item-wind {
     order: 2;
   }
-  .action-item-3d {
+  .action-item-temp {
     order: 3;
   }
-  .action-item-basemap {
+  .action-item-3d {
     order: 4;
   }
-  .action-item-alerts {
+  .action-item-basemap {
     order: 5;
   }
-  .action-item-pro {
+  .action-item-alerts {
     order: 6;
   }
-  .action-item-isobars {
+  .action-item-pro {
     order: 7;
   }
-  .action-item-waves {
+  .action-item-isobars {
     order: 8;
   }
-  .action-item-share {
+  .action-item-waves {
     order: 9;
+  }
+  .action-item-share {
+    order: 10;
   }
 
   .actions-rail .action-btn,
@@ -432,6 +436,11 @@
   .actions-rail .alerts-btn.is-on {
     background: rgba(245, 158, 11, 0.16);
     border-color: rgba(245, 158, 11, 0.5);
+  }
+
+  .actions-rail .temp-btn.is-on {
+    background: rgba(249, 115, 22, 0.2);
+    border-color: rgba(251, 146, 60, 0.58);
   }
 
   .actions-rail .isobars-btn.is-on {

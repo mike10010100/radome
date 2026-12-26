@@ -20,6 +20,7 @@ import { onEchoTopsCached } from '../providers/echoTops';
 import { fetchLiveBuoys, fetchMarineGrid, marineGridCoversViewport } from '../providers/marine';
 import { registerBaricSatProtocol } from '../providers/satellite';
 import { sampleSteeringVectorAt, setSharedWindGrid } from '../providers/steeringFlow';
+import { fetchTemperatureGrid, tempGridCoversViewport } from '../providers/temperature';
 import { onTileFieldCached, registerBaricTileProtocol } from '../providers/tileHarmonizer';
 import { fetchWindGrid, windGridCoversViewport } from '../providers/wind';
 import type {
@@ -30,6 +31,7 @@ import type {
   RadarQualityState,
   ResolvedTheme,
   StormTracksBundle,
+  TemperatureGrid,
   TimelineFrame,
   UnitPreferences,
   WindAltitude,
@@ -39,6 +41,7 @@ import { GpuRadarLayer } from './GpuRadarLayer';
 import { GpuSatelliteLayer } from './GpuSatelliteLayer';
 import { StormColumns3DLayer } from './StormColumns3DLayer';
 import { StormReliefLayer } from './StormReliefLayer';
+import { TemperatureLayer } from './TemperatureLayer';
 import { WaveHeightLayer } from './WaveHeightLayer';
 import { WindParticleLayer } from './WindParticleLayer';
 import { findRadarAnchorLayer, loadBasemapStyle, registerBaricUsgsProtocol } from './basemap';
@@ -59,6 +62,7 @@ import {
   applyBuoysToMap,
   applyIsobarBundleToMap,
   applySwellArrowsToMap,
+  applyTempLabelsToMap,
   setupOverlayLayers,
   syncIsobarLabelUnits,
   type OverlayCustomLayers,
@@ -194,6 +198,15 @@ interface MarineRefreshInput {
   frames: TimelineFrame[];
   activeFrameIndex: number;
   wavesEnabled: boolean;
+  basemap: BasemapStyle;
+  theme: ResolvedTheme;
+  units: UnitPreferences;
+}
+
+interface TempRefreshInput {
+  frames: TimelineFrame[];
+  activeFrameIndex: number;
+  tempEnabled: boolean;
   basemap: BasemapStyle;
   theme: ResolvedTheme;
   units: UnitPreferences;
@@ -597,6 +610,99 @@ function createMarineRefreshController(deps: {
   };
 }
 
+function createTempRefreshController(deps: {
+  map: maplibregl.Map;
+  tempLayerRef: { current: TemperatureLayer | null };
+  tempGridRef: { current: TemperatureGrid | null };
+  tempAbortRef: { current: AbortController | null };
+  getLatest: () => RadarMapProps;
+}) {
+  const applyTempVisuals = (
+    layer: TemperatureLayer,
+    grid: TemperatureGrid | null,
+    enabled: boolean,
+    theme: ResolvedTheme,
+    hourFloat: number,
+    units: UnitPreferences,
+  ) => {
+    layer.setConfig({ enabled, theme, grid, hourFloat });
+    applyTempLabelsToMap(deps.map, grid, hourFloat, units, enabled);
+  };
+
+  return (cur: TempRefreshInput) => {
+    const tempLayer = deps.tempLayerRef.current;
+    if (!tempLayer) return;
+
+    const activeFrame = cur.frames[cur.activeFrameIndex];
+    const forecastHour = Math.max(0, (activeFrame?.forecastMinutes ?? 0) / 60);
+    const mapTheme: ResolvedTheme = cur.basemap === 'vector' ? cur.theme : 'dark';
+
+    if (!cur.tempEnabled) {
+      deps.tempAbortRef.current?.abort();
+      deps.tempAbortRef.current = null;
+      applyTempVisuals(
+        tempLayer,
+        deps.tempGridRef.current,
+        false,
+        mapTheme,
+        forecastHour,
+        cur.units,
+      );
+      return;
+    }
+
+    const b = deps.map.getBounds();
+    const vp = {
+      west: b.getWest(),
+      south: b.getSouth(),
+      east: b.getEast(),
+      north: b.getNorth(),
+    };
+
+    if (tempGridCoversViewport(deps.tempGridRef.current, vp)) {
+      applyTempVisuals(
+        tempLayer,
+        deps.tempGridRef.current,
+        true,
+        mapTheme,
+        forecastHour,
+        cur.units,
+      );
+      return;
+    }
+
+    if (deps.tempGridRef.current?.hasData) {
+      applyTempVisuals(
+        tempLayer,
+        deps.tempGridRef.current,
+        true,
+        mapTheme,
+        forecastHour,
+        cur.units,
+      );
+    }
+
+    deps.tempAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    deps.tempAbortRef.current = ctrl;
+
+    fetchTemperatureGrid(vp, ctrl.signal)
+      .then((grid) => {
+        if (ctrl.signal.aborted) return;
+        deps.tempGridRef.current = grid;
+        const latest = deps.getLatest();
+        const af = latest.frames[latest.activeFrameIndex];
+        const hr = Math.max(0, (af?.forecastMinutes ?? 0) / 60);
+        const latestTheme: ResolvedTheme = latest.basemap === 'vector' ? latest.theme : 'dark';
+        applyTempVisuals(tempLayer, grid, latest.tempEnabled, latestTheme, hr, latest.units);
+        deps.map.triggerRepaint();
+      })
+      .catch(() => {
+        // Ignore abort or transient network error
+      });
+  };
+}
+
 function getCompassDisplayState(isRotated: boolean, isPitched: boolean) {
   if (isRotated) {
     return {
@@ -962,6 +1068,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     windAltitude,
     isobarsEnabled,
     wavesEnabled,
+    tempEnabled,
     units,
     liquidFlow,
     minDbz,
@@ -1043,6 +1150,9 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
   const waveLayerRef = useRef<WaveHeightLayer | null>(null);
   const marineGridRef = useRef<MarineGrid | null>(null);
   const marineAbortRef = useRef<AbortController | null>(null);
+  const tempLayerRef = useRef<TemperatureLayer | null>(null);
+  const tempGridRef = useRef<TemperatureGrid | null>(null);
+  const tempAbortRef = useRef<AbortController | null>(null);
   const buoysRef = useRef<BuoyObservation[]>([]);
   const buoysByIdRef = useRef<Map<string, BuoyObservation>>(new Map());
   const buoysAbortRef = useRef<AbortController | null>(null);
@@ -1073,6 +1183,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
   const syncGpuVisibilityRef = useRef<() => void>(() => {});
   const refreshWindRef = useRef<(input: WindRefreshInput) => void>(() => {});
   const refreshMarineRef = useRef<(input: MarineRefreshInput) => void>(() => {});
+  const refreshTempRef = useRef<(input: TempRefreshInput) => void>(() => {});
   const syncStormColumnsRef = useRef<(input: StormColumnsSyncInput) => void>(() => {});
 
   // Keep latest callbacks/data accessible in map event handlers without rebinding
@@ -1112,6 +1223,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     stormColumnsLayerRef.current = new StormColumns3DLayer();
     gpuLayerRef.current = new GpuRadarLayer();
     gpuSatLayerRef.current = new GpuSatelliteLayer();
+    tempLayerRef.current = new TemperatureLayer();
     waveLayerRef.current = new WaveHeightLayer();
     windLayerRef.current = new WindParticleLayer();
     mapRef.current = map;
@@ -1210,6 +1322,15 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     });
     refreshMarineRef.current = refreshMarine;
 
+    const refreshTemp = createTempRefreshController({
+      map,
+      tempLayerRef,
+      tempGridRef,
+      tempAbortRef,
+      getLatest: () => latestRef.current,
+    });
+    refreshTempRef.current = refreshTemp;
+
     const syncStormColumns = (input: StormColumnsSyncInput) => {
       syncStormColumnsLayer(stormColumnsLayerRef.current, input);
     };
@@ -1240,6 +1361,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         buoysById: buoysByIdRef.current,
         windGrid: windGridRef.current,
         marineGrid: marineGridRef.current,
+        tempGrid: tempGridRef.current,
         lastMoveTsRef,
         setAlertHoverTip,
       });
@@ -1339,8 +1461,20 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     });
     syncCompass();
 
-    let windTimer: number | null = null;
-    let marineTimer: number | null = null;
+    const windTimerRef = { current: null as number | null };
+    const marineTimerRef = { current: null as number | null };
+    const tempTimerRef = { current: null as number | null };
+    const scheduleDebounced = (
+      ref: { current: number | null },
+      fn: () => void,
+      delayMs: number,
+    ) => {
+      clearTimerRef(ref);
+      ref.current = window.setTimeout(() => {
+        ref.current = null;
+        fn();
+      }, delayMs);
+    };
     map.on('moveend', (ev) => {
       syncCompass();
       evaluateQuality();
@@ -1355,12 +1489,13 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         userInitiated: Boolean((ev as { originalEvent?: unknown }).originalEvent),
       });
       if (needsAtmosphereGrid(cur)) {
-        if (windTimer) window.clearTimeout(windTimer);
-        windTimer = window.setTimeout(() => refreshWind(latestRef.current), 750);
+        scheduleDebounced(windTimerRef, () => refreshWind(latestRef.current), 750);
       }
       if (cur.wavesEnabled) {
-        if (marineTimer) window.clearTimeout(marineTimer);
-        marineTimer = window.setTimeout(() => refreshMarine(latestRef.current), 650);
+        scheduleDebounced(marineTimerRef, () => refreshMarine(latestRef.current), 650);
+      }
+      if (cur.tempEnabled) {
+        scheduleDebounced(tempTimerRef, () => refreshTemp(latestRef.current), 650);
       }
     });
     map.on('idle', () => {
@@ -1373,18 +1508,23 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       cleanupAttribution();
       cleanupSyncBus();
       canvasEl.removeEventListener('pointerleave', clearTransientHover);
-      clearTimerRef(hintTimerRef);
-      clearTimerRef(basemapLoadTimerRef);
-      clearTimerRef(pitchLockTimerRef);
+      for (const ref of [
+        hintTimerRef,
+        basemapLoadTimerRef,
+        pitchLockTimerRef,
+        windTimerRef,
+        marineTimerRef,
+        tempTimerRef,
+      ]) {
+        clearTimerRef(ref);
+      }
       unsubField();
       unsubEchoTops();
       unsubGlm();
       resizeObserver.disconnect();
       if (gpuSyncRaf) cancelAnimationFrame(gpuSyncRaf);
-      for (const t of [zoomSettleTimer, windTimer, marineTimer]) {
-        if (t) window.clearTimeout(t);
-      }
-      for (const abortRef of [windAbortRef, marineAbortRef, buoysAbortRef]) {
+      if (zoomSettleTimer) window.clearTimeout(zoomSettleTimer);
+      for (const abortRef of [windAbortRef, marineAbortRef, buoysAbortRef, tempAbortRef]) {
         abortRef.current?.abort();
         abortRef.current = null;
       }
@@ -1401,6 +1541,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       stormColumnsLayerRef.current = null;
       gpuLayerRef.current = null;
       gpuSatLayerRef.current = null;
+      tempLayerRef.current = null;
       waveLayerRef.current = null;
       windLayerRef.current = null;
     };
@@ -1461,6 +1602,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
           }
 
           const customLayers: OverlayCustomLayers = {
+            tempLayer: tempLayerRef.current!,
             waveLayer: waveLayerRef.current!,
             gpuSatLayer: gpuSatLayerRef.current!,
             gpuLayer: gpuLayerRef.current!,
@@ -1504,6 +1646,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
           evaluateQualityRef.current();
           refreshWindRef.current(cur);
           refreshMarineRef.current(cur);
+          refreshTempRef.current(cur);
           syncStormColumnsRef.current(cur);
         };
 
@@ -1753,6 +1896,19 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       units,
     });
   }, [wavesEnabled, theme, basemap, activeFrameIndex, frames, units]);
+
+  // 3b4. Synchronize Surface 2 m Temperature Gradient GPU layer & microclimate labels
+  useEffect(() => {
+    if (!styleReadyRef.current) return;
+    refreshTempRef.current({
+      tempEnabled,
+      theme,
+      basemap,
+      activeFrameIndex,
+      frames,
+      units,
+    });
+  }, [tempEnabled, theme, basemap, activeFrameIndex, frames, units]);
 
   const singleWsrMode =
     proMode &&

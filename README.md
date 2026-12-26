@@ -24,6 +24,9 @@ Named after the baric pressure systems and isobars that drive wind and storms, B
 - **Global Oceans + All 5 Great Lakes (`O`):** Toggling **Waves** lazily renders a land-masked WebGL2 **Significant Wave Height** heatmap (`WaveHeightLayer.ts`, `0–7 m+` / `0–23 ft+`), directional **Swell Propagation Arrows** synced to the `+6h` timeline, and **~700+ live NOAA NDBC Ocean & Great Lakes Buoys / C-MAN stations** (via 5-minute edge-cached `baric-api /v1/buoys`) with clickable markers and hover telemetry.
 - **Sea State & Water Temperature Card:** Clicking any ocean, coastal, or Great Lakes point—or directly clicking a live NOAA buoy—displays Significant Wave Height, Swell, Wind Chop, 24h Peak, **Water Temp / Sea Surface Temperature (SST)**, and measured live buoy wind, gusts, waves, and pressure inside `LocationDrawer`.
 
+### Surface 2 m Temperature Gradient & Microclimate Overlay
+- **High-Resolution Local Temperature Heatmap (`E`):** Toggling **Temp** lazily renders a 16-bit-packed WebGL2 2 m air temperature gradient (`TemperatureLayer.ts`, `-35°C` to `45°C+` / `-31°F` to `113°F+`) with whisper-thin `5°C` thermal contours, a crisp `32°F / 0°C` freezing isotherm line, collision-aware temperature labels, hover cursor telemetry, and automatic viewport zoom refinement—exposing sharp coast-to-inland microclimates (such as Los Angeles marine-layer vs. valley heat gradients) and syncing with the `+6h` Future timeline.
+
 ### Time-Shifted Trip Weather Corridor & Storm Clip Exporter
 - **Trip Weather Corridor (`Trip`):** Plans drive routes via OSRM with departure-time offset (`Now` to `+12h`), evaluating weather, precipitation intensity, gusts, and active warning intersections along each time-shifted waypoint.
 - **One-Click Storm Clip Exporter (`Clip`):** Composites the live WebGL canvas with timestamp/palette/attribution HUD overlays into shareable `WebM` / `MP4` storm loops right in the browser (`stormClipExporter.ts`).
@@ -114,6 +117,7 @@ baric/
 │   │   ├── StormReliefLayer.ts # WebGL2 3D Echo-Top & stratiform storm canopy relief mesh
 │   │   ├── stormReliefLod.ts   # Pitch/zoom hysteresis LOD tile selector for 3D storm relief
 │   │   ├── StormColumns3DLayer.ts # WebGL2 3D severe storm pillars & elevated GLM lightning orbs
+│   │   ├── TemperatureLayer.ts # WebGL2 16-bit 2 m surface temperature gradient & freezing isotherm layer
 │   │   ├── WaveHeightLayer.ts  # WebGL2 land-masked marine significant wave height heatmap layer
 │   │   └── WindParticleLayer.ts# WebGL2 2,400-ribbon multi-altitude & Stacked 3D wind layer
 │   ├── nexrad/
@@ -148,6 +152,7 @@ baric/
 │   │   ├── aiEnsemble.ts       # 10-day 6-model (258-member) skill-weighted global AI+physics ensemble
 │   │   ├── airColumnPhysics.ts # 1000–500 hPa warm-nose/sleet/shear detector & Best Dry Window helper
 │   │   ├── marine.ts           # Open-Meteo Marine wave/SST grid + edge-cached NOAA NDBC buoys client
+│   │   ├── temperature.ts      # Viewport-adaptive Open-Meteo 2 m surface temperature grid & labels
 │   │   ├── tripCorridor.ts     # OSRM routing + time-shifted drive corridor weather evaluator
 │   │   └── telemetry.ts        # Opt-outable zero-PII error beacons & baric-api health fetcher
 │   ├── styles/app.css          # Theme tokens & responsive desktop/mobile glass UI
@@ -185,6 +190,7 @@ baric/
 | `F` | Toggle Future Radar (`+6h` Optical Flow → NOAA HRRR) |
 | `W` | Toggle animated Wind Streamlines |
 | `C` | Toggle Cloud & Satellite overlay |
+| `E` | Toggle Surface 2 m Temperature Gradient & microclimate labels |
 | `I` | Toggle Baric Isobars & `H`/`L` pressure centers |
 | `O` | Toggle Marine Wave Height, Swell Arrows & NOAA NDBC Buoys |
 | `T` | Toggle NEXRAD Storm Tracks |
@@ -218,7 +224,7 @@ https://baric.app/#map=6.70/35.333/-97.278&3d=1&p=52&nerd=1&dome=KTLX&m=SRV&spli
 | `pal` | `atmospheric` \| `nws` \| `radarscope` \| `colorblind` | Unified radar color palette |
 | `winter`, `flow`, `bloom`, `f` | `1\|0` | Winter precip types, 60 FPS Liquid Flow, Severe-Core Bloom, Future Radar (`+6h`) |
 | `dbz` | `0..50` (steps of `5`) | Nerd minimum-dBZ Core Filter threshold |
-| `wind`, `iso`, `waves` | `0\|1\|10m\|850hPa\|250hPa\|stacked`, `1\|0`, `1\|0` | Wind streamline layer/altitude (`stacked` enables `3d=1`), Baric Isobars, Marine Waves + Buoys |
+| `wind`, `temp`, `iso`, `waves` | `0\|1\|10m\|850hPa\|250hPa\|stacked`, `1\|0`, `1\|0`, `1\|0` | Wind streamline layer/altitude (`stacked` enables `3d=1`), Surface 2 m Temp gradient, Baric Isobars, Marine Waves + Buoys |
 | `sat` | `off` \| `clouds` \| `ir` \| `geocolor` \| `vis` \| `wv` \| `night-fog` \| `convection` \| `fire` \| `airmass` | Satellite band / Pro RGB composite |
 | `alerts`, `tracks`, `ltg`, `spc`, `lsr`, `domes`, `rings` | `1\|0` | Warning polygons, storm tracks, GLM lightning, SPC Day 1*, LSRs*, radar domes, range rings (*auto-enables `pro=1`) |
 | `dome` | 3–5 char ICAO (e.g. `KLOT`, `TORD`) | Selects single-site US radar dome (auto-enables `pro=1`) |

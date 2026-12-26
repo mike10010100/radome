@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Waves, X, Zap } from 'lucide-react';
+import { Compass, Thermometer, Waves, X, Zap } from 'lucide-react';
 import { AlertCenterPanel } from './components/AlertCenterPanel';
 import { AlertDialog } from './components/AlertDialog';
 import { CrossSectionPanel } from './components/CrossSectionPanel';
@@ -25,6 +25,7 @@ import { useTripAndClip } from './hooks/useTripAndClip';
 import { resolveInitialCamera, useUrlHashSync } from './hooks/useUrlHashSync';
 import { RadarMap, type CameraCommand } from './map/RadarMap';
 import { WAVE_GRADIENT_CSS } from './providers/marine';
+import { TEMP_GRADIENT_CSS } from './providers/temperature';
 import { fetchJmaTargetTimes, fetchRainViewerFrames } from './providers/registry';
 import {
   SATELLITE_MODE_ORDER,
@@ -161,6 +162,7 @@ function computeAppLayoutFlags(params: {
   tripOpen: boolean;
   clipOpen: boolean;
   rhiMode: boolean;
+  hasOverlayPills: boolean;
 }) {
   const hasMobileSheet = Boolean(
     params.pointWeather || params.weatherLoading || params.weatherError || params.selectedStormCell,
@@ -178,7 +180,8 @@ function computeAppLayoutFlags(params: {
     params.tripOpen ||
     params.clipOpen ||
     params.splitViewActive ||
-    params.rhiMode,
+    params.rhiMode ||
+    params.hasOverlayPills,
   );
   const shellClassName = [
     'baric-shell',
@@ -198,23 +201,27 @@ function computeAppLayoutFlags(params: {
 }
 
 function ActiveOverlayPills({
+  tempEnabled,
   wavesEnabled,
   units,
   overlays,
   stormTracksBundle,
+  onHideTemp,
   onHideWaves,
   onHideStormTracks,
   onHideLightning,
 }: {
+  tempEnabled: boolean;
   wavesEnabled: boolean;
   units: UnitPreferences;
   overlays: OverlayState;
   stormTracksBundle: StormTracksBundle | null;
+  onHideTemp: () => void;
   onHideWaves: () => void;
   onHideStormTracks: () => void;
   onHideLightning: () => void;
 }) {
-  if (!overlays.stormTracks && !overlays.lightning && !wavesEnabled) return null;
+  if (!overlays.stormTracks && !overlays.lightning && !wavesEnabled && !tempEnabled) return null;
 
   return (
     <div
@@ -222,6 +229,50 @@ function ActiveOverlayPills({
       role="region"
       aria-label="Active map overlays and legends"
     >
+      {tempEnabled && (
+        <div
+          className="active-overlay-pill glass-pill is-temp"
+          aria-label="Surface temperature color scale"
+        >
+          <Thermometer size={12} aria-hidden="true" />
+          <span className="wave-legend-title">Temp</span>
+          <div className="wave-legend-scale temp-legend-scale">
+            <span
+              className="wave-legend-bar"
+              style={{ background: TEMP_GRADIENT_CSS }}
+              aria-hidden="true"
+            />
+            <span className="wave-legend-ticks">
+              {units.temp === 'F' ? (
+                <>
+                  <span>-30°</span>
+                  <span>5°</span>
+                  <span>32°</span>
+                  <span>75°</span>
+                  <span>110+°F</span>
+                </>
+              ) : (
+                <>
+                  <span>-35°</span>
+                  <span>-15°</span>
+                  <span>0°</span>
+                  <span>25°</span>
+                  <span>45+°C</span>
+                </>
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="overlay-pill-close"
+            onClick={onHideTemp}
+            aria-label="Hide Surface Temperature overlay"
+            title="Hide Surface Temp (E)"
+          >
+            <X size={11} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {wavesEnabled && (
         <div
           className="active-overlay-pill glass-pill is-waves"
@@ -348,6 +399,7 @@ export default function App() {
   const [isobarsEnabled, setIsobarsEnabled] = useState<boolean>(
     () => initialUrl.isobarsEnabled ?? false,
   );
+  const [tempEnabled, setTempEnabled] = useState<boolean>(() => initialUrl.tempEnabled ?? false);
   const [wavesEnabled, setWavesEnabled] = useState<boolean>(() => initialUrl.wavesEnabled ?? false);
   const [liquidFlow, setLiquidFlow] = useState<boolean>(() => initialUrl.liquidFlow ?? true);
   const [minDbz, setMinDbz] = useState<number>(() => initialUrl.minDbz ?? 0);
@@ -590,6 +642,7 @@ export default function App() {
     view3D,
     satelliteMode: overlays.satellite,
     windEnabled,
+    tempEnabled,
     wavesEnabled,
     resolvedTheme: themePrefs.resolvedTheme,
     onCloseLocationInspector: closeLocationInspector,
@@ -655,6 +708,7 @@ export default function App() {
       windEnabled,
       windAltitude,
       isobarsEnabled,
+      tempEnabled,
       wavesEnabled,
       futureEnabled,
       overlays,
@@ -688,6 +742,7 @@ export default function App() {
       windEnabled,
       windAltitude,
       isobarsEnabled,
+      tempEnabled,
       wavesEnabled,
       futureEnabled,
       overlays,
@@ -976,6 +1031,7 @@ export default function App() {
     onToggleClouds: handleToggleClouds,
     onToggleAlertCenter: () => setAlertCenterOpen((v) => !v),
     onToggleIsobars: () => setIsobarsEnabled((v) => !v),
+    onToggleTemp: () => setTempEnabled((v) => !v),
     onToggleWaves: () => setWavesEnabled((v) => !v),
     onToggleMeasureMode: tripClip.handleToggleMeasureMode,
     onToggleFuture: handleToggleFuture,
@@ -1038,6 +1094,7 @@ export default function App() {
       tripOpen: tripClip.tripOpen,
       clipOpen: tripClip.clipOpen,
       rhiMode,
+      hasOverlayPills: tempEnabled || wavesEnabled || overlays.stormTracks || overlays.lightning,
     });
 
   const isTopBarLoading = timelineLoading || Boolean(level2Status) || radarQuality === 'loading';
@@ -1090,6 +1147,8 @@ export default function App() {
         onChangeSatelliteMode={handleChangeSatelliteMode}
         isobarsEnabled={isobarsEnabled}
         onToggleIsobars={() => setIsobarsEnabled((v) => !v)}
+        tempEnabled={tempEnabled}
+        onToggleTemp={() => setTempEnabled((v) => !v)}
         wavesEnabled={wavesEnabled}
         onToggleWaves={() => setWavesEnabled((v) => !v)}
         colorSchemePref={themePrefs.colorSchemePref}
@@ -1160,6 +1219,7 @@ export default function App() {
             windEnabled={windEnabled}
             windAltitude={windAltitude}
             isobarsEnabled={isobarsEnabled}
+            tempEnabled={tempEnabled}
             wavesEnabled={wavesEnabled}
             units={themePrefs.units}
             liquidFlow={liquidFlow}
@@ -1275,10 +1335,12 @@ export default function App() {
         </div>
 
         <ActiveOverlayPills
+          tempEnabled={tempEnabled}
           wavesEnabled={wavesEnabled}
           units={themePrefs.units}
           overlays={overlays}
           stormTracksBundle={stormTracksBundle}
+          onHideTemp={() => setTempEnabled(false)}
           onHideWaves={() => setWavesEnabled(false)}
           onHideStormTracks={() => setOverlays((o) => ({ ...o, stormTracks: false }))}
           onHideLightning={() => setOverlays((o) => ({ ...o, lightning: false }))}
@@ -1326,6 +1388,8 @@ export default function App() {
             onChangeWindAltitude={handleChangeWindAltitude}
             isobarsEnabled={isobarsEnabled}
             onToggleIsobars={() => setIsobarsEnabled((v) => !v)}
+            tempEnabled={tempEnabled}
+            onToggleTemp={() => setTempEnabled((v) => !v)}
             wavesEnabled={wavesEnabled}
             onToggleWaves={() => setWavesEnabled((v) => !v)}
             measureMode={tripClip.measureMode}
