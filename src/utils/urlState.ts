@@ -31,6 +31,7 @@ export interface ParsedUrlState {
   windAltitude?: WindAltitude;
   isobarsEnabled?: boolean;
   wavesEnabled?: boolean;
+  tempEnabled?: boolean;
   futureEnabled?: boolean;
   nwsAlerts?: boolean;
   satellite?: SatelliteMode;
@@ -72,6 +73,7 @@ export interface ShareableAppState {
   windAltitude: WindAltitude;
   isobarsEnabled: boolean;
   wavesEnabled: boolean;
+  tempEnabled: boolean;
   futureEnabled: boolean;
   overlays: OverlayState;
   compositeMode: CompositeMode;
@@ -291,6 +293,9 @@ function parseOverlayParams(params: URLSearchParams, out: ParsedUrlState): void 
   applyBoolField(params, 'waves', out, (v) => {
     out.wavesEnabled = v;
   });
+  applyBoolField(params, 'temp', out, (v) => {
+    out.tempEnabled = v;
+  });
   applyBoolField(params, 'f', out, (v) => {
     out.futureEnabled = v;
   });
@@ -498,6 +503,7 @@ function appendOverlayParams(parts: string[], state: ShareableAppState): void {
   if (state.windEnabled) parts.push(`wind=${state.windAltitude}`);
   if (state.isobarsEnabled) parts.push('iso=1');
   if (state.wavesEnabled) parts.push('waves=1');
+  if (state.tempEnabled) parts.push('temp=1');
   if (state.futureEnabled) parts.push('f=1');
   if (!state.overlays.nwsAlerts) parts.push('alerts=0');
   if (state.overlays.satellite !== 'off') parts.push(`sat=${state.overlays.satellite}`);

@@ -56,6 +56,8 @@ interface TopBarProps {
   onChangeSatelliteMode: (mode: SatelliteMode) => void;
   isobarsEnabled: boolean;
   onToggleIsobars: () => void;
+  tempEnabled: boolean;
+  onToggleTemp: () => void;
   wavesEnabled: boolean;
   onToggleWaves: () => void;
   colorSchemePref: ColorSchemePreference;
@@ -138,6 +140,8 @@ export function TopBar(props: TopBarProps) {
     onChangeSatelliteMode,
     isobarsEnabled,
     onToggleIsobars,
+    tempEnabled,
+    onToggleTemp,
     wavesEnabled,
     onToggleWaves,
     colorSchemePref,
@@ -204,6 +208,8 @@ export function TopBar(props: TopBarProps) {
         onCycleWindAltitude={onCycleWindAltitude}
         isobarsEnabled={isobarsEnabled}
         onToggleIsobars={onToggleIsobars}
+        tempEnabled={tempEnabled}
+        onToggleTemp={onToggleTemp}
         wavesEnabled={wavesEnabled}
         onToggleWaves={onToggleWaves}
         alertsCount={alertsCount}
@@ -268,6 +274,8 @@ export function TopBar(props: TopBarProps) {
         onToggleStormTracks={onToggleStormTracks}
         lightningEnabled={lightningEnabled}
         onToggleLightning={onToggleLightning}
+        tempEnabled={tempEnabled}
+        onToggleTemp={onToggleTemp}
         wavesEnabled={wavesEnabled}
         onToggleWaves={onToggleWaves}
         telemetryEnabled={telemetryEnabled}

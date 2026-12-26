@@ -1,7 +1,7 @@
 import { formatWaveHeight } from '../providers/marine';
 import { describeRadarCoverageAt } from '../providers/registry';
 import { WIND_ALTITUDES, formatPressure, formatWindCompass } from '../providers/wind';
-import { formatTempDeg, formatWindSpeedKmh } from '../utils/units';
+import { formatTempDeg, formatTempWithUnit, formatWindSpeedKmh } from '../utils/units';
 import type { CompositeMode, CursorTelemetry, PrecipType, UnitPreferences } from '../types/radar';
 
 interface TelemetryBarProps {
@@ -32,15 +32,17 @@ export function TelemetryBar({
   const hasPressure = telemetry.pressureHpa != null;
   const hasWaves = telemetry.waveHeightM != null;
   const hasBuoy = Boolean(telemetry.buoyId);
+  const hasTemp = telemetry.tempC != null;
 
-  // In default mode, show telemetry when hovering active precipitation OR when Wind / Isobars / Waves / Buoy is active
+  // In default mode, show telemetry when hovering active precipitation OR when Wind / Isobars / Temp / Waves / Buoy is active
   if (
     !proMode &&
     telemetry.compositeDbz == null &&
     !hasWind &&
     !hasPressure &&
     !hasWaves &&
-    !hasBuoy
+    !hasBuoy &&
+    !hasTemp
   ) {
     return null;
   }
@@ -80,6 +82,7 @@ export function TelemetryBar({
       : null;
 
   const pressureReadout = hasPressure ? formatPressure(telemetry.pressureHpa!, units) : null;
+  const tempReadout = hasTemp ? `Temp ${formatTempWithUnit(telemetry.tempC!, units)}` : null;
 
   const buoyReadout = hasBuoy
     ? (() => {
@@ -151,6 +154,7 @@ export function TelemetryBar({
         </span>
         <span>Beam {beamStr} AGL</span>
         {windReadout && <span className="tel-wind">{windReadout}</span>}
+        {tempReadout && <span className="tel-temp">{tempReadout}</span>}
         {buoyReadout && <span className="tel-buoy">{buoyReadout}</span>}
         {waveReadout && <span className="tel-waves">{waveReadout}</span>}
         {pressureReadout && <span className="tel-pressure">{pressureReadout}</span>}
@@ -209,6 +213,14 @@ export function TelemetryBar({
           title="Bulk 0–9 km vector vertical wind shear between Surface (10 m) and Jet Stream (250 hPa)"
         >
           {shearReadout}
+        </span>
+      )}
+      {tempReadout && (
+        <span
+          className="tel-temp"
+          title="2 m Surface Air Temperature (Open-Meteo high-resolution local model)"
+        >
+          {tempReadout}
         </span>
       )}
       {buoyReadout && (

@@ -44,6 +44,7 @@ export interface UseTripAndClipOptions {
   view3D: boolean;
   satelliteMode: SatelliteMode;
   windEnabled: boolean;
+  tempEnabled: boolean;
   wavesEnabled: boolean;
   resolvedTheme: ResolvedTheme;
   onCloseLocationInspector: () => void;
@@ -124,6 +125,7 @@ function buildClipHudSnapshot(params: {
   view3D: boolean;
   satelliteMode: SatelliteMode;
   windEnabled: boolean;
+  tempEnabled: boolean;
   wavesEnabled: boolean;
   resolvedTheme: ResolvedTheme;
 }): Omit<ClipHudState, 'includeHud'> {
@@ -139,6 +141,7 @@ function buildClipHudSnapshot(params: {
   if (params.view3D) subParts.push('3D Globe');
   if (params.satelliteMode !== 'off') subParts.push('Satellite');
   if (params.windEnabled) subParts.push('Wind Flow');
+  if (params.tempEnabled) subParts.push('Surface Temp');
   if (params.wavesEnabled) subParts.push('Waves');
   if (params.isSingleWsr && params.selectedStation) {
     subParts.push(`${params.selectedElevationDeg.toFixed(1)}° Tilt`);
@@ -198,6 +201,7 @@ export function useTripAndClip({
   view3D,
   satelliteMode,
   windEnabled,
+  tempEnabled,
   wavesEnabled,
   resolvedTheme,
   onCloseLocationInspector,
@@ -245,6 +249,7 @@ export function useTripAndClip({
       view3D,
       satelliteMode,
       windEnabled,
+      tempEnabled,
       wavesEnabled,
       resolvedTheme,
     });
@@ -258,6 +263,7 @@ export function useTripAndClip({
     view3D,
     satelliteMode,
     windEnabled,
+    tempEnabled,
     wavesEnabled,
     resolvedTheme,
   ]);

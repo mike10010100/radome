@@ -15,6 +15,7 @@ function makeDefaultState(overrides: Partial<ShareableAppState> = {}): Shareable
     windAltitude: '10m',
     isobarsEnabled: false,
     wavesEnabled: false,
+    tempEnabled: false,
     futureEnabled: false,
     overlays: {
       satellite: 'off',
@@ -55,6 +56,7 @@ describe('URL hash state parsing and serialization', () => {
       view3D: true,
       proMode: true,
       wavesEnabled: true,
+      tempEnabled: true,
       isobarsEnabled: true,
       windEnabled: true,
       windAltitude: 'stacked',
@@ -71,12 +73,14 @@ describe('URL hash state parsing and serialization', () => {
     expect(hash).toContain('nerd=1');
     expect(hash).not.toContain('pro=1');
     expect(hash).toContain('waves=1');
+    expect(hash).toContain('temp=1');
     expect(hash).toContain('dome=KTLX');
 
     const parsed = parseUrlHash(hash);
     expect(parsed.hasAnyParam).toBe(true);
     expect(parsed.proMode).toBe(true);
     expect(parsed.wavesEnabled).toBe(true);
+    expect(parsed.tempEnabled).toBe(true);
     expect(parsed.isobarsEnabled).toBe(true);
     expect(parsed.windEnabled).toBe(true);
     expect(parsed.windAltitude).toBe('stacked');

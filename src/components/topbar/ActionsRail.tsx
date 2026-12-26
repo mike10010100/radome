@@ -14,6 +14,7 @@ import {
   Radar,
   Settings2,
   SlidersHorizontal,
+  Thermometer,
   Waves,
   Wind,
 } from 'lucide-react';
@@ -32,6 +33,8 @@ interface ActionsRailProps {
   onCycleWindAltitude: () => void;
   isobarsEnabled: boolean;
   onToggleIsobars: () => void;
+  tempEnabled: boolean;
+  onToggleTemp: () => void;
   wavesEnabled: boolean;
   onToggleWaves: () => void;
   alertsCount: number;
@@ -244,6 +247,8 @@ function RailLayerButtons(props: {
   onCycleWindAltitude: () => void;
   isobarsEnabled: boolean;
   onToggleIsobars: () => void;
+  tempEnabled: boolean;
+  onToggleTemp: () => void;
   wavesEnabled: boolean;
   onToggleWaves: () => void;
   alertsCount: number;
@@ -269,6 +274,8 @@ function RailLayerButtons(props: {
     onCycleWindAltitude,
     isobarsEnabled,
     onToggleIsobars,
+    tempEnabled,
+    onToggleTemp,
     wavesEnabled,
     onToggleWaves,
     alertsCount,
@@ -296,6 +303,17 @@ function RailLayerButtons(props: {
         onToggleWind={onToggleWind}
         onCycleWindAltitude={onCycleWindAltitude}
       />
+
+      <button
+        type="button"
+        className={`action-btn temp-btn action-item-temp ${tempEnabled ? 'is-on' : ''}`}
+        onClick={onToggleTemp}
+        aria-pressed={tempEnabled}
+        title="Toggle live 2 m Surface Temperature Gradient & local microclimate labels (E)"
+      >
+        <Thermometer size={15} aria-hidden="true" />
+        <span className="action-label">Temp</span>
+      </button>
 
       <button
         type="button"
@@ -393,6 +411,8 @@ export function ActionsRail(props: ActionsRailProps) {
     onCycleWindAltitude,
     isobarsEnabled,
     onToggleIsobars,
+    tempEnabled,
+    onToggleTemp,
     wavesEnabled,
     onToggleWaves,
     alertsCount,
@@ -509,6 +529,8 @@ export function ActionsRail(props: ActionsRailProps) {
               onCycleWindAltitude={onCycleWindAltitude}
               isobarsEnabled={isobarsEnabled}
               onToggleIsobars={onToggleIsobars}
+              tempEnabled={tempEnabled}
+              onToggleTemp={onToggleTemp}
               wavesEnabled={wavesEnabled}
               onToggleWaves={onToggleWaves}
               alertsCount={alertsCount}

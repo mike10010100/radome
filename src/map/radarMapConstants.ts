@@ -67,6 +67,7 @@ export interface RadarMapProps {
   windAltitude: WindAltitude;
   isobarsEnabled: boolean;
   wavesEnabled: boolean;
+  tempEnabled: boolean;
   units: UnitPreferences;
   liquidFlow: boolean;
   minDbz: number;
@@ -191,6 +192,8 @@ export const SWELL_ARROW_IMG_LIGHT = 'baric-swell-arrow-light';
 export const BUOYS_SOURCE = 'baric-buoys-src';
 export const BUOYS_DOT = 'baric-buoys-dot';
 export const BUOYS_LABEL = 'baric-buoys-label';
+export const TEMP_LABELS_SOURCE = 'baric-temp-labels-src';
+export const TEMP_LABELS_LAYER = 'baric-temp-labels-layer';
 export const TDWR_SOURCE = 'baric-tdwr-src';
 export const TDWR_LAYER = 'baric-tdwr-layer';
 export const SPC_SOURCE = 'baric-spc-src';

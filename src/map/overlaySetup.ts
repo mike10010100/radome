@@ -3,11 +3,19 @@ import type { PolarRadarLayer } from '../nexrad/PolarRadarLayer';
 import type { VolumetricRadarLayer } from '../nexrad/VolumetricRadarLayer';
 import type { IsobarGeoJsonBundle } from '../providers/isobars';
 import { buildBuoysGeoJson, buildSwellArrowsGeoJson } from '../providers/marine';
-import type { BuoyObservation, MarineGrid, ResolvedTheme, UnitPreferences } from '../types/radar';
+import { buildTempLabelsGeoJson } from '../providers/temperature';
+import type {
+  BuoyObservation,
+  MarineGrid,
+  ResolvedTheme,
+  TemperatureGrid,
+  UnitPreferences,
+} from '../types/radar';
 import type { GpuRadarLayer } from './GpuRadarLayer';
 import type { GpuSatelliteLayer } from './GpuSatelliteLayer';
 import type { StormColumns3DLayer } from './StormColumns3DLayer';
 import type { StormReliefLayer } from './StormReliefLayer';
+import type { TemperatureLayer } from './TemperatureLayer';
 import type { WaveHeightLayer } from './WaveHeightLayer';
 import type { WindParticleLayer } from './WindParticleLayer';
 import {
@@ -67,6 +75,8 @@ import {
   SWELL_ARROWS_SOURCE,
   SWELL_ARROW_IMG_DARK,
   SWELL_ARROW_IMG_LIGHT,
+  TEMP_LABELS_LAYER,
+  TEMP_LABELS_SOURCE,
   TRIP_LINE_CASING,
   TRIP_LINE_LAYER,
   TRIP_LINE_SOURCE,
@@ -79,6 +89,7 @@ import {
 } from './radarMapConstants';
 
 export interface OverlayCustomLayers {
+  tempLayer: TemperatureLayer;
   waveLayer: WaveHeightLayer;
   gpuSatLayer: GpuSatelliteLayer;
   gpuLayer: GpuRadarLayer;
@@ -100,6 +111,7 @@ export function setupOverlayLayers(
 ): void {
   registerSwellArrowImages(map);
   setupCustomWebGlAndSwellLayers(map, anchor, layers, theme);
+  setupTempLabelsLayer(map, anchor, theme);
   setupIsobarAndCenterLayers(map, anchor, theme, units);
   setupAlertAndStormTrackLayers(map, anchor, theme);
   setupStationAndMarkerLayers(map, theme);
@@ -112,8 +124,13 @@ function setupCustomWebGlAndSwellLayers(
   layers: OverlayCustomLayers,
   theme: ResolvedTheme,
 ): void {
-  // 1. GPU Marine Significant Wave Height Layer (sits on water beneath coastlines, clouds, radar & labels)
+  // 1a. GPU Surface 2 m Temperature Gradient Layer (beneath coastlines, waves, clouds, radar & labels)
   const waveBefore = map.getLayer('baric-coastline') ? 'baric-coastline' : anchor;
+  if (!map.getLayer(layers.tempLayer.id)) {
+    map.addLayer(layers.tempLayer, waveBefore);
+  }
+
+  // 1b. GPU Marine Significant Wave Height Layer (sits on water beneath coastlines, clouds, radar & labels)
   if (!map.getLayer(layers.waveLayer.id)) {
     map.addLayer(layers.waveLayer, waveBefore);
   }
@@ -181,6 +198,54 @@ function setupCustomWebGlAndSwellLayers(
   if (!map.getLayer(layers.volumetricLayer.id)) {
     map.addLayer(layers.volumetricLayer);
   }
+}
+
+function findFirstSymbolLayerId(
+  map: maplibregl.Map,
+  fallback: string | undefined,
+): string | undefined {
+  const layers = map.getStyle()?.layers;
+  if (!layers) return fallback;
+  const firstSymbol = layers.find((l) => l.type === 'symbol');
+  return firstSymbol?.id ?? fallback;
+}
+
+function setupTempLabelsLayer(
+  map: maplibregl.Map,
+  anchor: string | undefined,
+  theme: ResolvedTheme,
+): void {
+  if (map.getSource(TEMP_LABELS_SOURCE)) return;
+  const isDark = theme === 'dark';
+  const beforeSymbol = findFirstSymbolLayerId(map, anchor);
+  map.addSource(TEMP_LABELS_SOURCE, { type: 'geojson', data: EMPTY_FC });
+  map.addLayer(
+    {
+      id: TEMP_LABELS_LAYER,
+      type: 'symbol',
+      source: TEMP_LABELS_SOURCE,
+      layout: {
+        visibility: 'none',
+        'text-field': ['get', 'label'],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 3, 10.5, 7, 12, 10, 13],
+        'text-allow-overlap': false,
+        'text-padding': 42,
+        'symbol-avoid-edges': true,
+      },
+      paint: {
+        'text-color': [
+          'case',
+          ['==', ['get', 'freezing'], 1],
+          isDark ? '#bae6fd' : '#0369a1',
+          isDark ? '#fff7ed' : '#0f172a',
+        ],
+        'text-halo-color': isDark ? 'rgba(6, 13, 26, 0.92)' : 'rgba(255, 255, 255, 0.96)',
+        'text-halo-width': 2.2,
+      },
+    },
+    beforeSymbol,
+  );
 }
 
 function setupIsobarAndCenterLayers(
@@ -1176,5 +1241,22 @@ export function applyBuoysToMap(
   }
   if (map.getLayer(BUOYS_LABEL)) {
     map.setLayoutProperty(BUOYS_LABEL, 'visibility', vis);
+  }
+}
+
+export function applyTempLabelsToMap(
+  map: maplibregl.Map,
+  grid: TemperatureGrid | null,
+  hourFloat: number,
+  units: UnitPreferences,
+  visible: boolean,
+): void {
+  const src = map.getSource<maplibregl.GeoJSONSource>(TEMP_LABELS_SOURCE);
+  const hasGrid = Boolean(visible && grid?.hasData);
+  if (src) {
+    void src.setData(hasGrid ? buildTempLabelsGeoJson(grid, hourFloat, units) : EMPTY_FC);
+  }
+  if (map.getLayer(TEMP_LABELS_LAYER)) {
+    map.setLayoutProperty(TEMP_LABELS_LAYER, 'visibility', hasGrid ? 'visible' : 'none');
   }
 }

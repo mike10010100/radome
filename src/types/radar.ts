@@ -120,6 +120,23 @@ export interface MarineGrid {
   fetchedAtMs: number;
 }
 
+export interface TemperatureGrid {
+  /** Continuous longitude bounds (east may exceed 180 across the Antimeridian) */
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+  cols: number;
+  rows: number;
+  hours: number;
+  /** Flattened [hour * rows * cols + row * cols + col], 2 m surface temperature in °C */
+  tempC: Float32Array;
+  minTempC: number;
+  maxTempC: number;
+  hasData: boolean;
+  fetchedAtMs: number;
+}
+
 export interface BuoyObservation {
   id: string;
   lat: number;
@@ -268,6 +285,8 @@ export interface CursorTelemetry {
   swellHeightM?: number | null;
   buoyId?: string | null;
   buoyWaterTempC?: number | null;
+  /** Surface 2 m air temperature (°C) when Surface Temperature overlay is active */
+  tempC?: number | null;
 }
 
 export interface WeatherAlertFeature {

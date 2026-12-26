@@ -37,6 +37,8 @@ interface ProDockProps {
   onChangeWindAltitude: (alt: WindAltitude) => void;
   isobarsEnabled: boolean;
   onToggleIsobars: () => void;
+  tempEnabled: boolean;
+  onToggleTemp: () => void;
   wavesEnabled: boolean;
   onToggleWaves: () => void;
   measureMode: boolean;
@@ -145,6 +147,8 @@ export function ProDock(props: ProDockProps) {
     onChangeWindAltitude,
     isobarsEnabled,
     onToggleIsobars,
+    tempEnabled,
+    onToggleTemp,
     wavesEnabled,
     onToggleWaves,
     measureMode,
@@ -411,6 +415,8 @@ export function ProDock(props: ProDockProps) {
         onChangeWindAltitude={onChangeWindAltitude}
         isobarsEnabled={isobarsEnabled}
         onToggleIsobars={onToggleIsobars}
+        tempEnabled={tempEnabled}
+        onToggleTemp={onToggleTemp}
         wavesEnabled={wavesEnabled}
         onToggleWaves={onToggleWaves}
         measureMode={measureMode}
