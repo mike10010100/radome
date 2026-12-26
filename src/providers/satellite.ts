@@ -159,7 +159,7 @@ export const SATELLITE_LAYERS: Record<ActiveSatelliteMode, SatelliteLayerSpec> =
     shortLabel: 'Night Fog',
     chipLabel: 'Fog',
     description:
-      'Pro RGB separating low stratus & valley fog (aqua-teal) from mid clouds (green) and high ice (red-magenta)',
+      'Meteorologist RGB separating low stratus & valley fog (aqua-teal) from mid clouds (green) and high ice (red-magenta)',
     attribution: 'NOAA GOES-19/18 · JMA Himawari-9 · SSEC',
     opacity: 0.82,
     maxzoom: 7,
@@ -171,7 +171,7 @@ export const SATELLITE_LAYERS: Record<ActiveSatelliteMode, SatelliteLayerSpec> =
     shortLabel: 'Convection',
     chipLabel: 'Conv',
     description:
-      'Pro daytime RGB lighting up severe updrafts and small-ice overshooting tops in vivid yellow-orange',
+      'Daytime RGB lighting up severe updrafts and small-ice overshooting tops in vivid yellow-orange',
     attribution: 'NOAA GOES-19/18 · JMA Himawari-9 · SSEC',
     opacity: 0.84,
     maxzoom: 7,
@@ -183,7 +183,7 @@ export const SATELLITE_LAYERS: Record<ActiveSatelliteMode, SatelliteLayerSpec> =
     shortLabel: 'Fire/Smoke',
     chipLabel: 'Fire',
     description:
-      'Pro shortwave-IR RGB highlighting active wildfire & thermal hotspots in glowing red-yellow through smoke',
+      'Shortwave-IR RGB highlighting active wildfire & thermal hotspots in glowing red-yellow through smoke',
     attribution: 'NOAA GOES-19/18 · JMA Himawari-9 · SSEC',
     opacity: 0.88,
     maxzoom: 7,
@@ -195,7 +195,7 @@ export const SATELLITE_LAYERS: Record<ActiveSatelliteMode, SatelliteLayerSpec> =
     shortLabel: 'Air Mass',
     chipLabel: 'Air',
     description:
-      'Pro synoptic RGB revealing jet streaks, stratospheric PV intrusions (orange-red) & polar vs tropical air',
+      'Synoptic RGB revealing jet streaks, stratospheric PV intrusions (orange-red) & polar vs tropical air',
     attribution: 'NOAA GOES-19/18 · JMA Himawari-9 · SSEC',
     opacity: 0.76,
     maxzoom: 7,
