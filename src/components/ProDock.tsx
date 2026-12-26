@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Box,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Cloud,
   Columns2,
   Compass,
@@ -19,6 +20,7 @@ import {
   RotateCcw,
   Ruler,
   Scissors,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Target,
@@ -28,6 +30,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { RADAR_PALETTES, buildGradientCss, getMomentColorSpec } from '../data/palettes';
+import { haversineKm } from '../data/stations';
 import { getUniqueElevations } from '../nexrad/level2Parser';
 import type { Level2ScanRef } from '../nexrad/s3Client';
 import { SATELLITE_LAYERS } from '../providers/satellite';
@@ -42,6 +45,7 @@ import type {
   SingleSiteProduct,
   StormMotionVector,
   TdwrProduct,
+  UnitsSystem,
   WindAltitude,
 } from '../types/radar';
 
@@ -75,6 +79,8 @@ interface ProDockProps {
   stormBloom: boolean;
   onToggleStormBloom: () => void;
   stations: RadarStation[];
+  mapCenter: [number, number];
+  units: UnitsSystem;
   selectedStation: RadarStation | null;
   onSelectStation: (station: RadarStation | null) => void;
   level2Volume: Level2Volume | null;
@@ -120,10 +126,24 @@ const COMPOSITE_OPTIONS: Array<{ id: CompositeMode; label: string; sub: string }
   { id: 'japan-jma', label: 'Japan (JMA 250m)', sub: 'High-Res 5-min Nowcast' },
 ];
 
-const QUICK_DOMES = ['KLOT', 'KTLX', 'KOKX', 'KBOX', 'KHGX', 'TORD'];
-
 const ALL_MOMENTS: SingleSiteProduct[] = ['REF', 'VEL', 'SRV', 'RHO', 'ZDR', 'SW', 'PHI'];
 const COMPACT_MOMENTS: SingleSiteProduct[] = ['REF', 'VEL', 'SRV', 'RHO'];
+
+function formatStationDist(km: number, units: UnitsSystem): string {
+  if (!Number.isFinite(km)) return '';
+  if (units === 'imperial') {
+    const mi = km * 0.621371;
+    return mi < 10 ? `${mi.toFixed(1)} mi` : `${Math.round(mi)} mi`;
+  }
+  return km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
+}
+
+function getRdaStatusTone(status?: string): 'ok' | 'warn' | 'unknown' {
+  if (!status) return 'unknown';
+  const norm = status.toLowerCase();
+  if (norm === 'operate' || norm.includes('on-line') || norm.includes('online')) return 'ok';
+  return 'warn';
+}
 
 export function ProDock(props: ProDockProps) {
   const {
@@ -156,6 +176,8 @@ export function ProDock(props: ProDockProps) {
     stormBloom,
     onToggleStormBloom,
     stations,
+    mapCenter,
+    units,
     selectedStation,
     onSelectStation,
     level2Volume,
@@ -198,6 +220,65 @@ export function ProDock(props: ProDockProps) {
     left: false,
     right: false,
   });
+  const [stationQuery, setStationQuery] = useState('');
+  const [stationTypeFilter, setStationTypeFilter] = useState<'all' | 'WSR-88D' | 'TDWR'>('all');
+  const [stationSort, setStationSort] = useState<'nearest' | 'az'>('nearest');
+  const [stationBrowserOpen, setStationBrowserOpen] = useState(false);
+
+  const stationsWithDist = useMemo(() => {
+    const [centerLon, centerLat] = mapCenter;
+    return stations.map((s) => ({
+      station: s,
+      distKm: haversineKm(centerLat, centerLon, s.lat, s.lon),
+    }));
+  }, [stations, mapCenter]);
+
+  const nearestDomes = useMemo(() => {
+    return [...stationsWithDist]
+      .sort((a, b) => a.distKm - b.distKm)
+      .slice(0, 6);
+  }, [stationsWithDist]);
+
+  const stationTypeCounts = useMemo(() => {
+    let wsr = 0;
+    let tdwr = 0;
+    for (const s of stations) {
+      if (s.stationType === 'TDWR') tdwr++;
+      else wsr++;
+    }
+    return { all: stations.length, wsr, tdwr };
+  }, [stations]);
+
+  const filteredStations = useMemo(() => {
+    const q = stationQuery.trim().toLowerCase();
+    const list = stationsWithDist.filter(({ station }) => {
+      if (stationTypeFilter !== 'all' && station.stationType !== stationTypeFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        station.id.toLowerCase().includes(q) ||
+        station.name.toLowerCase().includes(q) ||
+        station.state.toLowerCase().includes(q) ||
+        station.stationType.toLowerCase().includes(q) ||
+        `${station.name} ${station.state}`.toLowerCase().includes(q)
+      );
+    });
+    if (stationSort === 'az') {
+      list.sort((a, b) => a.station.id.localeCompare(b.station.id));
+    } else {
+      list.sort((a, b) => a.distKm - b.distKm);
+    }
+    return list;
+  }, [stationsWithDist, stationQuery, stationTypeFilter, stationSort]);
+
+  const showingStationBrowser = stationBrowserOpen || stationQuery.trim().length > 0;
+
+  const commitPickStation = (st: RadarStation) => {
+    onSelectStation(st);
+    setStationQuery('');
+    setStationBrowserOpen(false);
+  };
 
   useEffect(() => {
     const el = dbzSliderRef.current;
@@ -478,42 +559,197 @@ export function ProDock(props: ProDockProps) {
             <Radio size={14} aria-hidden="true" />
             Single-Site Raw Radar
           </span>
-          {selectedStation && (
-            <button
-              type="button"
-              className="text-action-btn"
-              onClick={() => onSelectStation(null)}
-            >
-              <X size={13} aria-hidden="true" /> Exit Dome
-            </button>
+          {selectedStation ? (
+            <div className="pro-section-actions">
+              <button
+                type="button"
+                className="text-action-btn"
+                onClick={() => setStationBrowserOpen((v) => !v)}
+                aria-expanded={showingStationBrowser}
+              >
+                {showingStationBrowser ? 'Done' : 'Switch'}
+              </button>
+              <button
+                type="button"
+                className="text-action-btn"
+                onClick={() => {
+                  setStationBrowserOpen(false);
+                  setStationQuery('');
+                  onSelectStation(null);
+                }}
+              >
+                <X size={13} aria-hidden="true" /> Exit
+              </button>
+            </div>
+          ) : (
+            <span className="micro-badge">{stations.length} US Domes</span>
           )}
         </div>
 
-        {!selectedStation ? (
-          <div className="dome-empty">
-            <p className="pro-hint">
-              Tap or click any dome on the map (cyan = WSR-88D Level II, violet = FAA TDWR) or
-              inspect a live site:
-            </p>
-            <div className="chip-row">
-              {QUICK_DOMES.map((code) => {
-                const st = stations.find((s) => s.id === code);
-                if (!st) return null;
-                return (
+        {(!selectedStation || showingStationBrowser) && (
+          <div className="dome-browser-wrap">
+            <div className="dome-search-row">
+              <div className="dome-search-box">
+                <Search size={13} className="dome-search-icon" aria-hidden="true" />
+                <input
+                  id="nerd-station-search"
+                  name="radar-station-filter"
+                  type="search"
+                  className="dome-search-input"
+                  value={stationQuery}
+                  onChange={(e) => setStationQuery(e.target.value)}
+                  placeholder={`Search ${stations.length} radars (KMLB, Miami)…`}
+                  aria-label={`Search all ${stations.length} US NEXRAD and TDWR radar domes`}
+                  autoComplete="off"
+                />
+                {stationQuery && (
                   <button
-                    key={code}
                     type="button"
-                    className={`dome-chip ${st.stationType === 'TDWR' ? 'is-tdwr' : ''}`}
-                    onClick={() => onSelectStation(st)}
-                    title={`${st.name}${st.state ? `, ${st.state}` : ''} (${st.stationType})`}
+                    className="icon-mini-btn"
+                    onClick={() => setStationQuery('')}
+                    aria-label="Clear radar filter"
                   >
-                    {code}
+                    <X size={12} aria-hidden="true" />
                   </button>
-                );
-              })}
+                )}
+              </div>
+              {!selectedStation && (
+                <button
+                  type="button"
+                  className={`dome-browse-toggle ${showingStationBrowser ? 'is-open' : ''}`}
+                  onClick={() => {
+                    if (showingStationBrowser) {
+                      setStationBrowserOpen(false);
+                      setStationQuery('');
+                    } else {
+                      setStationBrowserOpen(true);
+                    }
+                  }}
+                  aria-expanded={showingStationBrowser}
+                  title={`Browse all ${stations.length} US WSR-88D & FAA TDWR stations`}
+                >
+                  <span>{showingStationBrowser ? 'Hide List' : 'All'}</span>
+                  {showingStationBrowser ? (
+                    <ChevronUp size={13} aria-hidden="true" />
+                  ) : (
+                    <ChevronDown size={13} aria-hidden="true" />
+                  )}
+                </button>
+              )}
             </div>
+
+            {showingStationBrowser ? (
+              <div className="dome-directory">
+                <div className="dome-dir-toolbar">
+                  <div className="dome-type-pills" role="group" aria-label="Filter radar station type">
+                    <button
+                      type="button"
+                      className={`dome-filter-pill ${stationTypeFilter === 'all' ? 'is-active' : ''}`}
+                      aria-pressed={stationTypeFilter === 'all'}
+                      onClick={() => setStationTypeFilter('all')}
+                    >
+                      All ({stationTypeCounts.all})
+                    </button>
+                    <button
+                      type="button"
+                      className={`dome-filter-pill ${stationTypeFilter === 'WSR-88D' ? 'is-active' : ''}`}
+                      aria-pressed={stationTypeFilter === 'WSR-88D'}
+                      onClick={() => setStationTypeFilter('WSR-88D')}
+                    >
+                      WSR ({stationTypeCounts.wsr})
+                    </button>
+                    <button
+                      type="button"
+                      className={`dome-filter-pill is-tdwr ${stationTypeFilter === 'TDWR' ? 'is-active' : ''}`}
+                      aria-pressed={stationTypeFilter === 'TDWR'}
+                      onClick={() => setStationTypeFilter('TDWR')}
+                    >
+                      TDWR ({stationTypeCounts.tdwr})
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="dome-sort-btn"
+                    onClick={() => setStationSort((s) => (s === 'nearest' ? 'az' : 'nearest'))}
+                    title="Toggle sort order between Nearest to map center and A–Z callsign"
+                  >
+                    {stationSort === 'nearest' ? 'Nearest' : 'A–Z'}
+                  </button>
+                </div>
+
+                {filteredStations.length === 0 ? (
+                  <p className="dome-dir-empty">
+                    No US radar stations match “{stationQuery.trim()}”.
+                  </p>
+                ) : (
+                  <ul className="dome-dir-list" aria-label="US single-site radar stations">
+                    {filteredStations.map(({ station: st, distKm }) => {
+                      const tone = getRdaStatusTone(st.rdaStatus);
+                      const isCurrent = selectedStation?.id === st.id;
+                      return (
+                        <li key={st.id}>
+                          <button
+                            type="button"
+                            className={`dome-dir-row ${isCurrent ? 'is-current' : ''} ${
+                              st.stationType === 'TDWR' ? 'is-tdwr' : ''
+                            }`}
+                            onClick={() => commitPickStation(st)}
+                          >
+                            <span
+                              className={`dome-status-dot is-${tone}`}
+                              title={st.rdaStatus ? `RDA status: ${st.rdaStatus}` : 'Status live'}
+                              aria-hidden="true"
+                            />
+                            <span className="dome-dir-code">{st.id}</span>
+                            <span className="dome-dir-name">
+                              {st.name}
+                              {st.state ? `, ${st.state}` : ''}
+                            </span>
+                            {st.stationType === 'TDWR' && (
+                              <span className="dome-dir-type">TDWR</span>
+                            )}
+                            <span className="dome-dir-dist">
+                              {formatStationDist(distKm, units)}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            ) : (
+              <div className="dome-empty">
+                <div className="dome-nearest-label">Nearest to map view</div>
+                <div className="chip-row">
+                  {nearestDomes.map(({ station: st, distKm }) => {
+                    const tone = getRdaStatusTone(st.rdaStatus);
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        className={`dome-chip ${st.stationType === 'TDWR' ? 'is-tdwr' : ''}`}
+                        onClick={() => commitPickStation(st)}
+                        title={`${st.name}${st.state ? `, ${st.state}` : ''} (${st.stationType}) — ${formatStationDist(distKm, units)} away`}
+                      >
+                        <span className={`dome-status-dot is-${tone}`} aria-hidden="true" />
+                        <span>{st.id}</span>
+                        <span className="dome-chip-dist">
+                          {formatStationDist(distKm, units)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="pro-hint">
+                  Or tap any dome on the map (cyan = WSR-88D Level II, violet = FAA TDWR).
+                </p>
+              </div>
+            )}
           </div>
-        ) : (
+        )}
+
+        {selectedStation && (
           <div className="station-active-box">
             <div className="station-title-row">
               <div>
