@@ -57,7 +57,8 @@ export const FALLBACK_STATIONS: RadarStation[] = [
   { id: 'TJUA', name: 'San Juan', state: 'PR', country: 'US', lat: 18.1156, lon: -66.0781, elevationM: 851, stationType: 'WSR-88D' },
 ];
 
-const CACHE_KEY = 'baric:nws-stations-v1';
+const CACHE_KEY = 'baric:nws-stations-v3';
+const FALLBACK_STATE_BY_ID = new Map(FALLBACK_STATIONS.map((s) => [s.id, s.state]));
 
 interface NwsStationFeature {
   geometry?: { coordinates?: [number, number] };
@@ -146,8 +147,9 @@ export async function loadRadarStations(): Promise<RadarStation[]> {
         if (!id || seen.has(id)) continue;
 
         const rawType = String(props.stationType ?? '').toUpperCase();
-        // Keep WSR-88D and TDWR stations
-        const isTdwr = rawType.includes('TDWR') || (id.startsWith('T') && id !== 'TJUA' && id.length === 4);
+        // Exclude wind profilers / 5-char test-bed IDs (e.g. ROCO2); keep 4-char WSR-88D and TDWR radars
+        if (id.length !== 4 || rawType.includes('PROFILER')) continue;
+        const isTdwr = rawType.includes('TDWR') || (id.startsWith('T') && id !== 'TJUA');
         const isWsr = rawType.includes('WSR') || id.startsWith('K') || id.startsWith('P') || id.startsWith('R') || id === 'TJUA';
         if (!isTdwr && !isWsr) continue;
 
@@ -155,7 +157,7 @@ export async function loadRadarStations(): Promise<RadarStation[]> {
         const rawName = typeof props.name === 'string' ? props.name : id;
         const parts = rawName.split(',');
         const name = parts[0]?.trim() || id;
-        const state = parts[1]?.trim().slice(0, 2) || '';
+        const state = parts[1]?.trim().slice(0, 2) || FALLBACK_STATE_BY_ID.get(id) || '';
         const elevRaw = props.elevation?.value;
         const elevationM = typeof elevRaw === 'number' && Number.isFinite(elevRaw) ? Math.round(elevRaw) : 0;
 

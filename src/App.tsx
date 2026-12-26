@@ -3027,6 +3027,8 @@ export function App() {
           stormBloom={stormBloom}
           onToggleStormBloom={() => setStormBloom((v) => !v)}
           stations={stations}
+          mapCenter={cameraView.center}
+          units={units}
           selectedStation={selectedStation}
           onSelectStation={handleSelectStation}
           level2Volume={level2Volume}
