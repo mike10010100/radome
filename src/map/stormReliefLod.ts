@@ -207,12 +207,7 @@ export function selectStableLodTiles(input: ViewportLodInput): LodTileCoord[] {
   }
 
   const result: LodTileCoord[] = [];
-  const emitSubtree = (
-    z: number,
-    x: number,
-    y: number,
-    anc: CachedTilePresence | null,
-  ) => {
+  const emitSubtree = (z: number, x: number, y: number, anc: CachedTilePresence | null) => {
     if (!tileIntersectsViewport(z, x, y)) return;
 
     const k = tileKey(z, x, y);

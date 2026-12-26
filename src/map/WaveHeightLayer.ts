@@ -391,7 +391,11 @@ export class WaveHeightLayer implements maplibregl.CustomLayerInterface {
     return true;
   }
 
-  private bindSharedUniforms(gl: WebGL2RenderingContext, bundle: WaveProgramBundle, grid: MarineGrid): void {
+  private bindSharedUniforms(
+    gl: WebGL2RenderingContext,
+    bundle: WaveProgramBundle,
+    grid: MarineGrid,
+  ): void {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.waveTex);
     if (bundle.uWaveTex) gl.uniform1i(bundle.uWaveTex, 0);

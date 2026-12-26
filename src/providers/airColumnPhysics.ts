@@ -22,12 +22,7 @@ export interface DryWindowSummary {
 }
 
 export type ColumnPrecipPhase =
-  | 'freezing-rain'
-  | 'sleet'
-  | 'snow'
-  | 'rain'
-  | 'warm-nose-dry'
-  | 'dry';
+  'freezing-rain' | 'sleet' | 'snow' | 'rain' | 'warm-nose-dry' | 'dry';
 
 export interface SoundingMetrics {
   surfaceTempC: number;
@@ -53,11 +48,7 @@ export interface SoundingMetrics {
 }
 
 export type AirColumnHazardKind =
-  | 'freezing-rain'
-  | 'sleet'
-  | 'severe-shear'
-  | 'all-snow'
-  | 'warm-nose-aloft';
+  'freezing-rain' | 'sleet' | 'severe-shear' | 'all-snow' | 'warm-nose-aloft';
 
 export interface AirColumnHazard {
   kind: AirColumnHazardKind;
@@ -559,11 +550,7 @@ export function computeSoundingMetrics(
       precipPhase = 'sleet';
     } else if (surfaceCold && lowerAloftMaxC >= 0.8) {
       precipPhase = 'freezing-rain';
-    } else if (
-      sfc.tempC <= 1.0 &&
-      col.wetBulbC <= 0.5 &&
-      aloft.every((lv) => lv.tempC <= 0.3)
-    ) {
+    } else if (sfc.tempC <= 1.0 && col.wetBulbC <= 0.5 && aloft.every((lv) => lv.tempC <= 0.3)) {
       precipPhase = 'snow';
       slrRatio = estimateSnowRatio(col.levels);
     } else {
@@ -640,9 +627,7 @@ export function analyzeAirColumn24h(
 ): AirColumnAnalysis24h | null {
   if (!airColumn || airColumn.length === 0) return null;
 
-  const hourlyMetrics = airColumn.map((col, idx) =>
-    computeSoundingMetrics(col, hourly[idx], lat),
-  );
+  const hourlyMetrics = airColumn.map((col, idx) => computeSoundingMetrics(col, hourly[idx], lat));
 
   // 1. Freezing-Rain Warm Nose (highest danger priority)
   const fzraIndices: number[] = [];
@@ -772,7 +757,10 @@ export function analyzeAirColumn24h(
   let dryWarmIdx = -1;
   for (let i = 0; i < hourlyMetrics.length; i++) {
     if (hourlyMetrics[i].precipPhase === 'warm-nose-dry') {
-      if (dryWarmIdx < 0 || hourlyMetrics[i].maxAloftTempC > hourlyMetrics[dryWarmIdx].maxAloftTempC) {
+      if (
+        dryWarmIdx < 0 ||
+        hourlyMetrics[i].maxAloftTempC > hourlyMetrics[dryWarmIdx].maxAloftTempC
+      ) {
         dryWarmIdx = i;
       }
     }

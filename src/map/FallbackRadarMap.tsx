@@ -129,9 +129,7 @@ function buildBasemapTileUrl(
     return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_SNPP_CorrectedReflectance_TrueColor/default/default/GoogleMapsCompatible_Level9/${z}/${y}/${x}.jpg`;
   }
   const service =
-    theme === 'light' && basemap === 'vector'
-      ? 'World_Light_Gray_Base'
-      : 'World_Dark_Gray_Base';
+    theme === 'light' && basemap === 'vector' ? 'World_Light_Gray_Base' : 'World_Dark_Gray_Base';
   return `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${service}/MapServer/tile/${z}/${y}/${x}`;
 }
 
@@ -149,10 +147,16 @@ function buildReferenceLabelTileUrl(
   return `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${service}/MapServer/tile/${z}/${y}/${x}`;
 }
 
-function buildFallbackSatTileUrl(mode: OverlayState['satellite'], z: number, x: number, y: number): string | null {
+function buildFallbackSatTileUrl(
+  mode: OverlayState['satellite'],
+  z: number,
+  x: number,
+  y: number,
+): string | null {
   if (mode === 'off') return null;
   if (mode === 'wv') return `https://realearth.ssec.wisc.edu/tiles/globalwv/${z}/${x}/${y}.png`;
-  if (mode === 'vis') return `https://realearth.ssec.wisc.edu/tiles/globalvis-tsp/${z}/${x}/${y}.png`;
+  if (mode === 'vis')
+    return `https://realearth.ssec.wisc.edu/tiles/globalvis-tsp/${z}/${x}/${y}.png`;
   if (mode === 'geocolor') {
     return `https://realearth.ssec.wisc.edu/tiles/G19-ABI-CONUS-geo-color/${z}/${x}/${y}.png`;
   }
@@ -428,9 +432,9 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
   }, [radarTiles, compositeMode, radarTileZ, activeFrame]);
 
   const radarImgEntries = useMemo(() => {
-    void rvManifestTick;
-    if (!activeFrame) return [];
-    const entries: Array<{ key: string; url: string; left: number; top: number; size: number }> = [];
+    if (!activeFrame || rvManifestTick < 0) return [];
+    const entries: Array<{ key: string; url: string; left: number; top: number; size: number }> =
+      [];
     for (const t of radarTiles) {
       const tasks = resolveUpstreamTasks(
         compositeMode,
@@ -845,25 +849,53 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
             </>
           )}
 
-          {measureStart && (() => {
-            const p = projectCoord(measureStart.lat, measureStart.lon);
-            return (
-              <g transform={`translate(${p.x}, ${p.y})`}>
-                <circle r={9} fill={theme === 'dark' ? '#0f172a' : '#ffffff'} stroke="#38bdf8" strokeWidth={2.2} />
-                <text textAnchor="middle" dy="0.35em" fontSize="10" fontWeight="700" fill="#38bdf8">A</text>
-              </g>
-            );
-          })()}
+          {measureStart &&
+            (() => {
+              const p = projectCoord(measureStart.lat, measureStart.lon);
+              return (
+                <g transform={`translate(${p.x}, ${p.y})`}>
+                  <circle
+                    r={9}
+                    fill={theme === 'dark' ? '#0f172a' : '#ffffff'}
+                    stroke="#38bdf8"
+                    strokeWidth={2.2}
+                  />
+                  <text
+                    textAnchor="middle"
+                    dy="0.35em"
+                    fontSize="10"
+                    fontWeight="700"
+                    fill="#38bdf8"
+                  >
+                    A
+                  </text>
+                </g>
+              );
+            })()}
 
-          {measureEnd && (() => {
-            const p = projectCoord(measureEnd.lat, measureEnd.lon);
-            return (
-              <g transform={`translate(${p.x}, ${p.y})`}>
-                <circle r={9} fill={theme === 'dark' ? '#0f172a' : '#ffffff'} stroke="#38bdf8" strokeWidth={2.2} />
-                <text textAnchor="middle" dy="0.35em" fontSize="10" fontWeight="700" fill="#38bdf8">B</text>
-              </g>
-            );
-          })()}
+          {measureEnd &&
+            (() => {
+              const p = projectCoord(measureEnd.lat, measureEnd.lon);
+              return (
+                <g transform={`translate(${p.x}, ${p.y})`}>
+                  <circle
+                    r={9}
+                    fill={theme === 'dark' ? '#0f172a' : '#ffffff'}
+                    stroke="#38bdf8"
+                    strokeWidth={2.2}
+                  />
+                  <text
+                    textAnchor="middle"
+                    dy="0.35em"
+                    fontSize="10"
+                    fontWeight="700"
+                    fill="#38bdf8"
+                  >
+                    B
+                  </text>
+                </g>
+              );
+            })()}
 
           {tripOpen && tripEvaluation && (
             <g pointerEvents="none">
@@ -879,7 +911,9 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
                     <polyline
                       points={pts}
                       fill="none"
-                      stroke={theme === 'dark' ? 'rgba(6, 13, 26, 0.9)' : 'rgba(255, 255, 255, 0.94)'}
+                      stroke={
+                        theme === 'dark' ? 'rgba(6, 13, 26, 0.9)' : 'rgba(255, 255, 255, 0.94)'
+                      }
                       strokeWidth={7}
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -927,30 +961,64 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
 
           {tripOpen && !tripEvaluation && (
             <g pointerEvents="none">
-              {tripOrigin && (() => {
-                const p = projectCoord(tripOrigin.lat, tripOrigin.lon);
-                return (
-                  <g transform={`translate(${p.x}, ${p.y})`}>
-                    <circle r={9.5} fill={theme === 'dark' ? '#0b111d' : '#ffffff'} stroke="#22c55e" strokeWidth={2.4} />
-                    <text textAnchor="middle" dy="0.35em" fontSize="10" fontWeight="700" fill={theme === 'dark' ? '#f1f5f9' : '#0f172a'}>A</text>
-                  </g>
-                );
-              })()}
-              {tripDestination && (() => {
-                const p = projectCoord(tripDestination.lat, tripDestination.lon);
-                return (
-                  <g transform={`translate(${p.x}, ${p.y})`}>
-                    <circle r={9.5} fill={theme === 'dark' ? '#0b111d' : '#ffffff'} stroke="#38bdf8" strokeWidth={2.4} />
-                    <text textAnchor="middle" dy="0.35em" fontSize="10" fontWeight="700" fill={theme === 'dark' ? '#f1f5f9' : '#0f172a'}>B</text>
-                  </g>
-                );
-              })()}
+              {tripOrigin &&
+                (() => {
+                  const p = projectCoord(tripOrigin.lat, tripOrigin.lon);
+                  return (
+                    <g transform={`translate(${p.x}, ${p.y})`}>
+                      <circle
+                        r={9.5}
+                        fill={theme === 'dark' ? '#0b111d' : '#ffffff'}
+                        stroke="#22c55e"
+                        strokeWidth={2.4}
+                      />
+                      <text
+                        textAnchor="middle"
+                        dy="0.35em"
+                        fontSize="10"
+                        fontWeight="700"
+                        fill={theme === 'dark' ? '#f1f5f9' : '#0f172a'}
+                      >
+                        A
+                      </text>
+                    </g>
+                  );
+                })()}
+              {tripDestination &&
+                (() => {
+                  const p = projectCoord(tripDestination.lat, tripDestination.lon);
+                  return (
+                    <g transform={`translate(${p.x}, ${p.y})`}>
+                      <circle
+                        r={9.5}
+                        fill={theme === 'dark' ? '#0b111d' : '#ffffff'}
+                        stroke="#38bdf8"
+                        strokeWidth={2.4}
+                      />
+                      <text
+                        textAnchor="middle"
+                        dy="0.35em"
+                        fontSize="10"
+                        fontWeight="700"
+                        fill={theme === 'dark' ? '#f1f5f9' : '#0f172a'}
+                      >
+                        B
+                      </text>
+                    </g>
+                  );
+                })()}
             </g>
           )}
 
           {userPx && (
             <g transform={`translate(${userPx.x}, ${userPx.y})`} pointerEvents="none">
-              <circle r={14} fill="#3b82f6" fillOpacity={0.22} stroke="rgba(96, 165, 250, 0.6)" strokeWidth={1.5} />
+              <circle
+                r={14}
+                fill="#3b82f6"
+                fillOpacity={0.22}
+                stroke="rgba(96, 165, 250, 0.6)"
+                strokeWidth={1.5}
+              />
               <circle r={5.5} fill="#3b82f6" stroke="#ffffff" strokeWidth={2.2} />
             </g>
           )}
@@ -1030,7 +1098,9 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
                 className={`map-util-btn glass-pill ${clipOpen ? 'is-on' : ''}`}
                 onClick={onToggleClipOpen}
                 aria-pressed={Boolean(clipOpen)}
-                aria-label={clipOpen ? 'Close Storm Clip exporter' : 'Record 3D Storm Clip or save snapshot'}
+                aria-label={
+                  clipOpen ? 'Close Storm Clip exporter' : 'Record 3D Storm Clip or save snapshot'
+                }
                 title="Record 3D Storm Clip or save HD PNG"
               >
                 <Video size={15} aria-hidden="true" />
@@ -1043,7 +1113,11 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
                 className={`map-util-btn glass-pill ${tripOpen ? 'is-on' : ''}`}
                 onClick={onToggleTripOpen}
                 aria-pressed={Boolean(tripOpen)}
-                aria-label={tripOpen ? 'Close Trip Corridor weather planner' : 'Plan time-shifted Trip Corridor weather'}
+                aria-label={
+                  tripOpen
+                    ? 'Close Trip Corridor weather planner'
+                    : 'Plan time-shifted Trip Corridor weather'
+                }
                 title="Time-shifted Trip / Commute Corridor Weather"
               >
                 <Route size={15} aria-hidden="true" />
@@ -1056,7 +1130,11 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
                 className={`map-util-btn glass-pill ${measureMode ? 'is-on' : ''}`}
                 onClick={onToggleMeasureMode}
                 aria-pressed={measureMode}
-                aria-label={measureMode ? 'Exit distance and storm ETA ruler' : 'Measure distance and storm ETA (M)'}
+                aria-label={
+                  measureMode
+                    ? 'Exit distance and storm ETA ruler'
+                    : 'Measure distance and storm ETA (M)'
+                }
                 title="Measure distance & storm ETA (M)"
               >
                 <Ruler size={15} aria-hidden="true" />

@@ -76,9 +76,7 @@ function sampleRawGateAtPolar(
   }
   const prev = (lo - 1 + n) % n;
   const bestRadial =
-    angularDiffDeg(az[prev], azimuthDeg) < angularDiffDeg(az[lo], azimuthDeg)
-      ? prev
-      : lo;
+    angularDiffDeg(az[prev], azimuthDeg) < angularDiffDeg(az[lo], azimuthDeg) ? prev : lo;
 
   return readSliceGate(slice, bestRadial * slice.gateCount + gateIdx);
 }
@@ -109,8 +107,7 @@ export function collectSweepsForCrossSection(
         ? [...grp].sort((a, b) => (b.nyquistMs ?? 0) - (a.nyquistMs ?? 0))[0]
         : [...grp].sort(
             (a, b) =>
-              (b.moments[rawMoment]?.gateCount ?? 0) -
-              (a.moments[rawMoment]?.gateCount ?? 0),
+              (b.moments[rawMoment]?.gateCount ?? 0) - (a.moments[rawMoment]?.gateCount ?? 0),
           )[0];
     const slice = winner.moments[rawMoment];
     if (slice) {
@@ -140,15 +137,10 @@ function destinationPoint(
 
   const sinPhi2 = Math.max(-1, Math.min(1, sinPhi1 * cosD + cosPhi1 * sinD * Math.cos(brng)));
   const phi2 = Math.asin(sinPhi2);
-  const lam2 =
-    lam1 +
-    Math.atan2(
-      Math.sin(brng) * sinD * cosPhi1,
-      cosD - sinPhi1 * Math.sin(phi2),
-    );
+  const lam2 = lam1 + Math.atan2(Math.sin(brng) * sinD * cosPhi1, cosD - sinPhi1 * Math.sin(phi2));
   return {
     lat: phi2 * RAD2DEG,
-    lon: (((lam2 * RAD2DEG + 540) % 360) - 180),
+    lon: ((lam2 * RAD2DEG + 540) % 360) - 180,
   };
 }
 
@@ -183,8 +175,7 @@ export function computeCrossSection(
   const sweeps = collectSweepsForCrossSection(volume, moment);
   if (sweeps.length === 0) return null;
 
-  const refSweeps =
-    moment === 'REF' ? sweeps : collectSweepsForCrossSection(volume, 'REF');
+  const refSweeps = moment === 'REF' ? sweeps : collectSweepsForCrossSection(volume, 'REF');
 
   const { rangeM: lengthM, azimuthDeg: bearingDeg } = geoToPolar(
     baseline.start.lat,
@@ -215,27 +206,16 @@ export function computeCrossSection(
 
   for (let x = 0; x < safeCols; x++) {
     const frac = safeCols > 1 ? x / (safeCols - 1) : 0;
-    const pt = destinationPoint(
-      baseline.start.lat,
-      baseline.start.lon,
-      bearingDeg,
-      lengthM * frac,
-    );
+    const pt = destinationPoint(baseline.start.lat, baseline.start.lon, bearingDeg, lengthM * frac);
     coords[x] = pt;
 
-    const { rangeM, azimuthDeg } = geoToPolar(
-      station.lat,
-      station.lon,
-      pt.lat,
-      pt.lon,
-    );
+    const { rangeM, azimuthDeg } = geoToPolar(station.lat, station.lon, pt.lat, pt.lon);
     const halfBeamKm = Math.max(0.28, (rangeM / 1000) * HALF_BEAM_TAN);
 
     // Sample all elevation sweeps at this horizontal column
     for (let k = 0; k < sCount; k++) {
       const sw = sweeps[k];
-      const hKm =
-        computeBeamHeightM(rangeM, sw.elevationDeg, station.elevationM) / 1000;
+      const hKm = computeBeamHeightM(rangeM, sw.elevationDeg, station.elevationM) / 1000;
       colHeights[k] = hKm;
       beamCurves[k].heightsKm[x] = hKm;
 
@@ -267,8 +247,7 @@ export function computeCrossSection(
       const rsw = refSweeps[k];
       const rv = sampleRawGateAtPolar(rsw.tilt, rsw.slice, rangeM, azimuthDeg);
       if (!Number.isNaN(rv) && rv >= 18) {
-        const hKm =
-          computeBeamHeightM(rangeM, rsw.elevationDeg, station.elevationM) / 1000;
+        const hKm = computeBeamHeightM(rangeM, rsw.elevationDeg, station.elevationM) / 1000;
         if (echoTopKm === null || hKm > echoTopKm) {
           echoTopKm = hKm;
         }
@@ -289,10 +268,7 @@ export function computeCrossSection(
 
       const lastIdx = sCount - 1;
       if (altKm > colHeights[lastIdx]) {
-        if (
-          altKm - colHeights[lastIdx] <= halfBeamKm &&
-          !Number.isNaN(colVals[lastIdx])
-        ) {
+        if (altKm - colHeights[lastIdx] <= halfBeamKm && !Number.isNaN(colVals[lastIdx])) {
           values[y * safeCols + x] = colVals[lastIdx];
         }
         continue;
@@ -401,25 +377,12 @@ export function findStrongestStormBaseline(
 
   // Fallback to a 90 km radial slice northeast of the dome if the volume is clear-air
   const centerAz = bestRadial >= 0 ? tilt.azimuths[bestRadial] : 60;
-  const centerRangeM =
-    bestGate >= 0
-      ? slice.firstGateM + bestGate * slice.gateSizeM
-      : 65_000;
+  const centerRangeM = bestGate >= 0 ? slice.firstGateM + bestGate * slice.gateSizeM : 65_000;
 
-  const centerPt = destinationPoint(
-    station.lat,
-    station.lon,
-    centerAz,
-    centerRangeM,
-  );
+  const centerPt = destinationPoint(station.lat, station.lon, centerAz, centerRangeM);
   // Orient slice along the radar radial through the core (classic meteorological RHI geometry!)
   const halfSpanM = 45_000;
-  const start = destinationPoint(
-    centerPt.lat,
-    centerPt.lon,
-    (centerAz + 180) % 360,
-    halfSpanM,
-  );
+  const start = destinationPoint(centerPt.lat, centerPt.lon, (centerAz + 180) % 360, halfSpanM);
   const end = destinationPoint(centerPt.lat, centerPt.lon, centerAz, halfSpanM);
   return { start, end };
 }

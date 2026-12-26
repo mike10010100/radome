@@ -276,7 +276,17 @@ export function TopBar(props: TopBarProps) {
       ro.disconnect();
       window.removeEventListener('resize', update);
     };
-  }, [satelliteMode, windEnabled, isobarsEnabled, wavesEnabled, alertsCount, personalAlertsCount, proMode, view3D, basemap]);
+  }, [
+    satelliteMode,
+    windEnabled,
+    isobarsEnabled,
+    wavesEnabled,
+    alertsCount,
+    personalAlertsCount,
+    proMode,
+    view3D,
+    basemap,
+  ]);
 
   // Dismiss LocationDrawer / StormCellCard and fetch feed health whenever Settings popover opens
   useEffect(() => {
@@ -516,12 +526,7 @@ export function TopBar(props: TopBarProps) {
       {/* Brand + Search Cluster */}
       <div className="glass-pill brand-search-cluster">
         <div className="brand-mark" title="Baric — Open Multi-Agency Weather Radar (baric.app)">
-          <svg
-            className="brand-svg"
-            viewBox="0 0 32 32"
-            fill="none"
-            aria-hidden="true"
-          >
+          <svg className="brand-svg" viewBox="0 0 32 32" fill="none" aria-hidden="true">
             {/* Eccentric atmospheric isobar contours around a baric pressure core */}
             <g transform="rotate(-24 16 16)">
               <ellipse
@@ -616,11 +621,20 @@ export function TopBar(props: TopBarProps) {
           )}
 
           {showingEmptyMenu && (
-            <div className="floating-menu search-results saved-places-menu" role="region" aria-label="Saved places and quick region jump">
+            <div
+              className="floating-menu search-results saved-places-menu"
+              role="region"
+              aria-label="Saved places and quick region jump"
+            >
               {showingSavedList && (
                 <>
                   <div className="menu-heading">Saved Places</div>
-                  <ul id="baric-search-listbox" role="listbox" aria-label="Saved places" className="saved-places-list">
+                  <ul
+                    id="baric-search-listbox"
+                    role="listbox"
+                    aria-label="Saved places"
+                    className="saved-places-list"
+                  >
                     {savedLocations.map((loc, idx) => (
                       <li
                         key={loc.id}
@@ -636,7 +650,12 @@ export function TopBar(props: TopBarProps) {
                           onMouseEnter={() => setActiveResultIdx(idx)}
                           onClick={() => commitSavedLocation(loc)}
                         >
-                          <Star size={14} className="row-icon saved-star" fill="currentColor" aria-hidden="true" />
+                          <Star
+                            size={14}
+                            className="row-icon saved-star"
+                            fill="currentColor"
+                            aria-hidden="true"
+                          />
                           <span className="row-text">
                             <span className="row-title">{loc.name}</span>
                             <span className="row-sub">
@@ -715,9 +734,7 @@ export function TopBar(props: TopBarProps) {
                       <span className="row-title">{item.title}</span>
                       <span className="row-sub">{item.subtitle}</span>
                     </span>
-                    {item.kind === 'station' && (
-                      <span className="micro-badge">Radar Dome</span>
-                    )}
+                    {item.kind === 'station' && <span className="micro-badge">Radar Dome</span>}
                   </button>
                 </li>
               ))}
@@ -757,7 +774,10 @@ export function TopBar(props: TopBarProps) {
                 if (!el) return;
                 const step = Math.max(150, Math.round(el.clientWidth * 0.8));
                 const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-                el.scrollTo({ left: Math.max(0, el.scrollLeft - step), behavior: reduced ? 'auto' : 'smooth' });
+                el.scrollTo({
+                  left: Math.max(0, el.scrollLeft - step),
+                  behavior: reduced ? 'auto' : 'smooth',
+                });
               }}
               aria-label="Scroll layer buttons left"
               title="Scroll left"
@@ -769,194 +789,194 @@ export function TopBar(props: TopBarProps) {
             ref={actionsRailRef}
             className={`actions-rail ${railOverflow.left ? 'has-more-left' : ''} ${railOverflow.right ? 'has-more-right' : ''}`}
           >
-          {/* Global Cloud Coverage & Satellite Overlay toggle + Band quick-cycle */}
-          <div className={`sat-btn-group action-item-clouds ${satelliteMode !== 'off' ? 'is-on' : ''}`}>
-            <button
-              type="button"
-              className={`action-btn sat-btn ${satelliteMode !== 'off' ? 'is-on' : ''}`}
-              onClick={onToggleClouds}
-              aria-pressed={satelliteMode !== 'off'}
-              title={
-                satelliteMode !== 'off'
-                  ? `Cloud/Satellite active: ${SATELLITE_LAYERS[satelliteMode].label} — click to hide (C)`
-                  : 'Toggle live Global Cloud Coverage & GOES Satellite overlay (C)'
-              }
+            {/* Global Cloud Coverage & Satellite Overlay toggle + Band quick-cycle */}
+            <div
+              className={`sat-btn-group action-item-clouds ${satelliteMode !== 'off' ? 'is-on' : ''}`}
             >
-              <Cloud size={15} aria-hidden="true" />
-              <span className="action-label">Clouds</span>
-            </button>
-            {satelliteMode !== 'off' && (
               <button
                 type="button"
-                className="sat-mode-chip"
-                onClick={onCycleSatelliteMode}
-                title={`${SATELLITE_LAYERS[satelliteMode].label}: ${SATELLITE_LAYERS[satelliteMode].description} — click to cycle bands`}
-                aria-label={`Cycle satellite band, current ${SATELLITE_LAYERS[satelliteMode].label}`}
+                className={`action-btn sat-btn ${satelliteMode !== 'off' ? 'is-on' : ''}`}
+                onClick={onToggleClouds}
+                aria-pressed={satelliteMode !== 'off'}
+                title={
+                  satelliteMode !== 'off'
+                    ? `Cloud/Satellite active: ${SATELLITE_LAYERS[satelliteMode].label} — click to hide (C)`
+                    : 'Toggle live Global Cloud Coverage & GOES Satellite overlay (C)'
+                }
               >
-                <span>{SATELLITE_LAYERS[satelliteMode].chipLabel}</span>
-                <span className="chip-cycle-cue" aria-hidden="true">▾</span>
+                <Cloud size={15} aria-hidden="true" />
+                <span className="action-label">Clouds</span>
               </button>
-            )}
-          </div>
+              {satelliteMode !== 'off' && (
+                <button
+                  type="button"
+                  className="sat-mode-chip"
+                  onClick={onCycleSatelliteMode}
+                  title={`${SATELLITE_LAYERS[satelliteMode].label}: ${SATELLITE_LAYERS[satelliteMode].description} — click to cycle bands`}
+                  aria-label={`Cycle satellite band, current ${SATELLITE_LAYERS[satelliteMode].label}`}
+                >
+                  <span>{SATELLITE_LAYERS[satelliteMode].chipLabel}</span>
+                  <span className="chip-cycle-cue" aria-hidden="true">
+                    ▾
+                  </span>
+                </button>
+              )}
+            </div>
 
-          {/* Animated GPU Wind Streamlines toggle + Altitude quick-cycle */}
-          <div className={`wind-btn-group action-item-wind ${windEnabled ? 'is-on' : ''}`}>
-            <button
-              type="button"
-              className={`action-btn wind-btn ${windEnabled ? 'is-on' : ''}`}
-              onClick={onToggleWind}
-              aria-pressed={windEnabled}
-              title="Toggle 60 FPS animated GPU wind streamlines (W)"
-            >
-              <Wind size={15} aria-hidden="true" />
-              <span className="action-label">Wind</span>
-            </button>
-            {windEnabled && (
+            {/* Animated GPU Wind Streamlines toggle + Altitude quick-cycle */}
+            <div className={`wind-btn-group action-item-wind ${windEnabled ? 'is-on' : ''}`}>
               <button
                 type="button"
-                className="wind-alt-chip"
-                onClick={onCycleWindAltitude}
-                title={`Wind altitude: ${WIND_ALTITUDES[windAltitude].label} (${WIND_ALTITUDES[windAltitude].approxHeight}) — click to cycle`}
-                aria-label={`Cycle wind altitude, current ${WIND_ALTITUDES[windAltitude].label}`}
+                className={`action-btn wind-btn ${windEnabled ? 'is-on' : ''}`}
+                onClick={onToggleWind}
+                aria-pressed={windEnabled}
+                title="Toggle 60 FPS animated GPU wind streamlines (W)"
               >
-                <span>{WIND_ALTITUDES[windAltitude].shortLabel}</span>
-                <span className="chip-cycle-cue" aria-hidden="true">▾</span>
+                <Wind size={15} aria-hidden="true" />
+                <span className="action-label">Wind</span>
               </button>
-            )}
-          </div>
+              {windEnabled && (
+                <button
+                  type="button"
+                  className="wind-alt-chip"
+                  onClick={onCycleWindAltitude}
+                  title={`Wind altitude: ${WIND_ALTITUDES[windAltitude].label} (${WIND_ALTITUDES[windAltitude].approxHeight}) — click to cycle`}
+                  aria-label={`Cycle wind altitude, current ${WIND_ALTITUDES[windAltitude].label}`}
+                >
+                  <span>{WIND_ALTITUDES[windAltitude].shortLabel}</span>
+                  <span className="chip-cycle-cue" aria-hidden="true">
+                    ▾
+                  </span>
+                </button>
+              )}
+            </div>
 
-          {/* Live Baric Isobars & H/L Pressure Centers toggle */}
-          <button
-            type="button"
-            className={`action-btn isobars-btn action-item-isobars ${isobarsEnabled ? 'is-on' : ''}`}
-            onClick={onToggleIsobars}
-            aria-pressed={isobarsEnabled}
-            title="Toggle live Baric Isobars & High/Low pressure centers (I)"
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
+            {/* Live Baric Isobars & H/L Pressure Centers toggle */}
+            <button
+              type="button"
+              className={`action-btn isobars-btn action-item-isobars ${isobarsEnabled ? 'is-on' : ''}`}
+              onClick={onToggleIsobars}
+              aria-pressed={isobarsEnabled}
+              title="Toggle live Baric Isobars & High/Low pressure centers (I)"
             >
-              <g transform="rotate(-24 12 12)">
-                <ellipse
-                  cx="12"
-                  cy="12"
-                  rx="9.5"
-                  ry="7.6"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeOpacity="0.58"
-                />
-                <ellipse
-                  cx="13"
-                  cy="11.6"
-                  rx="5.4"
-                  ry="4.2"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                />
-                <circle cx="13.8" cy="11.4" r="1.5" fill="currentColor" />
-              </g>
-            </svg>
-            <span className="action-label">Isobars</span>
-          </button>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <g transform="rotate(-24 12 12)">
+                  <ellipse
+                    cx="12"
+                    cy="12"
+                    rx="9.5"
+                    ry="7.6"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeOpacity="0.58"
+                  />
+                  <ellipse
+                    cx="13"
+                    cy="11.6"
+                    rx="5.4"
+                    ry="4.2"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  />
+                  <circle cx="13.8" cy="11.4" r="1.5" fill="currentColor" />
+                </g>
+              </svg>
+              <span className="action-label">Isobars</span>
+            </button>
 
-          {/* Live Marine Wave Height & Swell Overlay toggle */}
-          <button
-            type="button"
-            className={`action-btn waves-btn action-item-waves ${wavesEnabled ? 'is-on' : ''}`}
-            onClick={onToggleWaves}
-            aria-pressed={wavesEnabled}
-            title="Toggle live Marine Wave Height & Swell overlay — Global Oceans & Great Lakes (O)"
-          >
-            <Waves size={15} aria-hidden="true" />
-            <span className="action-label">Waves</span>
-          </button>
+            {/* Live Marine Wave Height & Swell Overlay toggle */}
+            <button
+              type="button"
+              className={`action-btn waves-btn action-item-waves ${wavesEnabled ? 'is-on' : ''}`}
+              onClick={onToggleWaves}
+              aria-pressed={wavesEnabled}
+              title="Toggle live Marine Wave Height & Swell overlay — Global Oceans & Great Lakes (O)"
+            >
+              <Waves size={15} aria-hidden="true" />
+              <span className="action-label">Waves</span>
+            </button>
 
-          {/* Live Multi-Agency Weather Alerts toggle */}
-          <button
-            type="button"
-            className={`action-btn alerts-btn action-item-alerts ${alertsEnabled ? 'is-on' : ''}`}
-            onClick={onToggleAlerts}
-            title="Toggle live Weather Alerts (US NWS · Canada ECCC · MET Norway · SMHI)"
-            aria-pressed={alertsEnabled}
-          >
-            <AlertTriangle size={15} aria-hidden="true" />
-            <span className="action-label">Alerts</span>
-            {alertsCount > 0 && <span className="count-chip">{alertsCount}</span>}
-          </button>
-
-          {/* 3D Terrain & Camera Pitch Toggle */}
-          <button
-            type="button"
-            className={`action-btn view3d-btn action-item-3d ${view3D ? 'is-on' : ''}`}
-            onClick={onToggle3D}
-            aria-pressed={view3D}
-            title="Toggle 3D Terrain, Camera Pitch & 3D Buildings (3)"
-          >
-            <Box size={15} aria-hidden="true" />
-            <span>3D</span>
-          </button>
-
-          {/* Hybrid Satellite / Earth-at-Night / Live Daily Earth Basemap Cycle */}
-          <button
-            type="button"
-            className={`action-btn basemap-btn action-item-basemap ${basemap !== 'vector' ? 'is-on' : ''}`}
-            onClick={onCycleBasemap}
-            aria-pressed={basemap !== 'vector'}
-            aria-busy={basemapLoading || undefined}
-            title={`Map Basemap: ${BASEMAP_SPECS[basemap].label} — click to cycle Vector · Satellite · Night · Live Earth (B)`}
-          >
-            {basemapLoading ? (
-              <Loader2 size={15} className="spin" aria-hidden="true" />
-            ) : (
-              <MapIcon size={15} aria-hidden="true" />
-            )}
-            <span className="action-label">
-              {basemap === 'vector' ? 'Map' : BASEMAP_SPECS[basemap].shortLabel}
-            </span>
-          </button>
-
-          {/* Nerd Mode Toggle (100% free raw radar & meteorology tools) */}
-          <button
-            type="button"
-            className={`pro-toggle-btn action-item-pro ${proMode ? 'is-pro' : ''}`}
-            onClick={onTogglePro}
-            aria-pressed={proMode}
-            title="Toggle Nerd Mode — free raw NEXRAD Level II, FAA TDWR, Velocity, CC, 3D Volumes & RGB Satellite (N / P)"
-          >
-            {proMode ? (
-              <SlidersHorizontal size={15} aria-hidden="true" />
-            ) : (
-              <Radar size={15} aria-hidden="true" />
-            )}
-            <span>Nerd</span>
-          </button>
-
-          {/* Shareable Link Copy Button (per modern-web-guidance/copy-button) */}
-          <button
-            type="button"
-            className="icon-btn share-btn action-item-share"
-            data-copied={shareState === 'copied' ? '' : undefined}
-            data-failed={shareState === 'failed' ? '' : undefined}
-            aria-label="Copy shareable link to this radar view"
-            title="Copy shareable link to this view"
-            onClick={handleCopyLinkClick}
-          >
-            {shareState === 'copied' ? (
-              <Check size={15} aria-hidden="true" />
-            ) : shareState === 'failed' ? (
+            {/* Live Multi-Agency Weather Alerts toggle */}
+            <button
+              type="button"
+              className={`action-btn alerts-btn action-item-alerts ${alertsEnabled ? 'is-on' : ''}`}
+              onClick={onToggleAlerts}
+              title="Toggle live Weather Alerts (US NWS · Canada ECCC · MET Norway · SMHI)"
+              aria-pressed={alertsEnabled}
+            >
               <AlertTriangle size={15} aria-hidden="true" />
-            ) : (
-              <Link2 size={15} aria-hidden="true" />
-            )}
-            <span className="show-mobile-lbl">
-              {shareState === 'copied' ? 'Copied' : shareState === 'failed' ? 'Retry' : 'Share'}
-            </span>
-          </button>
+              <span className="action-label">Alerts</span>
+              {alertsCount > 0 && <span className="count-chip">{alertsCount}</span>}
+            </button>
+
+            {/* 3D Terrain & Camera Pitch Toggle */}
+            <button
+              type="button"
+              className={`action-btn view3d-btn action-item-3d ${view3D ? 'is-on' : ''}`}
+              onClick={onToggle3D}
+              aria-pressed={view3D}
+              title="Toggle 3D Terrain, Camera Pitch & 3D Buildings (3)"
+            >
+              <Box size={15} aria-hidden="true" />
+              <span>3D</span>
+            </button>
+
+            {/* Hybrid Satellite / Earth-at-Night / Live Daily Earth Basemap Cycle */}
+            <button
+              type="button"
+              className={`action-btn basemap-btn action-item-basemap ${basemap !== 'vector' ? 'is-on' : ''}`}
+              onClick={onCycleBasemap}
+              aria-pressed={basemap !== 'vector'}
+              aria-busy={basemapLoading || undefined}
+              title={`Map Basemap: ${BASEMAP_SPECS[basemap].label} — click to cycle Vector · Satellite · Night · Live Earth (B)`}
+            >
+              {basemapLoading ? (
+                <Loader2 size={15} className="spin" aria-hidden="true" />
+              ) : (
+                <MapIcon size={15} aria-hidden="true" />
+              )}
+              <span className="action-label">
+                {basemap === 'vector' ? 'Map' : BASEMAP_SPECS[basemap].shortLabel}
+              </span>
+            </button>
+
+            {/* Nerd Mode Toggle (100% free raw radar & meteorology tools) */}
+            <button
+              type="button"
+              className={`pro-toggle-btn action-item-pro ${proMode ? 'is-pro' : ''}`}
+              onClick={onTogglePro}
+              aria-pressed={proMode}
+              title="Toggle Nerd Mode — free raw NEXRAD Level II, FAA TDWR, Velocity, CC, 3D Volumes & RGB Satellite (N / P)"
+            >
+              {proMode ? (
+                <SlidersHorizontal size={15} aria-hidden="true" />
+              ) : (
+                <Radar size={15} aria-hidden="true" />
+              )}
+              <span>Nerd</span>
+            </button>
+
+            {/* Shareable Link Copy Button (per modern-web-guidance/copy-button) */}
+            <button
+              type="button"
+              className="icon-btn share-btn action-item-share"
+              data-copied={shareState === 'copied' ? '' : undefined}
+              data-failed={shareState === 'failed' ? '' : undefined}
+              aria-label="Copy shareable link to this radar view"
+              title="Copy shareable link to this view"
+              onClick={handleCopyLinkClick}
+            >
+              {shareState === 'copied' ? (
+                <Check size={15} aria-hidden="true" />
+              ) : shareState === 'failed' ? (
+                <AlertTriangle size={15} aria-hidden="true" />
+              ) : (
+                <Link2 size={15} aria-hidden="true" />
+              )}
+              <span className="show-mobile-lbl">
+                {shareState === 'copied' ? 'Copied' : shareState === 'failed' ? 'Retry' : 'Share'}
+              </span>
+            </button>
           </div>
           {railOverflow.right && (
             <button
@@ -1035,7 +1055,9 @@ export function TopBar(props: TopBarProps) {
         className="settings-popover glass-surface"
       >
         <div className="popover-header">
-          <h2 id="baric-settings-title" className="popover-title">Display &amp; Feeds</h2>
+          <h2 id="baric-settings-title" className="popover-title">
+            Display &amp; Feeds
+          </h2>
           <button
             type="button"
             className="icon-mini-btn"
@@ -1185,20 +1207,23 @@ export function TopBar(props: TopBarProps) {
                             aria-label="Temperature unit"
                             onKeyDown={handleRadioGroupKeyDown}
                           >
-                            {([['F', '°F'], ['C', '°C']] as Array<[TempUnit, string]>).map(
-                              ([val, lbl]) => (
-                                <button
-                                  key={val}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={units.temp === val}
-                                  className={`seg-btn ${units.temp === val ? 'is-active' : ''}`}
-                                  onClick={() => onChangeUnits({ ...units, temp: val })}
-                                >
-                                  {lbl}
-                                </button>
-                              ),
-                            )}
+                            {(
+                              [
+                                ['F', '°F'],
+                                ['C', '°C'],
+                              ] as Array<[TempUnit, string]>
+                            ).map(([val, lbl]) => (
+                              <button
+                                key={val}
+                                type="button"
+                                role="radio"
+                                aria-checked={units.temp === val}
+                                className={`seg-btn ${units.temp === val ? 'is-active' : ''}`}
+                                onClick={() => onChangeUnits({ ...units, temp: val })}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
                           </div>
                         </div>
 
@@ -1356,8 +1381,7 @@ export function TopBar(props: TopBarProps) {
                       onSelectRegion(r);
                       (
                         settingsPopoverRef.current as
-                          | (HTMLDivElement & { hidePopover?: () => void })
-                          | null
+                          (HTMLDivElement & { hidePopover?: () => void }) | null
                       )?.hidePopover?.();
                     }}
                   >
@@ -1370,11 +1394,7 @@ export function TopBar(props: TopBarProps) {
             {(canInstallPwa || isStandalonePwa) && (
               <div className="setting-group pwa-group">
                 {canInstallPwa ? (
-                  <button
-                    type="button"
-                    className="pwa-install-btn"
-                    onClick={onInstallPwa}
-                  >
+                  <button type="button" className="pwa-install-btn" onClick={onInstallPwa}>
                     <Download size={14} aria-hidden="true" />
                     <span>Install Baric App</span>
                   </button>
@@ -1427,7 +1447,9 @@ export function TopBar(props: TopBarProps) {
                     role="radio"
                     aria-checked={satelliteMode === val}
                     className={`seg-btn ${satelliteMode === val ? 'is-active' : ''}`}
-                    title={val === 'off' ? 'Hide satellite clouds' : SATELLITE_LAYERS[val].description}
+                    title={
+                      val === 'off' ? 'Hide satellite clouds' : SATELLITE_LAYERS[val].description
+                    }
                     onClick={() => onChangeSatelliteMode(val)}
                   >
                     {lbl}
@@ -1609,14 +1631,17 @@ export function TopBar(props: TopBarProps) {
                   onClick={() => {
                     onToggleMeasureMode();
                     const pop = document.getElementById('baric-settings-popover') as
-                      | (HTMLElement & { hidePopover?: () => void })
-                      | null;
+                      (HTMLElement & { hidePopover?: () => void }) | null;
                     pop?.hidePopover?.();
                   }}
                   aria-pressed={measureMode}
                   title="Measure distance, bearing & storm arrival ETA between two map points (M)"
                 >
-                  <Ruler size={12} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
+                  <Ruler
+                    size={12}
+                    aria-hidden="true"
+                    style={{ marginRight: 4, verticalAlign: -1 }}
+                  />
                   {measureMode ? 'Measuring' : 'Measure'}
                   {!measureMode && <span className="kbd-hint"> (M)</span>}
                 </button>
@@ -1630,7 +1655,11 @@ export function TopBar(props: TopBarProps) {
                   aria-pressed={stormTracksEnabled}
                   title="Live NEXRAD storm motion cones (+15m–45m), hail size, Mesocyclone & TVS markers (T)"
                 >
-                  <Compass size={12} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
+                  <Compass
+                    size={12}
+                    aria-hidden="true"
+                    style={{ marginRight: 4, verticalAlign: -1 }}
+                  />
                   {stormTracksEnabled ? 'Active' : 'Off'}
                   <span className="kbd-hint"> (T)</span>
                 </button>
@@ -1658,7 +1687,11 @@ export function TopBar(props: TopBarProps) {
                   aria-pressed={wavesEnabled}
                   title="Live Significant Wave Height & Swell direction across Global Oceans and all 5 Great Lakes (O)"
                 >
-                  <Waves size={12} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
+                  <Waves
+                    size={12}
+                    aria-hidden="true"
+                    style={{ marginRight: 4, verticalAlign: -1 }}
+                  />
                   {wavesEnabled ? 'Active' : 'Off'}
                   <span className="kbd-hint"> (O)</span>
                 </button>
@@ -1748,8 +1781,8 @@ export function TopBar(props: TopBarProps) {
                 ))}
               </ul>
               <p className="sources-note">
-                Browser-direct open government &amp; academic feeds (plus Mapterhorn 3D terrain
-                DEM) — optional anonymous outage counts &amp; encrypted push, zero accounts or ad
+                Browser-direct open government &amp; academic feeds (plus Mapterhorn 3D terrain DEM)
+                — optional anonymous outage counts &amp; encrypted push, zero accounts or ad
                 tracking.
               </p>
             </details>

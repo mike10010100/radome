@@ -28,7 +28,11 @@ let demOffscreenCtx: OffscreenCanvasRenderingContext2D | null = null;
 function decodeBitmapToImageData(bmp: ImageBitmap): ImageData | null {
   if (bmp.width <= 0 || bmp.height <= 0) return null;
   if (typeof OffscreenCanvas !== 'undefined') {
-    if (!demOffscreenCanvas || demOffscreenCanvas.width !== bmp.width || demOffscreenCanvas.height !== bmp.height) {
+    if (
+      !demOffscreenCanvas ||
+      demOffscreenCanvas.width !== bmp.width ||
+      demOffscreenCanvas.height !== bmp.height
+    ) {
       demOffscreenCanvas = new OffscreenCanvas(bmp.width, bmp.height);
       demOffscreenCtx = demOffscreenCanvas.getContext('2d', { willReadFrequently: true });
     }
@@ -60,13 +64,18 @@ function lngLatToTilePixel(
   const clampedLat = Math.max(-85, Math.min(85, lat));
   const xFloat = ((lon + 180) / 360) * n;
   const latRad = (clampedLat * Math.PI) / 180;
-  const yFloat =
-    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+  const yFloat = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
 
   const tx = ((Math.floor(xFloat) % n) + n) % n;
   const ty = Math.max(0, Math.min(n - 1, Math.floor(yFloat)));
-  const px = Math.max(0, Math.min(TILE_SIZE - 1, Math.floor((xFloat - Math.floor(xFloat)) * TILE_SIZE)));
-  const py = Math.max(0, Math.min(TILE_SIZE - 1, Math.floor((yFloat - Math.floor(yFloat)) * TILE_SIZE)));
+  const px = Math.max(
+    0,
+    Math.min(TILE_SIZE - 1, Math.floor((xFloat - Math.floor(xFloat)) * TILE_SIZE)),
+  );
+  const py = Math.max(
+    0,
+    Math.min(TILE_SIZE - 1, Math.floor((yFloat - Math.floor(yFloat)) * TILE_SIZE)),
+  );
   return { tx, ty, px, py };
 }
 
@@ -94,10 +103,10 @@ async function fetchDemTile(
       );
       let bmp: ImageBitmap | null = null;
       try {
-        const res = await fetch(
-          `https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`,
-          { mode: 'cors', signal: controller.signal },
-        );
+        const res = await fetch(`https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`, {
+          mode: 'cors',
+          signal: controller.signal,
+        });
         if (!res.ok) return null;
         const blob = await res.blob();
         bmp = await createImageBitmap(blob);
@@ -185,7 +194,10 @@ export async function fetchTerrainProfileAlongCoords(
     if (!tile || tile.width <= 0 || tile.height <= 0) continue;
 
     const px = Math.max(0, Math.min(tile.width - 1, Math.round((ref.px / TILE_SIZE) * tile.width)));
-    const py = Math.max(0, Math.min(tile.height - 1, Math.round((ref.py / TILE_SIZE) * tile.height)));
+    const py = Math.max(
+      0,
+      Math.min(tile.height - 1, Math.round((ref.py / TILE_SIZE) * tile.height)),
+    );
     const off = (py * tile.width + px) * 4;
     const r = tile.data[off];
     const g = tile.data[off + 1];

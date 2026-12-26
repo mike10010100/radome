@@ -118,24 +118,20 @@ export function TimelineDock(props: TimelineDockProps) {
     el.style.setProperty('--control-value', String(currentIdx));
   }, [currentIdx, maxIdx]);
 
-  const momentSpec = isSingleWsr
-    ? getMomentColorSpec(selectedMoment, palette)
-    : null;
+  const momentSpec = isSingleWsr ? getMomentColorSpec(selectedMoment, palette) : null;
   const paletteMeta = RADAR_PALETTES[palette];
   const rawDisplayTs = useLevel2Timeline
-    ? activeL2Scan?.timestampMs ?? singleSiteTimestampMs ?? Date.now()
+    ? (activeL2Scan?.timestampMs ?? singleSiteTimestampMs ?? Date.now())
     : isSingleWsr && singleSiteTimestampMs
       ? singleSiteTimestampMs
-      : activeFrame?.timestampMs ?? Date.now();
+      : (activeFrame?.timestampMs ?? Date.now());
   const displayTs = Number.isFinite(rawDisplayTs) ? rawDisplayTs : Date.now();
 
   const minsDelta = Math.max(0, Math.round((Date.now() - displayTs) / 60000));
   const isForecastFrame = !isSingleWsr && activeFrame != null && activeFrame.kind !== 'observed';
   const forecastMin = activeFrame?.forecastMinutes ?? 0;
   const forecastDeltaLabel =
-    forecastMin >= 60
-      ? `+${Number((forecastMin / 60).toFixed(1))}h`
-      : `+${forecastMin}m`;
+    forecastMin >= 60 ? `+${Number((forecastMin / 60).toFixed(1))}h` : `+${forecastMin}m`;
   const hrrrRunShort = activeFrame?.hrrrModelInitIso
     ? formatUtcTime(Date.parse(activeFrame.hrrrModelInitIso))
     : null;
@@ -147,18 +143,14 @@ export function TimelineDock(props: TimelineDockProps) {
     : isPlaying && frames.length > 1 && readyCount < Math.min(frames.length, liveIndex + 1);
   const showResolutionShimmer = useLevel2Timeline
     ? level2LoadingScanKey !== null
-    : !isSingleWsr &&
-      !isPlaying &&
-      (radarQuality === 'loading' || radarQuality === 'sharpening');
+    : !isSingleWsr && !isPlaying && (radarQuality === 'loading' || radarQuality === 'sharpening');
   const playDisabled = useLevel2Timeline && level2ReadyIndices.length < 2;
   const targetLiveIdx = useLevel2Timeline ? Math.max(0, level2Scans.length - 1) : liveIndex;
   const isAtLive = useLevel2Timeline
     ? currentIdx === level2Scans.length - 1
     : Boolean(activeFrame?.isLive);
   const nowMarkerPct =
-    futureEnabled && !useLevel2Timeline && maxIdx > 0
-      ? (liveIndex / maxIdx) * 100
-      : null;
+    futureEnabled && !useLevel2Timeline && maxIdx > 0 ? (liveIndex / maxIdx) * 100 : null;
   const showWindShearLegend = windEnabled && windAltitude === 'stacked';
 
   const handleSelectIdx = (nextIdx: number) => {
@@ -201,11 +193,7 @@ export function TimelineDock(props: TimelineDockProps) {
       </div>
       <div className="timeline-row">
         {/* Playback controls */}
-        <div
-          className="playback-controls"
-          onPointerEnter={onPrimeLoop}
-          onFocus={onPrimeLoop}
-        >
+        <div className="playback-controls" onPointerEnter={onPrimeLoop} onFocus={onPrimeLoop}>
           <button
             type="button"
             className="play-btn"
@@ -246,9 +234,7 @@ export function TimelineDock(props: TimelineDockProps) {
           <button
             type="button"
             className="icon-mini-btn"
-            onClick={() =>
-              handleSelectIdx(currentIdx <= 0 ? maxIdx : currentIdx - 1)
-            }
+            onClick={() => handleSelectIdx(currentIdx <= 0 ? maxIdx : currentIdx - 1)}
             aria-label={useLevel2Timeline ? 'Previous Level II scan' : 'Previous radar frame'}
             title="Step back (←)"
           >
@@ -258,9 +244,7 @@ export function TimelineDock(props: TimelineDockProps) {
           <button
             type="button"
             className="icon-mini-btn"
-            onClick={() =>
-              handleSelectIdx(currentIdx >= maxIdx ? 0 : currentIdx + 1)
-            }
+            onClick={() => handleSelectIdx(currentIdx >= maxIdx ? 0 : currentIdx + 1)}
             aria-label={useLevel2Timeline ? 'Next Level II scan' : 'Next radar frame'}
             title="Step forward (→)"
           >
@@ -269,11 +253,7 @@ export function TimelineDock(props: TimelineDockProps) {
         </div>
 
         {/* Native accessible range scrubber */}
-        <div
-          className="scrubber-wrap"
-          onPointerEnter={onPrimeLoop}
-          onFocus={onPrimeLoop}
-        >
+        <div className="scrubber-wrap" onPointerEnter={onPrimeLoop} onFocus={onPrimeLoop}>
           <input
             ref={sliderRef}
             id="baric-timeline-scrubber"
@@ -384,7 +364,9 @@ export function TimelineDock(props: TimelineDockProps) {
                   <Loader2 size={10} className="spin" aria-hidden="true" />
                   {readyCount}/{frames.length}
                 </span>
-              ) : isForecastFrame && activeFrame?.kind === 'nowcast' && activeFrame.hrrrBlendWeight ? (
+              ) : isForecastFrame &&
+                activeFrame?.kind === 'nowcast' &&
+                activeFrame.hrrrBlendWeight ? (
                 <button
                   type="button"
                   className="forecast-pill is-blend is-jump-live"

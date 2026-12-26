@@ -8,12 +8,7 @@ import {
 import { collectSweepsForCrossSection } from './crossSection';
 import { readSliceGate } from './level2Parser';
 import { computeBeamHeightM } from './polarMath';
-import type {
-  Level2Volume,
-  PaletteId,
-  SingleSiteProduct,
-  StormMotionVector,
-} from '../types/radar';
+import type { Level2Volume, PaletteId, SingleSiteProduct, StormMotionVector } from '../types/radar';
 
 const GLOBE_RADIUS_M = 6371008.8;
 const EARTH_CIRCUMFERENCE_M = 40075016.686;
@@ -35,23 +30,17 @@ const MAX_CACHED_VOLUMES = 8; // <= 13.5 MB VRAM across an entire 8-scan animate
 // rasterizes only the far interior faces so rays march cleanly even when flying inside the storm!
 const BOX_VERTS = new Float32Array([
   // Top face (z = 1)
-  -1, -1, 1,  1, -1, 1,  1,  1, 1,
-  -1, -1, 1,  1,  1, 1, -1,  1, 1,
+  -1, -1, 1, 1, -1, 1, 1, 1, 1, -1, -1, 1, 1, 1, 1, -1, 1, 1,
   // Bottom face (z = 0)
-  -1, -1, 0,  1,  1, 0,  1, -1, 0,
-  -1, -1, 0, -1,  1, 0,  1,  1, 0,
+  -1, -1, 0, 1, 1, 0, 1, -1, 0, -1, -1, 0, -1, 1, 0, 1, 1, 0,
   // East face (x = 1)
-   1, -1, 0,  1,  1, 0,  1,  1, 1,
-   1, -1, 0,  1,  1, 1,  1, -1, 1,
+  1, -1, 0, 1, 1, 0, 1, 1, 1, 1, -1, 0, 1, 1, 1, 1, -1, 1,
   // West face (x = -1)
-  -1, -1, 0, -1,  1, 1, -1,  1, 0,
-  -1, -1, 0, -1, -1, 1, -1,  1, 1,
+  -1, -1, 0, -1, 1, 1, -1, 1, 0, -1, -1, 0, -1, -1, 1, -1, 1, 1,
   // South face (y = 1)
-  -1,  1, 0,  1,  1, 1,  1,  1, 0,
-  -1,  1, 0, -1,  1, 1,  1,  1, 1,
+  -1, 1, 0, 1, 1, 1, 1, 1, 0, -1, 1, 0, -1, 1, 1, 1, 1, 1,
   // North face (y = -1)
-  -1, -1, 0,  1, -1, 0,  1, -1, 1,
-  -1, -1, 0,  1, -1, 1, -1, -1, 1,
+  -1, -1, 0, 1, -1, 0, 1, -1, 1, -1, -1, 0, 1, -1, 1, -1, -1, 1,
 ]);
 
 const VERTEX_SHADER_300 = `#version 300 es
@@ -266,10 +255,22 @@ function mat4Mul64(a: ArrayLike<number>, b: ArrayLike<number>): Float64Array {
 
 // Column-major 4x4 matrix inversion in Float64 (returns null if singular)
 function mat4Invert64(m: ArrayLike<number>): Float64Array | null {
-  const m00 = m[0], m01 = m[1], m02 = m[2], m03 = m[3];
-  const m10 = m[4], m11 = m[5], m12 = m[6], m13 = m[7];
-  const m20 = m[8], m21 = m[9], m22 = m[10], m23 = m[11];
-  const m30 = m[12], m31 = m[13], m32 = m[14], m33 = m[15];
+  const m00 = m[0],
+    m01 = m[1],
+    m02 = m[2],
+    m03 = m[3];
+  const m10 = m[4],
+    m11 = m[5],
+    m12 = m[6],
+    m13 = m[7];
+  const m20 = m[8],
+    m21 = m[9],
+    m22 = m[10],
+    m23 = m[11];
+  const m30 = m[12],
+    m31 = m[13],
+    m32 = m[14],
+    m33 = m[15];
 
   const b00 = m00 * m11 - m01 * m10;
   const b01 = m00 * m12 - m02 * m10;
@@ -284,8 +285,7 @@ function mat4Invert64(m: ArrayLike<number>): Float64Array | null {
   const b10 = m21 * m33 - m23 * m31;
   const b11 = m22 * m33 - m23 * m32;
 
-  const det =
-    b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+  const det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
   if (!Number.isFinite(det) || Math.abs(det) < 1e-24) return null;
 
   const invDet = 1 / det;
@@ -359,9 +359,7 @@ function buildVoxelGrid(
       while (rPtr + 1 < rCount && az[rPtr + 1] < targetAz) rPtr++;
       const nextPtr = (rPtr + 1) % rCount;
       table[bin] =
-        angularDist(az[nextPtr], targetAz) < angularDist(az[rPtr], targetAz)
-          ? nextPtr
-          : rPtr;
+        angularDist(az[nextPtr], targetAz) < angularDist(az[rPtr], targetAz) ? nextPtr : rPtr;
     }
     binTables[k] = table;
   }
@@ -383,7 +381,7 @@ function buildVoxelGrid(
       if (r2 > maxSampleRange2 || r2 < 250_000) continue;
 
       const rangeM = Math.sqrt(r2);
-      const azDeg = ((Math.atan2(eastM, -southM) * RAD2DEG) % 360 + 360) % 360;
+      const azDeg = (((Math.atan2(eastM, -southM) * RAD2DEG) % 360) + 360) % 360;
       const azBin = Math.min(AZ_BINS - 1, Math.floor(azDeg * 2));
       const halfBeamM = Math.max(320, rangeM * HALF_BEAM_TAN);
 
@@ -730,10 +728,7 @@ export class VolumetricRadarLayer implements maplibregl.CustomLayerInterface {
     input: VolumetricLoopInput,
     proj: maplibregl.CustomLayerProjectionData,
   ): Float64Array {
-    const siteMerc = maplibregl.MercatorCoordinate.fromLngLat([
-      input.stationLon,
-      input.stationLat,
-    ]);
+    const siteMerc = maplibregl.MercatorCoordinate.fromLngLat([input.stationLon, input.stationLat]);
     const cosLat = Math.max(0.2, Math.cos(input.stationLat * DEG2RAD));
     const metersToMerc = 1 / (EARTH_CIRCUMFERENCE_M * cosLat);
     const renderTopM = VOL_MAX_ALT_M * Math.max(1, Math.min(4, input.verticalExaggeration));
@@ -743,10 +738,22 @@ export class VolumetricRadarLayer implements maplibregl.CustomLayerInterface {
 
     // Flat Mercator local -> Mercator [0..1] matrix (column-major)
     const flatLocal = new Float64Array([
-      halfSpanMerc, 0, 0, 0,
-      0, halfSpanMerc, 0, 0,
-      0, 0, topMerc, 0,
-      siteMerc.x, siteMerc.y, 0, 1,
+      halfSpanMerc,
+      0,
+      0,
+      0,
+      0,
+      halfSpanMerc,
+      0,
+      0,
+      0,
+      0,
+      topMerc,
+      0,
+      siteMerc.x,
+      siteMerc.y,
+      0,
+      1,
     ]);
     const flatMat = mat4Mul64(proj.fallbackMatrix ?? proj.mainMatrix, flatLocal);
 
@@ -792,10 +799,22 @@ export class VolumetricRadarLayer implements maplibregl.CustomLayerInterface {
     const sH = VOL_HALF_SPAN_M / GLOBE_RADIUS_M;
     const sV = renderTopM / GLOBE_RADIUS_M;
     const sphereLocal = new Float64Array([
-      ex * sH, ey * sH, ez * sH, 0,
-      syX * sH, syY * sH, syZ * sH, 0,
-      px * sV, py * sV, pz * sV, 0,
-      px - ox, py - oy, pz - oz, 1,
+      ex * sH,
+      ey * sH,
+      ez * sH,
+      0,
+      syX * sH,
+      syY * sH,
+      syZ * sH,
+      0,
+      px * sV,
+      py * sV,
+      pz * sV,
+      0,
+      px - ox,
+      py - oy,
+      pz - oz,
+      1,
     ]);
     const globeMat = mat4Mul64(proj.mainMatrix, sphereLocal);
 
@@ -807,10 +826,7 @@ export class VolumetricRadarLayer implements maplibregl.CustomLayerInterface {
     return blended;
   }
 
-  render(
-    gl: WebGL2RenderingContext,
-    args: maplibregl.CustomRenderMethodInput,
-  ): void {
+  render(gl: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput): void {
     if (
       !this.visible ||
       !this.currentInput ||
@@ -871,11 +887,7 @@ export class VolumetricRadarLayer implements maplibregl.CustomLayerInterface {
 
       // Normalize cutoff dBZ into the active moment's [0..1] LUT space
       const momentMode =
-        input.moment === 'REF'
-          ? 0.0
-          : input.moment === 'VEL' || input.moment === 'SRV'
-            ? 1.0
-            : 2.0;
+        input.moment === 'REF' ? 0.0 : input.moment === 'VEL' || input.moment === 'SRV' ? 1.0 : 2.0;
       const refSpec = getMomentColorSpec('REF', input.palette);
       const safeCutoff = Number.isFinite(input.cutoffDbz) ? input.cutoffDbz : 15;
       const cutoffNorm = Math.max(

@@ -387,11 +387,7 @@ export function getLatestSatelliteScanMs(): number | null {
  * Resolves the exact RealEarth timestamp (`YYYYMMDD/HHMMSS`) nearest to `targetMs`.
  * When `isLive` is true (or `targetMs` is newer than the latest scan), returns the freshest scan.
  */
-function resolveProductStamp(
-  product: string,
-  targetMs: number,
-  isLive: boolean,
-): string | null {
+function resolveProductStamp(product: string, targetMs: number, isLive: boolean): string | null {
   const list = productCatalog.get(product);
   if (!list || list.length === 0) return null;
   if (isLive || targetMs >= list[list.length - 1].ms) {
@@ -411,9 +407,7 @@ function resolveProductStamp(
   }
   const candA = list[lo];
   const candB = lo > 0 ? list[lo - 1] : candA;
-  return Math.abs(candA.ms - targetMs) <= Math.abs(candB.ms - targetMs)
-    ? candA.stamp
-    : candB.stamp;
+  return Math.abs(candA.ms - targetMs) <= Math.abs(candB.ms - targetMs) ? candA.stamp : candB.stamp;
 }
 
 function buildRealEarthTileUrl(
@@ -535,10 +529,7 @@ function setRawTileCache(url: string, val: RawTileResult | null): void {
   }
 }
 
-async function fetchTilePixels(
-  url: string,
-  signal?: AbortSignal,
-): Promise<RawTileFetchOutcome> {
+async function fetchTilePixels(url: string, signal?: AbortSignal): Promise<RawTileFetchOutcome> {
   if (rawTileCache.has(url)) {
     const hit = rawTileCache.get(url) ?? null;
     // Refresh LRU position
@@ -614,10 +605,7 @@ async function fetchTilePixels(
  * foreground pixels have alpha >= 16. Eliminates sector-edge cutouts between CONUS, Full Disk,
  * Himawari, Meteosat, and Global composites!
  */
-function compositeOver(
-  base: Uint8ClampedArray,
-  overlay: Uint8ClampedArray,
-): Uint8ClampedArray {
+function compositeOver(base: Uint8ClampedArray, overlay: Uint8ClampedArray): Uint8ClampedArray {
   const out = new Uint8ClampedArray(base);
   for (let i = 0; i < overlay.length; i += 4) {
     const oa = overlay[i + 3];
@@ -979,7 +967,9 @@ function styleNightMicrophysics(
     // Emphasize aqua-teal fog (G & B high) and bright clouds while keeping dark clear ground translucent
     const fogBoost = smoothstep(24, 140, Math.max(g, b));
     const cloudLift = smoothstep(18, 160, maxCh);
-    const alpha = Math.round(lerp(isDark ? 0.36 : 0.3, 0.86, Math.max(fogBoost, cloudLift * 0.72)) * sa);
+    const alpha = Math.round(
+      lerp(isDark ? 0.36 : 0.3, 0.86, Math.max(fogBoost, cloudLift * 0.72)) * sa,
+    );
     if (alpha < 6) continue;
 
     hasOpaque = true;
@@ -1053,12 +1043,7 @@ function styleFireTemperature(
 
     if (fireHeat < 0.02 && smokeCloud < 0.04) continue;
 
-    const alpha = Math.round(
-      Math.max(
-        fireHeat * 0.98,
-        smokeCloud * (isDark ? 0.52 : 0.44),
-      ) * sa,
-    );
+    const alpha = Math.round(Math.max(fireHeat * 0.98, smokeCloud * (isDark ? 0.52 : 0.44)) * sa);
     if (alpha < 6) continue;
 
     hasOpaque = true;
@@ -1328,14 +1313,15 @@ async function fetchCompositeSatelliteTile(
     }
 
     // Global fallback (polar latitudes / Indian Ocean)
-    const globalIr = await fetchRaw(
-      buildRealEarthTileUrl('globalir', targetMs, isLive, z, x, y),
-    );
+    const globalIr = await fetchRaw(buildRealEarthTileUrl('globalir', targetMs, isLive, z, x, y));
     return globalIr ? wrapStyled(styleNaturalClouds(globalIr.pixels, theme)) : emptyResult();
   }
 
   // Pro Meteorologist RGB composites (GOES-19/18 CONUS 5m -> Full Disk 10m -> Himawari-9 10m -> Global IR fallback)
-  const suffixMap: Record<'night-fog' | 'convection' | 'fire' | 'airmass', { goes: string; hima: string }> = {
+  const suffixMap: Record<
+    'night-fog' | 'convection' | 'fire' | 'airmass',
+    { goes: string; hima: string }
+  > = {
     'night-fog': { goes: 'night-microphysics', hima: 'HIMAWARI-night-microphysics' },
     convection: { goes: 'convection', hima: 'HIMAWARI-convection' },
     fire: { goes: 'fire-temperature-awips', hima: 'HIMAWARI-fire-temperature-awips' },
@@ -1359,9 +1345,7 @@ async function fetchCompositeSatelliteTile(
 
   // Graceful subtle cloud fallback outside GOES/Himawari RGB disks (e.g. Europe/Indian Ocean)
   if (mode !== 'fire') {
-    const globalIr = await fetchRaw(
-      buildRealEarthTileUrl('globalir', targetMs, isLive, z, x, y),
-    );
+    const globalIr = await fetchRaw(buildRealEarthTileUrl('globalir', targetMs, isLive, z, x, y));
     return globalIr ? wrapStyled(styleNaturalClouds(globalIr.pixels, theme)) : emptyResult();
   }
   return emptyResult();
@@ -1413,10 +1397,7 @@ function drainQueue(): void {
     for (let i = 1; i < queuedJobs.length; i++) {
       const a = queuedJobs[i];
       const b = queuedJobs[bestIdx];
-      if (
-        a.priority < b.priority ||
-        (a.priority === b.priority && a.generation > b.generation)
-      ) {
+      if (a.priority < b.priority || (a.priority === b.priority && a.generation > b.generation)) {
         bestIdx = i;
       }
     }
@@ -1553,10 +1534,9 @@ export function registerBaricSatProtocol(): void {
   maplibregl.addProtocol(
     'baric-sat',
     async (params, abortController): Promise<{ data: ImageBitmap }> => {
-      const match =
-        /^baric-sat:\/\/([a-z-]+)\/(dark|light)\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(
-          params.url,
-        );
+      const match = /^baric-sat:\/\/([a-z-]+)\/(dark|light)\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(
+        params.url,
+      );
       if (!match) return { data: await createEmptyBitmap() };
 
       const mode = match[1] as ActiveSatelliteMode;
@@ -1574,7 +1554,11 @@ export function registerBaricSatProtocol(): void {
       const cached = getCachedSatTile(mode, theme, slotKey, z, x, y);
       if (cached !== undefined) {
         if (!cached) return { data: await createEmptyBitmap() };
-        return { data: await createImageBitmap(new ImageData(new Uint8ClampedArray(cached), TILE_PX, TILE_PX)) };
+        return {
+          data: await createImageBitmap(
+            new ImageData(new Uint8ClampedArray(cached), TILE_PX, TILE_PX),
+          ),
+        };
       }
 
       const reqClearGen = clearGeneration;

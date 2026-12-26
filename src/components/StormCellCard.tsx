@@ -1,12 +1,4 @@
-import {
-  AlertTriangle,
-  CloudHail,
-  Compass,
-  Flame,
-  Radio,
-  Radar,
-  X,
-} from 'lucide-react';
+import { AlertTriangle, CloudHail, Compass, Flame, Radio, Radar, X } from 'lucide-react';
 import { formatWindCompass } from '../providers/wind';
 import { formatWindSpeedKt } from '../utils/units';
 import type {
@@ -105,9 +97,7 @@ export function StormCellCard({
       : cell.poh > 0
         ? `${cell.poh}% Prob`
         : 'None';
-  const hailSub = hasHail
-    ? `POH ${cell.poh}% · Severe ${cell.posh}%`
-    : 'No hail signature';
+  const hailSub = hasHail ? `POH ${cell.poh}% · Severe ${cell.posh}%` : 'No hail signature';
 
   const rotationPrimary =
     cell.tvs !== 'NONE'
@@ -160,8 +150,8 @@ export function StormCellCard({
           </h2>
           <div className="storm-card-coords">
             {Math.abs(cell.lat).toFixed(3)}°{cell.lat >= 0 ? 'N' : 'S'},{' '}
-            {Math.abs(cell.lon).toFixed(3)}°{cell.lon >= 0 ? 'E' : 'W'} ·{' '}
-            {cell.azimuthDeg}° at {cell.rangeNm} nm
+            {Math.abs(cell.lon).toFixed(3)}°{cell.lon >= 0 ? 'E' : 'W'} · {cell.azimuthDeg}° at{' '}
+            {cell.rangeNm} nm
           </div>
         </div>
         <button
@@ -178,9 +168,7 @@ export function StormCellCard({
         <div className="storm-metric">
           <dt>Max Reflectivity</dt>
           <dd className="storm-metric-val">{cell.maxDbz} dBZ</dd>
-          <dd className="storm-metric-sub">
-            Core at {formatHeight(cell.maxDbzHeightKft, units)}
-          </dd>
+          <dd className="storm-metric-sub">Core at {formatHeight(cell.maxDbzHeightKft, units)}</dd>
         </div>
 
         <div className="storm-metric">
@@ -197,7 +185,9 @@ export function StormCellCard({
           <dd className="storm-metric-sub">{motionSub}</dd>
         </div>
 
-        <div className={`storm-metric ${cell.tvs !== 'NONE' || (cell.meso !== null && cell.meso >= 5) ? 'is-alert' : ''}`}>
+        <div
+          className={`storm-metric ${cell.tvs !== 'NONE' || (cell.meso !== null && cell.meso >= 5) ? 'is-alert' : ''}`}
+        >
           <dt>Rotation / TVS</dt>
           <dd
             className="storm-metric-val"
@@ -212,7 +202,9 @@ export function StormCellCard({
           <dd className="storm-metric-sub">{rotationSub}</dd>
         </div>
 
-        <div className={`storm-metric storm-metric-wide ${cell.severityTier === 'hail' ? 'is-hail' : ''}`}>
+        <div
+          className={`storm-metric storm-metric-wide ${cell.severityTier === 'hail' ? 'is-hail' : ''}`}
+        >
           <dt>
             <CloudHail size={11} aria-hidden="true" /> Hail Signature
           </dt>

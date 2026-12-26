@@ -30,7 +30,14 @@ function sampleLevelAtCell(
   if (!uArr || !vArr) return null;
   const o0 = h0 * cellCount + idx;
   const o1 = h1 * cellCount + idx;
-  if (o0 < 0 || o1 < 0 || o0 >= uArr.length || o1 >= uArr.length || o0 >= vArr.length || o1 >= vArr.length) {
+  if (
+    o0 < 0 ||
+    o1 < 0 ||
+    o0 >= uArr.length ||
+    o1 >= uArr.length ||
+    o0 >= vArr.length ||
+    o1 >= vArr.length
+  ) {
     return null;
   }
   const u0 = uArr[o0];
@@ -61,10 +68,7 @@ function encodeWindByte(valMs: number): number {
  *   G = v mapped [-80, +80] m/s -> [1..255] (128 = 0)
  *   A = 255 if valid steering wind, 0 if missing/NaN
  */
-export function packSatelliteWindTexture(
-  grid: WindGrid,
-  hourFloat = 0,
-): PackedSatelliteWindTex {
+export function packSatelliteWindTexture(grid: WindGrid, hourFloat = 0): PackedSatelliteWindTex {
   const cols = Number.isInteger(grid?.cols) && grid.cols > 0 ? grid.cols : 0;
   const rows = Number.isInteger(grid?.rows) && grid.rows > 0 ? grid.rows : 0;
   const hours = Number.isInteger(grid?.hours) && grid.hours > 0 ? grid.hours : 0;
@@ -137,5 +141,5 @@ export function decodeSatelliteWindRgba(
 export function computeSatelliteAdvectFactor(z: number, dtSec: number): number {
   if (!Number.isFinite(z) || !Number.isFinite(dtSec)) return 0;
   const clampedZ = Math.max(0, Math.min(22, z));
-  return (dtSec * (2 ** clampedZ)) / EARTH_CIRCUMFERENCE_M;
+  return (dtSec * 2 ** clampedZ) / EARTH_CIRCUMFERENCE_M;
 }

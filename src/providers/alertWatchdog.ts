@@ -1,9 +1,5 @@
 import { fetchWithTimeout, safeParseJson } from '../utils/fetchWithTimeout';
-import {
-  formatTempWithUnit,
-  formatWindSpeedKmh,
-  resolveUnitPreferences,
-} from '../utils/units';
+import { formatTempWithUnit, formatWindSpeedKmh, resolveUnitPreferences } from '../utils/units';
 import { findAlertsAtPoint } from './alerts';
 import { getCachedGlmFlashes } from './lightning';
 import { computePrecipEta, type PrecipEtaSummary } from './precipEta';
@@ -389,12 +385,7 @@ function loadCooldowns(): Record<string, number> {
     const pruned: Record<string, number> = {};
     let count = 0;
     for (const [k, exp] of Object.entries(parsed as Record<string, unknown>)) {
-      if (
-        typeof exp === 'number' &&
-        Number.isFinite(exp) &&
-        exp > now &&
-        exp <= maxExp
-      ) {
+      if (typeof exp === 'number' && Number.isFinite(exp) && exp > now && exp <= maxExp) {
         pruned[k] = exp;
         count++;
         if (count >= MAX_COOLDOWN_ENTRIES) break;
@@ -419,11 +410,7 @@ function saveCooldowns(map: Record<string, number>): void {
   }
 }
 
-export type NotificationSupportState =
-  | 'unsupported'
-  | 'default'
-  | 'granted'
-  | 'denied';
+export type NotificationSupportState = 'unsupported' | 'default' | 'granted' | 'denied';
 
 export function getNotificationSupportState(): NotificationSupportState {
   if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -444,11 +431,7 @@ export async function requestBrowserNotificationPermission(): Promise<Notificati
   }
 }
 
-export function isInQuietHours(
-  startHour = 22,
-  endHour = 7,
-  now = new Date(),
-): boolean {
+export function isInQuietHours(startHour = 22, endHour = 7, now = new Date()): boolean {
   const s = clampHour(startHour, 22);
   const e = clampHour(endHour, 7);
   if (s === e) return false;
@@ -491,9 +474,7 @@ export function getBackgroundPushCapability(): BackgroundPushCapability {
   }
 
   const supported =
-    'serviceWorker' in navigator &&
-    'PushManager' in window &&
-    'Notification' in window;
+    'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   return { supported, isIosNeedsHomescreen: false };
 }
 
@@ -529,7 +510,9 @@ async function fetchVapidPublicKey(): Promise<string> {
   return data.publicKey;
 }
 
-async function ensureActivePushSubscription(forceSubscribe: boolean): Promise<PushSubscription | null> {
+async function ensureActivePushSubscription(
+  forceSubscribe: boolean,
+): Promise<PushSubscription | null> {
   const cap = getBackgroundPushCapability();
   if (!cap.supported) return null;
   const reg = await navigator.serviceWorker.ready;
@@ -605,7 +588,8 @@ export async function subscribeBackgroundPush(
   if (cap.isIosNeedsHomescreen) {
     return {
       ok: false,
-      error: 'Add Baric to your iOS Home Screen first (Share → Add to Home Screen) to enable closed-app push.',
+      error:
+        'Add Baric to your iOS Home Screen first (Share → Add to Home Screen) to enable closed-app push.',
     };
   }
   if (!cap.supported) {
@@ -710,7 +694,8 @@ export async function sendRealBackgroundPushTest(
       },
       10_000,
     );
-    const data = (await safeParseJson<{ ok?: boolean; detail?: string; error?: string }>(res)) ?? {};
+    const data =
+      (await safeParseJson<{ ok?: boolean; detail?: string; error?: string }>(res)) ?? {};
     if (!res.ok || !data.ok) {
       return { ok: false, error: data.detail || data.error || `HTTP ${res.status}` };
     }
@@ -837,9 +822,7 @@ async function fetchLightweightWeather(
       }));
 
       const rawHourly =
-        om?.hourly && typeof om.hourly === 'object'
-          ? (om.hourly as Record<string, unknown>)
-          : {};
+        om?.hourly && typeof om.hourly === 'object' ? (om.hourly as Record<string, unknown>) : {};
       const steerSpd = Array.isArray(rawHourly.wind_speed_700hPa)
         ? rawHourly.wind_speed_700hPa[0]
         : undefined;
@@ -898,8 +881,7 @@ export function buildWatchedPlaces(
   ) {
     const matchedSaved = savedLocations.find(
       (s) =>
-        Math.abs(s.lat - userLocation.lat) < 0.045 &&
-        Math.abs(s.lon - userLocation.lon) < 0.045,
+        Math.abs(s.lat - userLocation.lat) < 0.045 && Math.abs(s.lon - userLocation.lon) < 0.045,
     );
     out.push({
       id: matchedSaved ? matchedSaved.id : 'current-location',
@@ -945,10 +927,7 @@ function classifyOfficialCategory(alert: WeatherAlertFeature): WatchdogAlertCate
   return 'advisory';
 }
 
-function matchesWarningTier(
-  cat: WatchdogAlertCategory,
-  tier: WarningTier,
-): boolean {
+function matchesWarningTier(cat: WatchdogAlertCategory, tier: WarningTier): boolean {
   if (tier === 'extreme') return cat === 'extreme';
   if (tier === 'warnings') return cat === 'extreme' || cat === 'severe';
   return true;
@@ -1186,8 +1165,7 @@ export function pickHeadlineAlert(
   rules?: AlertWatchdogRules,
 ): { alert: WatchdogAlertItem; status: WatchedPlaceStatus } | null {
   const quiet =
-    Boolean(rules?.quietHoursEnabled) &&
-    isInQuietHours(rules?.quietStartHour, rules?.quietEndHour);
+    Boolean(rules?.quietHoursEnabled) && isInQuietHours(rules?.quietStartHour, rules?.quietEndHour);
   let best: { alert: WatchdogAlertItem; status: WatchedPlaceStatus } | null = null;
   for (const st of statuses) {
     if (st.isMuted) continue;
@@ -1264,8 +1242,7 @@ export async function dispatchNewWatchdogAlerts(
 
   const cooldowns = loadCooldowns();
   const now = Date.now();
-  const quiet =
-    rules.quietHoursEnabled && isInQuietHours(rules.quietStartHour, rules.quietEndHour);
+  const quiet = rules.quietHoursEnabled && isInQuietHours(rules.quietStartHour, rules.quietEndHour);
   const newLogEntries: WatchdogLogEntry[] = [];
   let cooldownChanged = false;
 

@@ -52,10 +52,8 @@ const MIME_CANDIDATES: Array<{ mime: string; ext: 'mp4' | 'webm' }> = [
 ];
 
 export function detectStormClipSupport(): ClipSupportInfo {
-  const hasCanvas =
-    typeof document !== 'undefined' && typeof HTMLCanvasElement !== 'undefined';
-  const hasCapture =
-    hasCanvas && typeof HTMLCanvasElement.prototype.captureStream === 'function';
+  const hasCanvas = typeof document !== 'undefined' && typeof HTMLCanvasElement !== 'undefined';
+  const hasCapture = hasCanvas && typeof HTMLCanvasElement.prototype.captureStream === 'function';
   const hasRecorder = typeof MediaRecorder !== 'undefined';
 
   if (hasCapture && hasRecorder) {
@@ -294,27 +292,24 @@ export function captureStormSnapshot(
       try {
         ctx.drawImage(glCanvas, 0, 0, width, height);
         drawBroadcastHud(ctx, width, height, hud);
-        outCanvas.toBlob(
-          (blob) => {
-            if (!blob) {
-              reject(new Error('Failed to encode PNG snapshot.'));
-              return;
-            }
-            resolve({
-              kind: 'image',
-              blob,
-              url: URL.createObjectURL(blob),
-              mimeType: 'image/png',
-              extension: 'png',
-              filename: buildClipFilename('baric-storm', 'png'),
-              width,
-              height,
-              durationSec: 0,
-              sizeBytes: blob.size,
-            });
-          },
-          'image/png',
-        );
+        outCanvas.toBlob((blob) => {
+          if (!blob) {
+            reject(new Error('Failed to encode PNG snapshot.'));
+            return;
+          }
+          resolve({
+            kind: 'image',
+            blob,
+            url: URL.createObjectURL(blob),
+            mimeType: 'image/png',
+            extension: 'png',
+            filename: buildClipFilename('baric-storm', 'png'),
+            width,
+            height,
+            durationSec: 0,
+            sizeBytes: blob.size,
+          });
+        }, 'image/png');
       } catch (err) {
         reject(err instanceof Error ? err : new Error('Snapshot capture failed.'));
       }
@@ -533,7 +528,10 @@ export function startStormClipRecording(opts: StartRecordingOptions): StormClipS
       map.triggerRepaint();
     }
 
-    if (elapsedSec >= maxDurationSec && (framesPainted >= 4 || elapsedSec >= maxDurationSec + 2.5)) {
+    if (
+      elapsedSec >= maxDurationSec &&
+      (framesPainted >= 4 || elapsedSec >= maxDurationSec + 2.5)
+    ) {
       stop();
       return;
     }

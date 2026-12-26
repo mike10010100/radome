@@ -21,14 +21,8 @@ import {
   onEchoTopsCached,
   sampleEchoTopAt,
 } from '../providers/echoTops';
-import {
-  generateIsobarsFromGrid,
-  type IsobarGeoJsonBundle,
-} from '../providers/isobars';
-import type {
-  IsobarWorkerRequest,
-  IsobarWorkerResponse,
-} from '../providers/isobarWorker';
+import { generateIsobarsFromGrid, type IsobarGeoJsonBundle } from '../providers/isobars';
+import type { IsobarWorkerRequest, IsobarWorkerResponse } from '../providers/isobarWorker';
 import {
   buildBaricGlmTileUrl,
   getCachedGlmFlashes,
@@ -99,11 +93,7 @@ import { StormColumns3DLayer } from './StormColumns3DLayer';
 import { StormReliefLayer } from './StormReliefLayer';
 import { WaveHeightLayer } from './WaveHeightLayer';
 import { WindParticleLayer } from './WindParticleLayer';
-import {
-  findRadarAnchorLayer,
-  loadBasemapStyle,
-  registerBaricUsgsProtocol,
-} from './basemap';
+import { findRadarAnchorLayer, loadBasemapStyle, registerBaricUsgsProtocol } from './basemap';
 import { apply3DWorldState } from './terrain3d';
 import { detectWebGL2Support } from './webglSupport';
 
@@ -646,7 +636,9 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       if (e.key === 'Escape' && attribKeyEl) {
         attribKeyEl.removeAttribute('open');
         attribKeyEl.classList.remove('maplibregl-compact-show');
-        const btn = attribKeyEl.querySelector<HTMLElement>('summary, .maplibregl-ctrl-attrib-button');
+        const btn = attribKeyEl.querySelector<HTMLElement>(
+          'summary, .maplibregl-ctrl-attrib-button',
+        );
         btn?.focus();
       }
     };
@@ -705,10 +697,9 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
 
     if (typeof Worker !== 'undefined') {
       try {
-        const isoWorker = new Worker(
-          new URL('../providers/isobarWorker.ts', import.meta.url),
-          { type: 'module' },
-        );
+        const isoWorker = new Worker(new URL('../providers/isobarWorker.ts', import.meta.url), {
+          type: 'module',
+        });
         isoWorker.onmessage = (ev: MessageEvent<IsobarWorkerResponse>) => {
           const msg = ev.data;
           if (msg.requestId !== isobarReqIdRef.current) return;
@@ -901,11 +892,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       ) {
         const formatPolarMoment = (momentKey: SingleSiteProduct) => {
           const rawMoment = resolveRawMoment(momentKey);
-          const t = selectSweepForMoment(
-            cur.level2Volume!,
-            cur.selectedElevationDeg,
-            momentKey,
-          );
+          const t = selectSweepForMoment(cur.level2Volume!, cur.selectedElevationDeg, momentKey);
           const s = t?.moments[rawMoment];
           if (!t || !s) return null;
           const samp = samplePolarTilt(
@@ -922,11 +909,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
           if (displayVal !== null) {
             if (momentKey === 'SRV') {
               displayVal =
-                applyStormRelativeVelocity(
-                  displayVal,
-                  samp.azimuthDeg,
-                  cur.stormMotion,
-                ) * 1.94384;
+                applyStormRelativeVelocity(displayVal, samp.azimuthDeg, cur.stormMotion) * 1.94384;
             } else if (momentKey === 'VEL') {
               displayVal = displayVal * 1.94384;
             }
@@ -953,9 +936,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
 
         const primary = formatPolarMoment(cur.selectedMoment);
         if (primary) {
-          const secondary = cur.splitView
-            ? formatPolarMoment(cur.secondaryMoment)
-            : null;
+          const secondary = cur.splitView ? formatPolarMoment(cur.secondaryMoment) : null;
           cur.onTelemetryChange({
             lat,
             lon,
@@ -995,9 +976,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
           ? sampleUpperWindAt(windGridRef.current, lat, lon, forecastHour)
           : null;
       const windShearKt =
-        windSample && upperWindSample
-          ? computeVectorShearKt(windSample, upperWindSample)
-          : null;
+        windSample && upperWindSample ? computeVectorShearKt(windSample, upperWindSample) : null;
       const pressureSample =
         cur.isobarsEnabled && windGridRef.current
           ? samplePressureAt(windGridRef.current, lat, lon, forecastHour)
@@ -1023,10 +1002,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         if (measured) {
           echoTopKft = measured.kft;
           echoTopSource = 'measured';
-        } else if (
-          cur.estimatedRelief3D &&
-          (isHrrr || !isPointInNoaaEchoTops(lat, lon))
-        ) {
+        } else if (cur.estimatedRelief3D && (isHrrr || !isPointInNoaaEchoTops(lat, lon))) {
           const est = estimateEchoTopKftFromDbz(compSample.dbz);
           if (est >= 2) {
             echoTopKft = est;
@@ -1092,11 +1068,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
 
       const nextSet = new Set(ready);
       readySetRef.current = nextSet;
-      const range = computeContiguousLoopRange(
-        nextSet,
-        cur.frames.length,
-        cur.liveFrameIndex,
-      );
+      const range = computeContiguousLoopRange(nextSet, cur.frames.length, cur.liveFrameIndex);
       loopRangeRef.current = range;
       gpu?.setLoopBounds(range.start, range.end, cur.liveFrameIndex);
 
@@ -1219,9 +1191,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         const id = `${COMP_PREFIX}${i}`;
         const isCurrent = i === cur.activeFrameIndex;
         const hideForHires =
-          !compositePlaying &&
-          activeFrame?.kind === 'observed' &&
-          hiresLoadedRef.current;
+          !compositePlaying && activeFrame?.kind === 'observed' && hiresLoadedRef.current;
         setLayerOpacity(id, isCurrent && !hideForHires ? rasterOpacity : 0);
 
         const caId = `${CA_PREFIX}${i}`;
@@ -1592,7 +1562,9 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         next = compLoaded ? 'hd' : 'loading';
       } else {
         const compLoaded = Boolean(map.getSource(activeCompId) && map.isSourceLoaded(activeCompId));
-        const hiresLoaded = Boolean(map.getSource(HIRES_ACTIVE) && map.isSourceLoaded(HIRES_ACTIVE));
+        const hiresLoaded = Boolean(
+          map.getSource(HIRES_ACTIVE) && map.isSourceLoaded(HIRES_ACTIVE),
+        );
 
         if (hiresLoaded) {
           next = 'hd';
@@ -1987,12 +1959,15 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       map.touchPitch.disable();
       if (toggled && map.getPitch() > 0.5) {
         map.easeTo({ pitch: 0, duration: reduced ? 0 : 420, essential: true });
-        pitchLockTimerRef.current = window.setTimeout(() => {
-          pitchLockTimerRef.current = null;
-          if (!latestRef.current.view3D && mapRef.current) {
-            mapRef.current.setMaxPitch(0);
-          }
-        }, reduced ? 0 : 450);
+        pitchLockTimerRef.current = window.setTimeout(
+          () => {
+            pitchLockTimerRef.current = null;
+            if (!latestRef.current.view3D && mapRef.current) {
+              mapRef.current.setMaxPitch(0);
+            }
+          },
+          reduced ? 0 : 450,
+        );
       } else {
         map.setMaxPitch(0);
       }
@@ -2069,11 +2044,9 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       const [p0, p1] = latestRef.current.measurePoints;
       const af = latestRef.current.frames[latestRef.current.activeFrameIndex];
       const hr = Math.max(0, (af?.forecastMinutes ?? 0) / 60);
-      const steering = sampleSteeringVectorAt(
-        (p0.lat + p1.lat) * 0.5,
-        (p0.lon + p1.lon) * 0.5,
-        { hourFloat: hr },
-      );
+      const steering = sampleSteeringVectorAt((p0.lat + p1.lat) * 0.5, (p0.lon + p1.lon) * 0.5, {
+        hourFloat: hr,
+      });
       latestRef.current.onMeasureSteeringChange?.(steering);
     }
   }, [
@@ -2123,7 +2096,16 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
   useEffect(() => {
     if (!styleReadyRef.current) return;
     refreshMarineRef.current();
-  }, [wavesEnabled, theme, basemap, activeFrameIndex, frames, units.distance, units.temp, units.wind]);
+  }, [
+    wavesEnabled,
+    theme,
+    basemap,
+    activeFrameIndex,
+    frames,
+    units.distance,
+    units.temp,
+    units.wind,
+  ]);
 
   const singleWsrMode =
     proMode &&
@@ -2168,8 +2150,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       if (!document.hidden) {
         const range = loopRangeRef.current;
         const canAdvance =
-          range.count >= 2 &&
-          (!zoomInteractingRef.current || (useGpu && gpuTakingOverRef.current));
+          range.count >= 2 && (!zoomInteractingRef.current || (useGpu && gpuTakingOverRef.current));
 
         if (canAdvance) {
           const frameDurationMs = 560 / Math.max(0.25, speed);
@@ -2247,8 +2228,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     const polar = polarLayerRef.current;
     const volumetric = volumetricLayerRef.current;
     if (!map || !polar || !volumetric || !styleReadyRef.current) return;
-    const playhead =
-      isPlaying && singleWsrMode ? l2PlayheadRef.current : level2ActiveIndex;
+    const playhead = isPlaying && singleWsrMode ? l2PlayheadRef.current : level2ActiveIndex;
     syncSingleSiteLayers(
       map,
       anchorLayerRef.current,
@@ -2416,11 +2396,9 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       const [p0, p1] = measurePoints;
       const af = latestRef.current.frames[latestRef.current.activeFrameIndex];
       const hr = Math.max(0, (af?.forecastMinutes ?? 0) / 60);
-      const steering = sampleSteeringVectorAt(
-        (p0.lat + p1.lat) * 0.5,
-        (p0.lon + p1.lon) * 0.5,
-        { hourFloat: hr },
-      );
+      const steering = sampleSteeringVectorAt((p0.lat + p1.lat) * 0.5, (p0.lon + p1.lon) * 0.5, {
+        hourFloat: hr,
+      });
       latestRef.current.onMeasureSteeringChange?.(steering);
     } else if (!measureMode) {
       latestRef.current.onMeasureSteeringChange?.(null);
@@ -2439,7 +2417,10 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     map.flyTo({
       center: cameraCommand.center,
       zoom: cameraCommand.zoom,
-      padding: padBottom > 0 ? { top: 112, bottom: padBottom, left: 0, right: 0 } : { top: 0, bottom: 0, left: 0, right: 0 },
+      padding:
+        padBottom > 0
+          ? { top: 112, bottom: padBottom, left: 0, right: 0 }
+          : { top: 0, bottom: 0, left: 0, right: 0 },
       duration: 950,
       essential: true,
     });
@@ -2489,10 +2470,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
           style={{ left: `${alertHoverTip.x}px`, top: `${alertHoverTip.y}px` }}
           aria-hidden="true"
         >
-          <span
-            className="alert-hover-dot"
-            style={{ background: alertHoverTip.color }}
-          />
+          <span className="alert-hover-dot" style={{ background: alertHoverTip.color }} />
           <span className="alert-hover-event">{alertHoverTip.event}</span>
           <span className="alert-hover-sev">{alertHoverTip.severity}</span>
         </div>
@@ -2514,14 +2492,15 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
           </button>
         </div>
       )}
-      <div
-        ref={mirrorCrosshairRef}
-        className="mirror-crosshair"
-        aria-hidden="true"
-      >
+      <div ref={mirrorCrosshairRef} className="mirror-crosshair" aria-hidden="true">
         <svg viewBox="0 0 28 28" width="28" height="28">
           <circle cx="14" cy="14" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
-          <path d="M14 2V8M14 20V26M2 14H8M20 14H26" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          <path
+            d="M14 2V8M14 20V26M2 14H8M20 14H26"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
         </svg>
       </div>
       <div className="canvas-utility-stack">
@@ -2533,7 +2512,9 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
                 className={`map-util-btn glass-pill ${clipOpen ? 'is-on' : ''} ${clipRecording ? 'is-recording' : ''}`}
                 onClick={onToggleClipOpen}
                 aria-pressed={Boolean(clipOpen)}
-                aria-label={clipOpen ? 'Close Storm Clip exporter' : 'Record 3D Storm Clip or save snapshot'}
+                aria-label={
+                  clipOpen ? 'Close Storm Clip exporter' : 'Record 3D Storm Clip or save snapshot'
+                }
                 title="Record 3D Storm Clip or save HD PNG"
               >
                 <Video size={15} aria-hidden="true" />
@@ -2546,7 +2527,11 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
                 className={`map-util-btn glass-pill ${tripOpen ? 'is-on' : ''}`}
                 onClick={onToggleTripOpen}
                 aria-pressed={Boolean(tripOpen)}
-                aria-label={tripOpen ? 'Close Trip Corridor weather planner' : 'Plan time-shifted Trip Corridor weather'}
+                aria-label={
+                  tripOpen
+                    ? 'Close Trip Corridor weather planner'
+                    : 'Plan time-shifted Trip Corridor weather'
+                }
                 title="Time-shifted Trip / Commute Corridor Weather"
               >
                 <Route size={15} aria-hidden="true" />
@@ -2559,7 +2544,11 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
                 className={`map-util-btn glass-pill ${measureMode ? 'is-on' : ''}`}
                 onClick={onToggleMeasureMode}
                 aria-pressed={measureMode}
-                aria-label={measureMode ? 'Exit distance and storm ETA ruler' : 'Measure distance and storm ETA (M)'}
+                aria-label={
+                  measureMode
+                    ? 'Exit distance and storm ETA ruler'
+                    : 'Measure distance and storm ETA (M)'
+                }
                 title="Measure distance & storm ETA (M)"
               >
                 <Ruler size={15} aria-hidden="true" />
@@ -2729,12 +2718,7 @@ function setupOverlayLayers(
             isDark ? 'rgba(125, 211, 252, 0.72)' : 'rgba(29, 78, 216, 0.64)',
             isDark ? 'rgba(226, 232, 240, 0.56)' : 'rgba(30, 41, 59, 0.54)',
           ],
-          'line-width': [
-            'case',
-            ['==', ['get', 'isMajor'], 1],
-            1.7,
-            1.05,
-          ],
+          'line-width': ['case', ['==', ['get', 'isMajor'], 1], 1.7, 1.05],
         },
       },
       anchor,
@@ -2858,15 +2842,7 @@ function setupOverlayLayers(
       layout: { visibility: 'none' },
       paint: {
         'line-color': ['coalesce', ['get', 'color'], '#f59e0b'],
-        'line-width': [
-          'match',
-          ['get', 'severity'],
-          'Extreme',
-          3,
-          'Severe',
-          2.2,
-          1.4,
-        ],
+        'line-width': ['match', ['get', 'severity'], 'Extreme', 3, 'Severe', 2.2, 1.4],
         'line-opacity': 0.92,
       },
     });
@@ -2881,10 +2857,7 @@ function setupOverlayLayers(
       source: RINGS_SOURCE,
       layout: { visibility: 'none' },
       paint: {
-        'line-color':
-          theme === 'dark'
-            ? 'rgba(125, 211, 252, 0.38)'
-            : 'rgba(2, 132, 199, 0.42)',
+        'line-color': theme === 'dark' ? 'rgba(125, 211, 252, 0.38)' : 'rgba(2, 132, 199, 0.42)',
         'line-width': 1,
         'line-dasharray': [4, 4],
       },
@@ -3025,9 +2998,7 @@ function setupOverlayLayers(
       },
       paint: {
         'text-color': isDark ? '#e2e8f0' : '#0f172a',
-        'text-halo-color': isDark
-          ? 'rgba(6, 13, 26, 0.92)'
-          : 'rgba(255, 255, 255, 0.94)',
+        'text-halo-color': isDark ? 'rgba(6, 13, 26, 0.92)' : 'rgba(255, 255, 255, 0.94)',
         'text-halo-width': 1.5,
       },
     });
@@ -3156,9 +3127,7 @@ function setupOverlayLayers(
           ['coalesce', ['get', 'color'], '#f8fafc'],
           isDark ? '#f1f5f9' : '#0f172a',
         ],
-        'text-halo-color': isDark
-          ? 'rgba(6, 13, 26, 0.94)'
-          : 'rgba(255, 255, 255, 0.96)',
+        'text-halo-color': isDark ? 'rgba(6, 13, 26, 0.94)' : 'rgba(255, 255, 255, 0.96)',
         'text-halo-width': 2.2,
         'text-opacity': [
           'step',
@@ -3183,17 +3152,7 @@ function setupOverlayLayers(
       minzoom: 3.2,
       layout: { visibility: 'none' },
       paint: {
-        'circle-radius': [
-          'interpolate',
-          ['linear'],
-          ['zoom'],
-          3.2,
-          2.8,
-          6,
-          4.2,
-          9,
-          5.6,
-        ],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.2, 2.8, 6, 4.2, 9, 5.6],
         'circle-color': [
           'case',
           ['==', ['get', 'isRough'], 1],
@@ -3223,10 +3182,7 @@ function setupOverlayLayers(
       },
       paint: {
         'text-color': theme === 'dark' ? '#ccfbf1' : '#0f5156',
-        'text-halo-color':
-          theme === 'dark'
-            ? 'rgba(6, 13, 26, 0.92)'
-            : 'rgba(255, 255, 255, 0.94)',
+        'text-halo-color': theme === 'dark' ? 'rgba(6, 13, 26, 0.92)' : 'rgba(255, 255, 255, 0.94)',
         'text-halo-width': 1.4,
       },
     });
@@ -3301,10 +3257,7 @@ function setupOverlayLayers(
       },
       paint: {
         'text-color': theme === 'dark' ? '#e2e8f0' : '#0f172a',
-        'text-halo-color':
-          theme === 'dark'
-            ? 'rgba(6, 13, 26, 0.92)'
-            : 'rgba(255, 255, 255, 0.92)',
+        'text-halo-color': theme === 'dark' ? 'rgba(6, 13, 26, 0.92)' : 'rgba(255, 255, 255, 0.92)',
         'text-halo-width': 1.5,
       },
     });
@@ -3485,7 +3438,12 @@ function setupOverlayLayers(
         'text-field': ['get', 'label'],
         'text-font': ['Noto Sans Bold'],
         'text-size': ['case', ['==', ['get', 'isEnd'], 1], 10.5, 9.5],
-        'text-offset': ['case', ['==', ['get', 'isEnd'], 1], ['literal', [0, 0]], ['literal', [0, -1.45]]],
+        'text-offset': [
+          'case',
+          ['==', ['get', 'isEnd'], 1],
+          ['literal', [0, 0]],
+          ['literal', [0, -1.45]],
+        ],
         'text-allow-overlap': true,
       },
       paint: {
@@ -3834,9 +3792,7 @@ function syncCompositeLayers(
             source: id,
             layout: {
               visibility:
-                i === activeFrameIndex || canadaLoopPrimed || compositePlaying
-                  ? 'visible'
-                  : 'none',
+                i === activeFrameIndex || canadaLoopPrimed || compositePlaying ? 'visible' : 'none',
             },
             paint: {
               'raster-opacity': 0,
@@ -3920,11 +3876,7 @@ function renderPolarLoopAtPlayhead(
     isPlaying,
   } = props;
 
-  if (
-    !proMode ||
-    !selectedStation ||
-    selectedStation.stationType !== 'WSR-88D'
-  ) {
+  if (!proMode || !selectedStation || selectedStation.stationType !== 'WSR-88D') {
     polar.setLoopFrame(null);
     volumetric.setVolumeInput(null);
     return;
@@ -4000,18 +3952,10 @@ function syncSingleSiteLayers(
   volumetric: VolumetricRadarLayer,
   playheadOverride?: number,
 ): void {
-  const {
-    proMode,
-    selectedStation,
-    tdwrProduct,
-    radarOpacity,
-    smoothRadar,
-    overlays,
-  } = props;
+  const { proMode, selectedStation, tdwrProduct, radarOpacity, smoothRadar, overlays } = props;
 
   // Tear down previous TDWR layer if no longer active
-  const wantTdwr =
-    proMode && selectedStation !== null && selectedStation.stationType === 'TDWR';
+  const wantTdwr = proMode && selectedStation !== null && selectedStation.stationType === 'TDWR';
 
   if (wantTdwr && selectedStation) {
     polar.setLoopFrame(null);
@@ -4047,11 +3991,7 @@ function syncSingleSiteLayers(
       );
     } else if (map.getLayer(TDWR_LAYER)) {
       map.setPaintProperty(TDWR_LAYER, 'raster-opacity', radarOpacity);
-      map.setPaintProperty(
-        TDWR_LAYER,
-        'raster-resampling',
-        smoothRadar ? 'linear' : 'nearest',
-      );
+      map.setPaintProperty(TDWR_LAYER, 'raster-resampling', smoothRadar ? 'linear' : 'nearest');
     }
   } else {
     if (map.getLayer(TDWR_LAYER)) map.removeLayer(TDWR_LAYER);
@@ -4070,11 +4010,8 @@ function syncSingleSiteLayers(
   const ringsSrc = map.getSource(RINGS_SOURCE) as maplibregl.GeoJSONSource | undefined;
   if (ringsSrc && map.getLayer(RINGS_LINE)) {
     if (proMode && selectedStation && overlays.rangeRings) {
-      const radii =
-        selectedStation.stationType === 'TDWR' ? [25, 50, 89] : [50, 100, 150, 230];
-      ringsSrc.setData(
-        buildRangeRingsGeoJson(selectedStation.lat, selectedStation.lon, radii),
-      );
+      const radii = selectedStation.stationType === 'TDWR' ? [25, 50, 89] : [50, 100, 150, 230];
+      ringsSrc.setData(buildRangeRingsGeoJson(selectedStation.lat, selectedStation.lon, radii));
       map.setLayoutProperty(RINGS_LINE, 'visibility', 'visible');
     } else {
       map.setLayoutProperty(RINGS_LINE, 'visibility', 'none');
@@ -4195,7 +4132,7 @@ function syncOverlaysAndVectors(
         features: stormTracksBundle.cellsGeoJson.features.map((f) => ({
           ...f,
           properties: {
-            ...(f.properties ?? {}),
+            ...f.properties,
             selected: f.properties?.id === selectedStormCellId ? 1 : 0,
           },
         })),
@@ -4373,7 +4310,9 @@ function syncOverlaysAndVectors(
   const rhiHoverSrc = map.getSource(RHI_HOVER_SOURCE) as maplibregl.GeoJSONSource | undefined;
   if (rhiLineSrc && rhiPtsSrc) {
     const rStart = rhiMode ? (rhiBaseline?.start ?? rhiPoints[0]) : undefined;
-    const rEnd = rhiMode ? (rhiBaseline?.end ?? rhiPoints[1] ?? rhiPreview ?? undefined) : undefined;
+    const rEnd = rhiMode
+      ? (rhiBaseline?.end ?? rhiPoints[1] ?? rhiPreview ?? undefined)
+      : undefined;
     const rPts: GeoJSON.Feature[] = [];
     if (rStart) {
       rPts.push({
@@ -4535,10 +4474,14 @@ function applySwellArrowsToMap(
   const src = map.getSource(SWELL_ARROWS_SOURCE) as maplibregl.GeoJSONSource | undefined;
   const vis = visible && grid?.hasWaterData ? 'visible' : 'none';
   if (src) {
-    src.setData(visible && grid?.hasWaterData ? buildSwellArrowsGeoJson(grid, hourFloat) : {
-      type: 'FeatureCollection',
-      features: [],
-    });
+    src.setData(
+      visible && grid?.hasWaterData
+        ? buildSwellArrowsGeoJson(grid, hourFloat)
+        : {
+            type: 'FeatureCollection',
+            features: [],
+          },
+    );
   }
   if (map.getLayer(SWELL_ARROWS_LAYER)) {
     map.setLayoutProperty(SWELL_ARROWS_LAYER, 'visibility', vis);

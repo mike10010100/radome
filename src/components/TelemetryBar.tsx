@@ -71,9 +71,7 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
       ? `Shear ${telemetry.windShearKt} kt`
       : null;
 
-  const pressureReadout = hasPressure
-    ? formatPressure(telemetry.pressureHpa!, units)
-    : null;
+  const pressureReadout = hasPressure ? formatPressure(telemetry.pressureHpa!, units) : null;
 
   const buoyReadout = hasBuoy
     ? (() => {
@@ -113,14 +111,9 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
     const m1Label = telemetry.moment === 'RHO' ? 'CC' : telemetry.moment;
     const valStr = fmtMomentVal(telemetry.moment, telemetry.value, telemetry.unit);
     const hasSecondary = Boolean(telemetry.secondaryMoment);
-    const m2Label =
-      telemetry.secondaryMoment === 'RHO' ? 'CC' : telemetry.secondaryMoment;
+    const m2Label = telemetry.secondaryMoment === 'RHO' ? 'CC' : telemetry.secondaryMoment;
     const val2Str = hasSecondary
-      ? fmtMomentVal(
-          telemetry.secondaryMoment,
-          telemetry.secondaryValue,
-          telemetry.secondaryUnit,
-        )
+      ? fmtMomentVal(telemetry.secondaryMoment, telemetry.secondaryValue, telemetry.secondaryUnit)
       : null;
     const rangeStr =
       units.distance === 'mi'
@@ -168,9 +161,7 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
             units.distance === 'mi'
               ? `${telemetry.echoTopKft.toFixed(1)} kft`
               : `${(telemetry.echoTopKft * 0.3048).toFixed(1)} km`;
-          return telemetry.echoTopSource === 'estimated'
-            ? `Est. Top ~${val}`
-            : `Echo Top ${val}`;
+          return telemetry.echoTopSource === 'estimated' ? `Est. Top ~${val}` : `Echo Top ${val}`;
         })()
       : null;
 

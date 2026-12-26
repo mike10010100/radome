@@ -77,7 +77,11 @@ export function AirColumnCard(props: AirColumnCardProps) {
     const last = airColumn.length - 1;
     const base = [0, 3, 6, 12, 18, last].filter((i) => i >= 0 && i <= last);
     const set = new Set<number>(base);
-    if (analysis.hazard && analysis.hazard.peakHourIdx >= 0 && analysis.hazard.peakHourIdx <= last) {
+    if (
+      analysis.hazard &&
+      analysis.hazard.peakHourIdx >= 0 &&
+      analysis.hazard.peakHourIdx <= last
+    ) {
       set.add(analysis.hazard.peakHourIdx);
     }
     return Array.from(set).sort((a, b) => a - b);
@@ -221,8 +225,7 @@ export function AirColumnCard(props: AirColumnCardProps) {
 
     const maxRingKt = peakKt <= 38 ? 40 : peakKt <= 58 ? 60 : peakKt <= 88 ? 90 : 120;
     const ringStep = maxRingKt === 40 ? 20 : maxRingKt / 3;
-    const rings =
-      maxRingKt === 40 ? [20, 40] : [ringStep, ringStep * 2, maxRingKt];
+    const rings = maxRingKt === 40 ? [20, 40] : [ringStep, ringStep * 2, maxRingKt];
 
     const scale = maxR / maxRingKt;
     const svgPts = pts.map((p) => ({
@@ -402,8 +405,7 @@ export function AirColumnCard(props: AirColumnCardProps) {
               {thermalGeo.xTicks.map((tC, i) => {
                 const tx =
                   thermalGeo.padL +
-                  ((tC - thermalGeo.minT) / (thermalGeo.maxT - thermalGeo.minT)) *
-                    thermalGeo.plotW;
+                  ((tC - thermalGeo.minT) / (thermalGeo.maxT - thermalGeo.minT)) * thermalGeo.plotW;
                 return (
                   <text
                     key={`xt-${i}`}
@@ -539,11 +541,7 @@ export function AirColumnCard(props: AirColumnCardProps) {
                     r={4}
                     className="sounding-rm-dot"
                   />
-                  <text
-                    x={hodoGeo.rmPt.x + 6}
-                    y={hodoGeo.rmPt.y + 3}
-                    className="sounding-rm-lbl"
-                  >
+                  <text x={hodoGeo.rmPt.x + 6} y={hodoGeo.rmPt.y + 3} className="sounding-rm-lbl">
                     RM
                   </text>
                 </g>

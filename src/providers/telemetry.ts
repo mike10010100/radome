@@ -166,14 +166,17 @@ function sanitizeUpstreamRow(row: unknown): UpstreamHealthRow | null {
   return {
     provider: r.provider.slice(0, 64),
     ok: r.ok ? 1 : 0,
-    status_code: typeof r.status_code === 'number' && Number.isFinite(r.status_code) ? r.status_code : 0,
-    latency_ms: typeof r.latency_ms === 'number' && Number.isFinite(r.latency_ms) ? r.latency_ms : 0,
+    status_code:
+      typeof r.status_code === 'number' && Number.isFinite(r.status_code) ? r.status_code : 0,
+    latency_ms:
+      typeof r.latency_ms === 'number' && Number.isFinite(r.latency_ms) ? r.latency_ms : 0,
     detail: typeof r.detail === 'string' ? r.detail.slice(0, 200) : '',
     consecutive_fails:
       typeof r.consecutive_fails === 'number' && Number.isFinite(r.consecutive_fails)
         ? r.consecutive_fails
         : 0,
-    checked_at: typeof r.checked_at === 'number' && Number.isFinite(r.checked_at) ? r.checked_at : 0,
+    checked_at:
+      typeof r.checked_at === 'number' && Number.isFinite(r.checked_at) ? r.checked_at : 0,
   };
 }
 

@@ -26,12 +26,7 @@ import {
   computeSatelliteAdvectFactor,
   packSatelliteWindTexture,
 } from '../providers/satelliteWind';
-import type {
-  ResolvedTheme,
-  SatelliteMode,
-  TimelineFrame,
-  WindGrid,
-} from '../types/radar';
+import type { ResolvedTheme, SatelliteMode, TimelineFrame, WindGrid } from '../types/radar';
 
 const TILE_PX = 256;
 const TILE_GRID_DIVS = 8; // 8x8 subdivided mesh curves seamlessly around MapLibre's 3D Globe
@@ -585,17 +580,7 @@ export class GpuSatelliteLayer implements maplibregl.CustomLayerInterface {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      TILE_PX,
-      TILE_PX,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      rgba,
-    );
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, TILE_PX, TILE_PX, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -757,8 +742,7 @@ export class GpuSatelliteLayer implements maplibregl.CustomLayerInterface {
     if (!map) return null;
 
     const zoom = map.getZoom();
-    const spec =
-      this.config.mode !== 'off' ? SATELLITE_LAYERS[this.config.mode] : null;
+    const spec = this.config.mode !== 'off' ? SATELLITE_LAYERS[this.config.mode] : null;
     const maxZ = spec ? Math.min(spec.maxzoom, this.config.isPlaying ? 6 : 7) : 6;
     // Choose a sharp yet polite zoom level (steps down cleanly if high pitch expands footprint)
     const z = Math.max(2, Math.min(maxZ, Math.floor(zoom)));
@@ -777,9 +761,7 @@ export class GpuSatelliteLayer implements maplibregl.CustomLayerInterface {
     const lonToTileX = (lon: number) => Math.floor(((lon + 180) / 360) * n);
     const latToTileY = (lat: number) => {
       const rad = (lat * Math.PI) / 180;
-      return Math.floor(
-        ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n,
-      );
+      return Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);
     };
 
     let xMin = lonToTileX(west);
@@ -845,10 +827,7 @@ export class GpuSatelliteLayer implements maplibregl.CustomLayerInterface {
 
     const frameA = this.resolveSatFrame(idxA);
     const frameB = this.resolveSatFrame(idxB);
-    const isBlending =
-      cfg.isPlaying &&
-      frameA.slotKey !== frameB.slotKey &&
-      rawFrac > 0.002;
+    const isBlending = cfg.isPlaying && frameA.slotKey !== frameB.slotKey && rawFrac > 0.002;
 
     // Slightly soften satellite opacity when scrubbing into future forecast frames
     // so users clearly distinguish live observed clouds from HRRR forecast precipitation
@@ -867,10 +846,7 @@ export class GpuSatelliteLayer implements maplibregl.CustomLayerInterface {
       : 0;
     const canAdvect = isBlending && this.hasUploadedWind && this.windTex !== null && dtSec > 0;
     gl.uniform1f(bundle.uHasWind, canAdvect ? 1.0 : 0.0);
-    gl.uniform1f(
-      bundle.uAdvectFactor,
-      canAdvect ? computeSatelliteAdvectFactor(z, dtSec) : 0.0,
-    );
+    gl.uniform1f(bundle.uAdvectFactor, canAdvect ? computeSatelliteAdvectFactor(z, dtSec) : 0.0);
     gl.uniform4f(
       bundle.uWindBounds,
       this.uploadedWindBounds[0],
@@ -996,9 +972,13 @@ export class GpuSatelliteLayer implements maplibregl.CustomLayerInterface {
     }
   }
 
-  private syncViewportGeneration(
-    grid: { z: number; xMin: number; xMax: number; yMin: number; yMax: number },
-  ): void {
+  private syncViewportGeneration(grid: {
+    z: number;
+    xMin: number;
+    xMax: number;
+    yMin: number;
+    yMax: number;
+  }): void {
     const vpSig = `${this.config.mode}/${this.config.theme}/${grid.z}/${grid.xMin}:${grid.xMax}/${grid.yMin}:${grid.yMax}`;
     if (vpSig !== this.lastViewportSig) {
       this.lastViewportSig = vpSig;
@@ -1006,10 +986,7 @@ export class GpuSatelliteLayer implements maplibregl.CustomLayerInterface {
     }
   }
 
-  render(
-    gl: WebGL2RenderingContext,
-    args: maplibregl.CustomRenderMethodInput,
-  ): void {
+  render(gl: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput): void {
     if (
       this.config.mode === 'off' ||
       !this.unitGridBuf ||

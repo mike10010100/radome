@@ -32,18 +32,14 @@ export interface PaletteMeta {
   tagline: string;
   rainStops: ColorStop[]; // dBZ domain: 0..75
   snowStops: ColorStop[]; // normalized intensity 0..1
-  mixStops: ColorStop[];  // normalized intensity 0..1 (sleet / rain-snow mix)
-  iceStops: ColorStop[];  // normalized intensity 0..1 (freezing rain / ice)
+  mixStops: ColorStop[]; // normalized intensity 0..1 (sleet / rain-snow mix)
+  iceStops: ColorStop[]; // normalized intensity 0..1 (freezing rain / ice)
 }
 
 /**
  * Interpolates a sorted array of ColorStops into a 256-entry RGBA Uint8Array LUT.
  */
-export function buildLut(
-  stops: ColorStop[],
-  minVal: number,
-  maxVal: number,
-): Uint8Array {
+export function buildLut(stops: ColorStop[], minVal: number, maxVal: number): Uint8Array {
   const lut = new Uint8Array(256 * 4);
   if (!stops.length) return lut;
   const safeMin = Number.isFinite(minVal) ? minVal : 0;
@@ -61,10 +57,7 @@ export function buildLut(
   return lut;
 }
 
-export function sampleStops(
-  stops: ColorStop[],
-  value: number,
-): [number, number, number, number] {
+export function sampleStops(stops: ColorStop[], value: number): [number, number, number, number] {
   if (!stops.length) return [0, 0, 0, 0];
   if (!Number.isFinite(value) || value <= stops[0].value) return stops[0].rgba;
   const last = stops[stops.length - 1];
@@ -469,25 +462,25 @@ interface AgencyStop {
 // ECCC GeoMet RADAR_1KM_RRAI (exact continuous Radar-Rain_14colors curve 0.1..200 mm/h)
 const ECCC_RAIN_TABLE: AgencyStop[] = [
   { r: 153, g: 204, b: 255, intensity: 0.14 }, // 0.1 mm/h
-  { r: 0, g: 153, b: 255, intensity: 0.24 },   // 1.0 mm/h
-  { r: 0, g: 255, b: 102, intensity: 0.34 },   // 2.0 mm/h
-  { r: 0, g: 204, b: 0, intensity: 0.42 },     // 4.0 mm/h
-  { r: 0, g: 140, b: 0, intensity: 0.49 },     // 8.0 mm/h
-  { r: 0, g: 92, b: 0, intensity: 0.55 },      // 12.0 mm/h
-  { r: 255, g: 255, b: 0, intensity: 0.62 },   // 16.0 mm/h
-  { r: 255, g: 192, b: 0, intensity: 0.68 },   // 24.0 mm/h
-  { r: 255, g: 120, b: 0, intensity: 0.74 },   // 32.0 mm/h
-  { r: 255, g: 0, b: 0, intensity: 0.81 },     // 50.0 mm/h
-  { r: 255, g: 0, b: 175, intensity: 0.88 },   // 64.0 mm/h
-  { r: 165, g: 0, b: 215, intensity: 0.94 },   // 100.0 mm/h
-  { r: 72, g: 0, b: 118, intensity: 1.0 },     // 200.0 mm/h
+  { r: 0, g: 153, b: 255, intensity: 0.24 }, // 1.0 mm/h
+  { r: 0, g: 255, b: 102, intensity: 0.34 }, // 2.0 mm/h
+  { r: 0, g: 204, b: 0, intensity: 0.42 }, // 4.0 mm/h
+  { r: 0, g: 140, b: 0, intensity: 0.49 }, // 8.0 mm/h
+  { r: 0, g: 92, b: 0, intensity: 0.55 }, // 12.0 mm/h
+  { r: 255, g: 255, b: 0, intensity: 0.62 }, // 16.0 mm/h
+  { r: 255, g: 192, b: 0, intensity: 0.68 }, // 24.0 mm/h
+  { r: 255, g: 120, b: 0, intensity: 0.74 }, // 32.0 mm/h
+  { r: 255, g: 0, b: 0, intensity: 0.81 }, // 50.0 mm/h
+  { r: 255, g: 0, b: 175, intensity: 0.88 }, // 64.0 mm/h
+  { r: 165, g: 0, b: 215, intensity: 0.94 }, // 100.0 mm/h
+  { r: 72, g: 0, b: 118, intensity: 1.0 }, // 200.0 mm/h
 ];
 
 // ECCC GeoMet RADAR_1KM_RSNO (snow cm/hr table)
 const ECCC_SNOW_TABLE: AgencyStop[] = [
   { r: 196, g: 230, b: 255, intensity: 0.16 },
   { r: 153, g: 204, b: 255, intensity: 0.28 },
-  { r: 102, g: 178, b: 255, intensity: 0.40 },
+  { r: 102, g: 178, b: 255, intensity: 0.4 },
   { r: 51, g: 153, b: 255, intensity: 0.52 },
   { r: 0, g: 102, b: 255, intensity: 0.64 },
   { r: 0, g: 51, b: 204, intensity: 0.75 },
@@ -537,7 +530,7 @@ const NWS_BREF_TABLE: AgencyStop[] = [
   { r: 4, g: 233, b: 231, intensity: 0.16 },
   { r: 1, g: 159, b: 244, intensity: 0.25 },
   { r: 3, g: 0, b: 244, intensity: 0.32 },
-  { r: 2, g: 253, b: 2, intensity: 0.40 },
+  { r: 2, g: 253, b: 2, intensity: 0.4 },
   { r: 1, g: 197, b: 1, intensity: 0.47 },
   { r: 0, g: 142, b: 0, intensity: 0.54 },
   { r: 253, g: 248, b: 2, intensity: 0.62 },
@@ -571,12 +564,12 @@ const EUROPE_PRECIP_TABLE: AgencyStop[] = [
 const JMA_HRPNS_TABLE: AgencyStop[] = [
   { r: 242, g: 242, b: 255, intensity: 0.16 }, // < 1 mm/h
   { r: 160, g: 210, b: 255, intensity: 0.28 }, // 1-5 mm/h
-  { r: 33, g: 140, b: 255, intensity: 0.41 },  // 5-10 mm/h
-  { r: 0, g: 65, b: 255, intensity: 0.52 },    // 10-20 mm/h
-  { r: 250, g: 245, b: 0, intensity: 0.64 },   // 20-30 mm/h
-  { r: 255, g: 153, b: 0, intensity: 0.76 },   // 30-50 mm/h
-  { r: 255, g: 40, b: 0, intensity: 0.88 },    // 50-80 mm/h
-  { r: 180, g: 0, b: 104, intensity: 0.98 },   // >= 80 mm/h
+  { r: 33, g: 140, b: 255, intensity: 0.41 }, // 5-10 mm/h
+  { r: 0, g: 65, b: 255, intensity: 0.52 }, // 10-20 mm/h
+  { r: 250, g: 245, b: 0, intensity: 0.64 }, // 20-30 mm/h
+  { r: 255, g: 153, b: 0, intensity: 0.76 }, // 30-50 mm/h
+  { r: 255, g: 40, b: 0, intensity: 0.88 }, // 50-80 mm/h
+  { r: 180, g: 0, b: 104, intensity: 0.98 }, // >= 80 mm/h
 ];
 
 // NOAA CMORPH2 Global 1-Hour Satellite-Merged Precipitation (c2accum1hr via UW-Madison SSEC RealEarth)
@@ -619,10 +612,7 @@ export type ScalarDecoderKind =
   | 'cmorph2-global';
 
 export type PackedDecoderKind =
-  | 'rainviewer'
-  | 'hrrr-refp'
-  | 'noaa-ptype-mask'
-  | 'eccc-sfcptype-mask';
+  'rainviewer' | 'hrrr-refp' | 'noaa-ptype-mask' | 'eccc-sfcptype-mask';
 
 const DECODER_TABLES: Record<ScalarDecoderKind, AgencyStop[]> = {
   'eccc-rain': ECCC_RAIN_TABLE,
@@ -784,17 +774,32 @@ function buildRainViewerStops(): PackedRgbStop[] {
   for (const [hex, dbz] of RAINVIEWER_RAIN_DBZ) {
     const [r, g, b] = hexToRgb(hex);
     const intensity63 = dbz <= 0 ? 0 : Math.max(2, Math.min(63, Math.round((dbz / 75) * 63)));
-    out.push({ r, g, b, packed: intensity63 === 0 ? 0 : (PRECIP_RAIN << PRECIP_CLASS_SHIFT) | intensity63 });
+    out.push({
+      r,
+      g,
+      b,
+      packed: intensity63 === 0 ? 0 : (PRECIP_RAIN << PRECIP_CLASS_SHIFT) | intensity63,
+    });
   }
   for (const [hex, dbz] of RAINVIEWER_SNOW_DBZ) {
     const [r, g, b] = hexToRgb(hex);
     const intensity63 = dbz <= 0 ? 0 : Math.max(2, Math.min(63, Math.round((dbz / 75) * 63)));
-    out.push({ r, g, b, packed: intensity63 === 0 ? 0 : (PRECIP_SNOW << PRECIP_CLASS_SHIFT) | intensity63 });
+    out.push({
+      r,
+      g,
+      b,
+      packed: intensity63 === 0 ? 0 : (PRECIP_SNOW << PRECIP_CLASS_SHIFT) | intensity63,
+    });
   }
   for (const [hex, dbz] of RAINVIEWER_MIX_DBZ) {
     const [r, g, b] = hexToRgb(hex);
     const intensity63 = dbz <= 0 ? 0 : Math.max(2, Math.min(63, Math.round((dbz / 75) * 63)));
-    out.push({ r, g, b, packed: intensity63 === 0 ? 0 : (PRECIP_MIX << PRECIP_CLASS_SHIFT) | intensity63 });
+    out.push({
+      r,
+      g,
+      b,
+      packed: intensity63 === 0 ? 0 : (PRECIP_MIX << PRECIP_CLASS_SHIFT) | intensity63,
+    });
   }
   return out;
 }
@@ -803,12 +808,12 @@ function buildRainViewerStops(): PackedRgbStop[] {
 // (sampled directly from GetLegendGraphic & live tiles: S = #c8c8c8 is Snow; WS/CS/C/H/ST/CT = Rain)
 const NOAA_PTYPE_MASK_STOPS: PackedRgbStop[] = [
   { r: 200, g: 200, b: 200, packed: (PRECIP_SNOW << PRECIP_CLASS_SHIFT) | 1 }, // S: Snow
-  { r: 4, g: 80, b: 164, packed: 0 },    // WS: Warm Stratiform Rain
+  { r: 4, g: 80, b: 164, packed: 0 }, // WS: Warm Stratiform Rain
   { r: 110, g: 255, b: 255, packed: 0 }, // CS: Cool Stratiform Rain
-  { r: 255, g: 50, b: 50, packed: 0 },   // C: Convective Rain
-  { r: 150, g: 0, b: 150, packed: 0 },   // H: Hail
-  { r: 0, g: 249, b: 0, packed: 0 },     // ST: Stratiform Tropical
-  { r: 0, g: 151, b: 0, packed: 0 },     // CT: Convective Tropical
+  { r: 255, g: 50, b: 50, packed: 0 }, // C: Convective Rain
+  { r: 150, g: 0, b: 150, packed: 0 }, // H: Hail
+  { r: 0, g: 249, b: 0, packed: 0 }, // ST: Stratiform Tropical
+  { r: 0, g: 151, b: 0, packed: 0 }, // CT: Convective Tropical
 ];
 
 // Exact ECCC MSC GeoMet Radar_1km_SfcPrecipType 12-class categorical stops
@@ -832,12 +837,7 @@ const ECCC_SFCPTYPE_MASK_STOPS: PackedRgbStop[] = [
   { r: 255, g: 193, b: 7, packed: (PRECIP_RAIN << PRECIP_CLASS_SHIFT) | 46 },
 ];
 
-function projectRgbToIntensity(
-  r: number,
-  g: number,
-  b: number,
-  table: AgencyStop[],
-): number {
+function projectRgbToIntensity(r: number, g: number, b: number, table: AgencyStop[]): number {
   let bestDist = Infinity;
   let bestIntensity = 0;
 

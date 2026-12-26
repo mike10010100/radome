@@ -1,0 +1,5 @@
+dist
+worker/dist
+public
+package-lock.json
+*.md

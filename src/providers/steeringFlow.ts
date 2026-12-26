@@ -90,11 +90,7 @@ export function getSteeringRevision(): number {
 export function hasSteeringData(hourFloat = 0): boolean {
   if (sharedWindGrid !== null) return true;
   const safeHour = Number.isFinite(hourFloat) ? hourFloat : 0;
-  return (
-    sharedStormTracks !== null &&
-    sharedStormTracks.cells.length > 0 &&
-    safeHour <= 1.0
-  );
+  return sharedStormTracks !== null && sharedStormTracks.cells.length > 0 && safeHour <= 1.0;
 }
 
 function fastDistKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -106,7 +102,7 @@ function fastDistKm(lat1: number, lon1: number, lat2: number, lon2: number): num
   ) {
     return Infinity;
   }
-  const cosLat = Math.cos(((lat1 + lat2) * 0.5) * DEG2RAD);
+  const cosLat = Math.cos((lat1 + lat2) * 0.5 * DEG2RAD);
   const dLatKm = (lat2 - lat1) * 111.132;
   const dLonKm = (lon2 - lon1) * 111.32 * cosLat;
   return Math.hypot(dLatKm, dLonKm);
@@ -145,7 +141,7 @@ export function buildSteeringVector(
     };
   }
   const speedMs = Math.hypot(uMs, vMs);
-  const rawFrom = ((Math.atan2(-uMs, -vMs) * RAD2DEG) % 360 + 360) % 360;
+  const rawFrom = (((Math.atan2(-uMs, -vMs) * RAD2DEG) % 360) + 360) % 360;
   const fromDeg = rawFrom === 0 ? 0 : rawFrom;
   const toDeg = (fromDeg + 180) % 360;
   return {
@@ -305,7 +301,7 @@ export function computeBunkersRightMover(
   }
 
   const speedMs = Math.hypot(rmU, rmV);
-  const fromDeg = ((Math.atan2(-rmU, -rmV) * RAD2DEG) % 360 + 360) % 360;
+  const fromDeg = (((Math.atan2(-rmU, -rmV) * RAD2DEG) % 360) + 360) % 360;
   return {
     uMs: rmU,
     vMs: rmV,
@@ -464,7 +460,7 @@ export function buildTileFlowPrior(
 
     for (let rx = 0; rx < FLOW_RING_DIM; rx++) {
       const gx = rx - 1; // -1..9
-      const wx = ((x * FLOW_GRID_STEPS + gx) % worldSubTotal + worldSubTotal) % worldSubTotal;
+      const wx = (((x * FLOW_GRID_STEPS + gx) % worldSubTotal) + worldSubTotal) % worldSubTotal;
       const lon = (wx / worldSubTotal) * 360 - 180;
       const vec = sampleSteeringVectorAt(lat, lon, { hourFloat: safeHour });
       if (!vec) continue;

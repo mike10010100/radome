@@ -111,17 +111,13 @@ export function summarizeUnitPreferences(prefs: UnitPreferences): string {
 export function formatTempDeg(tempC: number, u: UnitPreferences | UnitsSystem): string {
   const prefs = resolveUnitPreferences(u);
   if (!Number.isFinite(tempC)) return '—';
-  return prefs.temp === 'F'
-    ? `${Math.round((tempC * 9) / 5 + 32)}°`
-    : `${Math.round(tempC)}°`;
+  return prefs.temp === 'F' ? `${Math.round((tempC * 9) / 5 + 32)}°` : `${Math.round(tempC)}°`;
 }
 
 export function formatTempWithUnit(tempC: number, u: UnitPreferences | UnitsSystem): string {
   const prefs = resolveUnitPreferences(u);
   if (!Number.isFinite(tempC)) return '—';
-  return prefs.temp === 'F'
-    ? `${Math.round((tempC * 9) / 5 + 32)}°F`
-    : `${Math.round(tempC)}°C`;
+  return prefs.temp === 'F' ? `${Math.round((tempC * 9) / 5 + 32)}°F` : `${Math.round(tempC)}°C`;
 }
 
 export function formatWindSpeedKmh(kmh: number, u: UnitPreferences | UnitsSystem): string {

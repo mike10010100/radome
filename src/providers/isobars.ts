@@ -192,10 +192,7 @@ function smoothPolyline(pts: Pt[]): Pt[] {
     const prev = pts[i - 1];
     const cur = pts[i];
     const next = pts[i + 1];
-    out[i] = [
-      cur[0] * 0.5 + (prev[0] + next[0]) * 0.25,
-      cur[1] * 0.5 + (prev[1] + next[1]) * 0.25,
-    ];
+    out[i] = [cur[0] * 0.5 + (prev[0] + next[0]) * 0.25, cur[1] * 0.5 + (prev[1] + next[1]) * 0.25];
   }
   return out;
 }
@@ -233,10 +230,10 @@ function traceContourLevel(
     const row1 = row0 + cols;
 
     for (let c = 0; c < cols - 1; c++) {
-      const v0 = mesh[row0 + c];     // bottom-left (x0, y0)
+      const v0 = mesh[row0 + c]; // bottom-left (x0, y0)
       const v1 = mesh[row0 + c + 1]; // bottom-right (x1, y0)
       const v2 = mesh[row1 + c + 1]; // top-right (x1, y1)
-      const v3 = mesh[row1 + c];     // top-left (x0, y1)
+      const v3 = mesh[row1 + c]; // top-left (x0, y1)
 
       let mask = 0;
       if (v0 >= level) mask |= 1;
@@ -408,9 +405,7 @@ function detectPressureCenters(
     const kept: PressureCenterCandidate[] = [];
     for (const item of list) {
       const tooClose = kept.some(
-        (k) =>
-          Math.abs(k.lon - item.lon) < minSepLon &&
-          Math.abs(k.lat - item.lat) < minSepLat,
+        (k) => Math.abs(k.lon - item.lon) < minSepLon && Math.abs(k.lat - item.lat) < minSepLat,
       );
       if (!tooClose) kept.push(item);
       if (kept.length >= 4) break;

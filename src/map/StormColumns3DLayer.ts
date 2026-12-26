@@ -316,10 +316,7 @@ export class StormColumns3DLayer implements maplibregl.CustomLayerInterface {
     return this.scratch;
   }
 
-  render(
-    gl: WebGL2RenderingContext,
-    args: maplibregl.CustomRenderMethodInput,
-  ): void {
+  render(gl: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput): void {
     const cfg = this.config;
     if (!cfg.view3D || !this.vbo || !this.map || gl.isContextLost()) return;
 
@@ -519,7 +516,19 @@ export class StormColumns3DLayer implements maplibregl.CustomLayerInterface {
         // Vertical updraft column rising from surface to storm top
         addCylinder(mx, my, rBot, rTop, 300, topM, r, g, b, alpha, 0, phase, CYL_SIDES);
         // Glowing top anvil crown halo
-        addCapDisc(mx, my, rTop * 1.65, topM, r, g, b, Math.min(0.92, alpha * 1.25), 1, phase, CYL_SIDES);
+        addCapDisc(
+          mx,
+          my,
+          rTop * 1.65,
+          topM,
+          r,
+          g,
+          b,
+          Math.min(0.92, alpha * 1.25),
+          1,
+          phase,
+          CYL_SIDES,
+        );
       }
     }
 
@@ -551,14 +560,28 @@ export class StormColumns3DLayer implements maplibregl.CustomLayerInterface {
         const flashKft = measuredTop ? Math.max(18, measuredTop.kft * 0.88 + 4) : 26;
         const flashElevM = flashKft * KFT_TO_M * heightMult;
 
-        const phase = 0.5 + (i * 1.73) % 6.283;
+        const phase = 0.5 + ((i * 1.73) % 6.283);
         const boltRad = baseRadiusM * (0.22 + fl.intensity * 0.22) * mToMerc;
         const orbRad = baseRadiusM * (1.25 + fl.intensity * 1.15) * mToMerc;
         const boltAlpha = (0.34 + fl.intensity * 0.36) * (isDark ? 1.0 : 0.85);
         const orbAlpha = (0.56 + fl.intensity * 0.38) * (isDark ? 1.0 : 0.88);
 
         // Slender vertical luminous discharge filament from ground toward charging anvil
-        addCylinder(mx, my, boltRad * 0.65, boltRad * 1.15, 350, flashElevM, lr, lg, lb, boltAlpha, 2, phase, 6);
+        addCylinder(
+          mx,
+          my,
+          boltRad * 0.65,
+          boltRad * 1.15,
+          350,
+          flashElevM,
+          lr,
+          lg,
+          lb,
+          boltAlpha,
+          2,
+          phase,
+          6,
+        );
         // Radiant elevated in-cloud lightning burst halo at anvil altitude
         addCapDisc(mx, my, orbRad, flashElevM, lr, lg, lb, orbAlpha, 3, phase, 12);
       }

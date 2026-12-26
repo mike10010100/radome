@@ -6,14 +6,7 @@ import type {
 } from '../types/radar';
 import { decompressBzip2 } from './bzip2';
 
-const SUPPORTED_MOMENTS = new Set<SingleSiteProduct>([
-  'REF',
-  'VEL',
-  'RHO',
-  'ZDR',
-  'SW',
-  'PHI',
-]);
+const SUPPORTED_MOMENTS = new Set<SingleSiteProduct>(['REF', 'VEL', 'RHO', 'ZDR', 'SW', 'PHI']);
 
 interface RawRadialMoment {
   moment: SingleSiteProduct;
@@ -133,11 +126,7 @@ export function parseNexradLevel2(
       blockBytes = rawBlock;
     }
 
-    const foundVcp = parseLdmBlock(
-      blockBytes,
-      radialsByElev,
-      options?.maxElevationDeg,
-    );
+    const foundVcp = parseLdmBlock(blockBytes, radialsByElev, options?.maxElevationDeg);
     if (foundVcp !== null && vcp === null) vcp = foundVcp;
   }
 
@@ -198,9 +187,7 @@ export function parseNexradLevel2(
     for (const [momentKey, meta] of momentMeta.entries()) {
       const totalGates = radialCount * meta.gateCount;
       const matrix =
-        meta.dataWordSize === 16
-          ? new Uint16Array(totalGates)
-          : new Uint8Array(totalGates);
+        meta.dataWordSize === 16 ? new Uint16Array(totalGates) : new Uint8Array(totalGates);
       const maxCode = meta.dataWordSize === 16 ? 65535 : 255;
       let minRaw = maxCode + 1;
       let maxRaw = -1;
@@ -259,10 +246,7 @@ export function parseNexradLevel2(
             const code = matrix[i];
             if (code <= 1) continue;
             const val = (code - meta.offset) * invMetaScale;
-            compacted[i] = Math.max(
-              2,
-              Math.min(255, Math.round(val * qScale + qOffset)),
-            );
+            compacted[i] = Math.max(2, Math.min(255, Math.round(val * qScale + qOffset)));
           }
           moments[momentKey] = {
             moment: momentKey,
@@ -331,9 +315,7 @@ export function parseNexradLevel2(
 function pruneSplitCutDuplicates(tilts: Level2Tilt[]): Level2Tilt[] {
   const groups: Level2Tilt[][] = [];
   for (const tilt of tilts) {
-    const group = groups.find(
-      (g) => Math.abs(g[0].elevationDeg - tilt.elevationDeg) < 0.18,
-    );
+    const group = groups.find((g) => Math.abs(g[0].elevationDeg - tilt.elevationDeg) < 0.18);
     if (group) group.push(tilt);
     else groups.push([tilt]);
   }
@@ -348,9 +330,7 @@ function pruneSplitCutDuplicates(tilts: Level2Tilt[]): Level2Tilt[] {
         moment === 'VEL' || moment === 'SW'
           ? [...candidates].sort((a, b) => (b.nyquistMs ?? 0) - (a.nyquistMs ?? 0))[0]
           : [...candidates].sort(
-              (a, b) =>
-                (b.moments[moment]?.gateCount ?? 0) -
-                (a.moments[moment]?.gateCount ?? 0),
+              (a, b) => (b.moments[moment]?.gateCount ?? 0) - (a.moments[moment]?.gateCount ?? 0),
             )[0];
       for (const tilt of candidates) {
         if (tilt !== winner) {
@@ -409,9 +389,7 @@ export function selectSweepForMoment(
   if (rawMoment === 'VEL' || rawMoment === 'SW') {
     // Prefer higher Nyquist velocity (Doppler cut), then closest elevation
     return [...pool].sort((a, b) => {
-      const eDiff =
-        Math.abs(a.elevationDeg - safeTarget) -
-        Math.abs(b.elevationDeg - safeTarget);
+      const eDiff = Math.abs(a.elevationDeg - safeTarget) - Math.abs(b.elevationDeg - safeTarget);
       if (Math.abs(eDiff) > 0.25) return eDiff;
       return (b.nyquistMs ?? 0) - (a.nyquistMs ?? 0);
     })[0];
@@ -419,9 +397,7 @@ export function selectSweepForMoment(
 
   // For REF / RHO / ZDR / PHI: prefer closest elevation, then larger gate count (long-range cut)
   return [...pool].sort((a, b) => {
-    const eDiff =
-      Math.abs(a.elevationDeg - safeTarget) -
-      Math.abs(b.elevationDeg - safeTarget);
+    const eDiff = Math.abs(a.elevationDeg - safeTarget) - Math.abs(b.elevationDeg - safeTarget);
     if (Math.abs(eDiff) > 0.25) return eDiff;
     const ga = a.moments[rawMoment]?.gateCount ?? 0;
     const gb = b.moments[rawMoment]?.gateCount ?? 0;
@@ -434,11 +410,7 @@ function parseLdmBlock(
   radialsByElev: Map<number, RawRadial[]>,
   maxElevationDeg?: number,
 ): number | null {
-  const view = new DataView(
-    blockBytes.buffer,
-    blockBytes.byteOffset,
-    blockBytes.byteLength,
-  );
+  const view = new DataView(blockBytes.buffer, blockBytes.byteOffset, blockBytes.byteLength);
   let pos = 0;
   let foundVcp: number | null = null;
 

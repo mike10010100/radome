@@ -1,13 +1,6 @@
-import {
-  sampleSteeringVectorAt,
-  type SteeringVector,
-} from './steeringFlow';
+import { sampleSteeringVectorAt, type SteeringVector } from './steeringFlow';
 import { destinationPoint } from './stormTracks';
-import {
-  sampleCompositeAt,
-  sampleLiveFieldFineAt,
-  type FineRadarSample,
-} from './tileHarmonizer';
+import { sampleCompositeAt, sampleLiveFieldFineAt, type FineRadarSample } from './tileHarmonizer';
 import type { PointWeather, PrecipType, TimelineFrame } from '../types/radar';
 
 export interface PrecipEtaBar {
@@ -59,13 +52,7 @@ function precipTypeFromWmo(code: number, snowCm: number, rainMm: number): Precip
 
 function precipTypeWord(t: PrecipType, capitalize = true): string {
   const raw =
-    t === 'snow'
-      ? 'snow'
-      : t === 'mix'
-        ? 'wintry mix'
-        : t === 'ice'
-          ? 'freezing rain'
-          : 'rain';
+    t === 'snow' ? 'snow' : t === 'mix' ? 'wintry mix' : t === 'ice' ? 'freezing rain' : 'rain';
   return capitalize ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
 }
 
@@ -111,12 +98,7 @@ function traceUpwindRadarRay(
   mapZoom: number,
   winterPrecip: boolean,
   steering: SteeringVector | null,
-  sampleFn: (
-    lat: number,
-    lon: number,
-    zoom: number,
-    winterPrecip?: boolean,
-  ) => FineRadarSample,
+  sampleFn: (lat: number, lon: number, zoom: number, winterPrecip?: boolean) => FineRadarSample,
 ): FineRaySlot[] | null {
   if (
     !steering ||
@@ -139,9 +121,7 @@ function traceUpwindRadarRay(
     const offsetMin = i * RAY_STEP_MIN;
     const distKm = (steering.speedKmh * offsetMin) / 60;
     const [cLon, cLat] =
-      distKm > 0.05
-        ? destinationPoint(lat, lon, steering.fromDeg, distKm)
-        : [lon, lat];
+      distKm > 0.05 ? destinationPoint(lat, lon, steering.fromDeg, distKm) : [lon, lat];
 
     const center = sampleFn(cLat, cLon, mapZoom, winterPrecip);
     let covered = center.covered;
@@ -204,9 +184,7 @@ export function computePrecipEta(
   const hourlyList = Array.isArray(weather.hourly) ? weather.hourly : [];
   const safeZoom = Number.isFinite(mapZoom) ? mapZoom : 6;
   const hasValidCoord =
-    Number.isFinite(weather.lat) &&
-    Number.isFinite(weather.lon) &&
-    Math.abs(weather.lat) <= 85;
+    Number.isFinite(weather.lat) && Number.isFinite(weather.lon) && Math.abs(weather.lat) <= 85;
   const currentPrecipMm = Number.isFinite(weather.precipMm) ? weather.precipMm : 0;
   const currentWeatherCode = Number.isFinite(weather.weatherCode) ? weather.weatherCode : 0;
   const currentTempC = Number.isFinite(weather.temperatureC) ? weather.temperatureC : 10;
@@ -232,14 +210,7 @@ export function computePrecipEta(
         : null;
 
   const upwindRay = hasValidCoord
-    ? traceUpwindRadarRay(
-        weather.lat,
-        weather.lon,
-        safeZoom,
-        winterPrecip,
-        steering,
-        sampleFine,
-      )
+    ? traceUpwindRadarRay(weather.lat, weather.lon, safeZoom, winterPrecip, steering, sampleFine)
     : null;
 
   // Map cached radar/nowcast/HRRR frames by nearest 15-minute slot
@@ -358,7 +329,8 @@ export function computePrecipEta(
     const mins = i * 15;
     bars.push({
       offsetMin: mins,
-      label: mins === 0 ? 'Now' : mins === 30 ? '30m' : mins === 60 ? '1h' : mins === 90 ? '90m' : '',
+      label:
+        mins === 0 ? 'Now' : mins === 30 ? '30m' : mins === 60 ? '1h' : mins === 90 ? '90m' : '',
       level01: levels[i],
       precipType: types[i],
       fromRadar: fromRadar[i],
@@ -400,11 +372,7 @@ export function computePrecipEta(
           fineStartMin = cur.offsetMin;
           const bucketIdx = Math.min(4, Math.ceil(i / 3));
           const fallbackType: PrecipType =
-            types[bucketIdx] !== 'rain'
-              ? types[bucketIdx]
-              : currentTempC <= 0.5
-                ? 'snow'
-                : 'rain';
+            types[bucketIdx] !== 'rain' ? types[bucketIdx] : currentTempC <= 0.5 ? 'snow' : 'rain';
           fineStartType = winterPrecip ? cur.precipType : fallbackType;
           let peakDbz = cur.dbz;
           let count = 0;
@@ -433,7 +401,9 @@ export function computePrecipEta(
   if (activeFlags[0]) {
     const nowType = types[0];
     const isHeavy = levels[0] >= 0.62;
-    const prefix = isHeavy ? `Heavy ${precipTypeWord(nowType, false)}` : precipTypeWord(nowType, true);
+    const prefix = isHeavy
+      ? `Heavy ${precipTypeWord(nowType, false)}`
+      : precipTypeWord(nowType, true);
 
     if (fineEndMin !== null) {
       // Check if another wave arrives later within 6h

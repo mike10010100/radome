@@ -31,7 +31,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         <div className="error-boundary-card glass-surface">
           <h1 className="error-boundary-title">Baric hit a rendering snag</h1>
           <p className="error-boundary-body">
-            Something in this browser environment prevented the radar workspace from starting cleanly.
+            Something in this browser environment prevented the radar workspace from starting
+            cleanly.
           </p>
           <p className="error-boundary-detail">{msg}</p>
           <div className="error-boundary-actions">

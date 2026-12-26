@@ -314,13 +314,7 @@ export interface TripEndpoint {
   lon: number;
 }
 
-export type TripConditionTier =
-  | 'clear'
-  | 'rain'
-  | 'heavy-rain'
-  | 'snow'
-  | 'ice'
-  | 'wind';
+export type TripConditionTier = 'clear' | 'rain' | 'heavy-rain' | 'snow' | 'ice' | 'wind';
 
 export interface TripHourlySlice {
   /** UTC epoch milliseconds for each forecast hour */
@@ -475,18 +469,9 @@ export interface EnsembleQuantiles {
 export type EnsembleConfidenceTier = 'high' | 'moderate' | 'low';
 
 export type EnsembleScenarioKind =
-  | 'rain-snow-split'
-  | 'track-split'
-  | 'model-divergence'
-  | 'high-confidence';
+  'rain-snow-split' | 'track-split' | 'model-divergence' | 'high-confidence';
 
-export type EnsembleModelKey =
-  | 'wn2'
-  | 'euro-ifs'
-  | 'euro-aifs'
-  | 'gfs'
-  | 'icon'
-  | 'gem';
+export type EnsembleModelKey = 'wn2' | 'euro-ifs' | 'euro-aifs' | 'gfs' | 'icon' | 'gem';
 
 export type EnsembleModelFilter = 'all' | EnsembleModelKey;
 
@@ -677,12 +662,7 @@ export interface OverlayState {
   rangeRings: boolean;
 }
 
-export type WatchdogAlertCategory =
-  | 'extreme'
-  | 'severe'
-  | 'lightning'
-  | 'precip'
-  | 'advisory';
+export type WatchdogAlertCategory = 'extreme' | 'severe' | 'lightning' | 'precip' | 'advisory';
 
 export type WarningTier = 'all' | 'warnings' | 'extreme';
 export type PrecipMinIntensity = 'any' | 'heavy';

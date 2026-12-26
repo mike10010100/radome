@@ -105,12 +105,7 @@ const VALID_MODES = new Set<CompositeMode>([
   'japan-jma',
 ]);
 
-const VALID_PALETTES = new Set<PaletteId>([
-  'atmospheric',
-  'nws',
-  'radarscope',
-  'colorblind',
-]);
+const VALID_PALETTES = new Set<PaletteId>(['atmospheric', 'nws', 'radarscope', 'colorblind']);
 
 const VALID_BASEMAPS = new Set<BasemapStyle>(['vector', 'satellite', 'night', 'earth']);
 
@@ -129,15 +124,7 @@ const VALID_SATS = new Set<SatelliteMode>([
 
 const VALID_WIND_ALTS = new Set<WindAltitude>(['10m', '850hPa', '250hPa', 'stacked']);
 
-const VALID_MOMENTS = new Set<SingleSiteProduct>([
-  'REF',
-  'VEL',
-  'SRV',
-  'RHO',
-  'ZDR',
-  'SW',
-  'PHI',
-]);
+const VALID_MOMENTS = new Set<SingleSiteProduct>(['REF', 'VEL', 'SRV', 'RHO', 'ZDR', 'SW', 'PHI']);
 
 const VALID_TDWR = new Set<TdwrProduct>(['bref1', 'bvel']);
 
@@ -233,7 +220,7 @@ export function parseUrlHash(hash: string): ParsedUrlState {
 
   const b = parseFiniteParam(params.get('b'));
   if (b !== null) {
-    const rawNorm = Math.round((((b + 180) % 360) + 360) % 360 - 180);
+    const rawNorm = Math.round(((((b + 180) % 360) + 360) % 360) - 180);
     const normB = rawNorm === 0 ? 0 : rawNorm;
     if (out.map) {
       out.map.bearing = normB;

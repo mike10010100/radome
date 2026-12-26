@@ -56,10 +56,7 @@ export function loadSavedLocations(): SavedLocation[] {
 
 export function persistSavedLocations(list: SavedLocation[]): void {
   try {
-    localStorage.setItem(
-      SAVED_LOCATIONS_KEY,
-      JSON.stringify(list.slice(0, MAX_SAVED_LOCATIONS)),
-    );
+    localStorage.setItem(SAVED_LOCATIONS_KEY, JSON.stringify(list.slice(0, MAX_SAVED_LOCATIONS)));
   } catch {
     // Ignore restricted/quota storage contexts
   }
@@ -71,9 +68,7 @@ export function findMatchingSavedLocation(
   lon: number,
 ): SavedLocation | undefined {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return undefined;
-  return list.find(
-    (s) => Math.abs(s.lat - lat) < 0.045 && Math.abs(s.lon - lon) < 0.045,
-  );
+  return list.find((s) => Math.abs(s.lat - lat) < 0.045 && Math.abs(s.lon - lon) < 0.045);
 }
 
 export function toggleSavedLocationInList(
@@ -94,11 +89,9 @@ export function toggleSavedLocationInList(
     persistSavedLocations(next);
     return { next, saved: false };
   }
-  const cleanName =
-    (candidate.name.trim() || `${candidate.lat.toFixed(2)}, ${candidate.lon.toFixed(2)}`).slice(
-      0,
-      80,
-    );
+  const cleanName = (
+    candidate.name.trim() || `${candidate.lat.toFixed(2)}, ${candidate.lon.toFixed(2)}`
+  ).slice(0, 80);
   const entry: SavedLocation = {
     id: `${candidate.lat.toFixed(3)},${candidate.lon.toFixed(3)}`,
     name: cleanName,
@@ -111,10 +104,7 @@ export function toggleSavedLocationInList(
   return { next, saved: true };
 }
 
-export function removeSavedLocationFromList(
-  list: SavedLocation[],
-  id: string,
-): SavedLocation[] {
+export function removeSavedLocationFromList(list: SavedLocation[], id: string): SavedLocation[] {
   const next = list.filter((s) => s.id !== id);
   persistSavedLocations(next);
   return next;

@@ -35,14 +35,10 @@ function renderAlertIcon(alert: WatchdogAlertItem, status: WatchedPlaceStatus) {
  */
 export function DarkSkyBanner(props: DarkSkyBannerProps) {
   const { alert, status, onSelect, onDismiss } = props;
-  const bars = alert.category === 'precip' ? status.precipEta?.bars ?? [] : [];
+  const bars = alert.category === 'precip' ? (status.precipEta?.bars ?? []) : [];
 
   return (
-    <div
-      className="darksky-banner-region"
-      role="region"
-      aria-label="Live personal weather alert"
-    >
+    <div className="darksky-banner-region" role="region" aria-label="Live personal weather alert">
       <div
         className={`darksky-banner glass-pill is-${alert.category}`}
         role="status"

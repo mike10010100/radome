@@ -116,10 +116,7 @@ function cancelActiveSession(): void {
   wakePausedWaiters();
 }
 
-async function fetchScanBuffer(
-  scan: Level2ScanRef,
-  signal: AbortSignal,
-): Promise<ArrayBuffer> {
+async function fetchScanBuffer(scan: Level2ScanRef, signal: AbortSignal): Promise<ArrayBuffer> {
   const controller = new AbortController();
   const onOuterAbort = () => controller.abort(signal.reason);
   if (signal.aborted) {
@@ -219,7 +216,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
 
     // Determine initial display scan (requested scan or latest)
     const initialScan = initialScanKey
-      ? scans.find((s) => s.key === initialScanKey) ?? scans[scans.length - 1]
+      ? (scans.find((s) => s.key === initialScanKey) ?? scans[scans.length - 1])
       : scans[scans.length - 1];
 
     // Queue uncached scans: initial scan first, then newest-to-oldest so the
@@ -277,8 +274,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         }
       } catch (fetchErr) {
         if (controller.signal.aborted) return;
-        const message =
-          fetchErr instanceof Error ? fetchErr.message : 'Scan download failed';
+        const message = fetchErr instanceof Error ? fetchErr.message : 'Scan download failed';
         if (isInitial && decodedCount === 0) {
           throw new Error(message);
         }
@@ -300,12 +296,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
 
       // Kick off 1-ahead network fetch for the next queued scan while decoding this scan
       const nextUp = session.pendingQueue[0];
-      if (
-        nextUp &&
-        !bgPaused &&
-        prefetched.size === 0 &&
-        !prefetched.has(nextUp.key)
-      ) {
+      if (nextUp && !bgPaused && prefetched.size === 0 && !prefetched.has(nextUp.key)) {
         const nextPromise = fetchScanBuffer(nextUp, controller.signal);
         // Prevent unhandled rejection if session cancels or prioritizes another scan
         nextPromise.catch(() => {});
@@ -325,8 +316,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         volume = parseNexradLevel2(buf, stationId, target.key, parseOpts);
       } catch (parseErr) {
         if (controller.signal.aborted) return;
-        const message =
-          parseErr instanceof Error ? parseErr.message : 'NEXRAD decode error';
+        const message = parseErr instanceof Error ? parseErr.message : 'NEXRAD decode error';
         if (isInitial && decodedCount === 0) {
           throw new Error(message);
         }

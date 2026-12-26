@@ -222,11 +222,7 @@ function sampleWaypointsAlongGeometry(
     }
 
     const label =
-      k === 0
-        ? originLabel
-        : k === count - 1
-          ? destinationLabel
-          : `Leg ${k} of ${count - 2}`;
+      k === 0 ? originLabel : k === count - 1 ? destinationLabel : `Leg ${k} of ${count - 2}`;
 
     out.push({
       index: k,
@@ -491,9 +487,7 @@ function classifyWaypointCondition(sample: ReturnType<typeof sampleHourlyAtMs>):
   const isFreezingCode = code === 56 || code === 57 || code === 66 || code === 67;
   const hasWarmNoseIce =
     isFreezingCode ||
-    (isActivePrecip &&
-      sample.tempC <= 0.5 &&
-      Math.max(sample.temp925C, sample.temp850C) >= 1.0);
+    (isActivePrecip && sample.tempC <= 0.5 && Math.max(sample.temp925C, sample.temp850C) >= 1.0);
 
   if (hasWarmNoseIce) {
     return {
@@ -504,11 +498,7 @@ function classifyWaypointCondition(sample: ReturnType<typeof sampleHourlyAtMs>):
   }
 
   const isSnowCode = (code >= 71 && code <= 77) || code === 85 || code === 86;
-  if (
-    isSnowCode ||
-    sample.snowfallCm >= 0.15 ||
-    (sample.tempC <= 0.5 && sample.precipMm >= 0.25)
-  ) {
+  if (isSnowCode || sample.snowfallCm >= 0.15 || (sample.tempC <= 0.5 && sample.precipMm >= 0.25)) {
     return { tier: 'snow', hasWarmNoseIce: false, conditionLabel: 'Snow' };
   }
 
@@ -533,7 +523,12 @@ function classifyWaypointCondition(sample: ReturnType<typeof sampleHourlyAtMs>):
     return { tier: 'wind', hasWarmNoseIce: false, conditionLabel: 'High Crosswinds' };
   }
 
-  if (sample.precipMm >= 0.2 || sample.precipProb >= 35 || (code >= 51 && code <= 65) || (code >= 80 && code <= 82)) {
+  if (
+    sample.precipMm >= 0.2 ||
+    sample.precipProb >= 35 ||
+    (code >= 51 && code <= 65) ||
+    (code >= 80 && code <= 82)
+  ) {
     const label =
       code >= 51
         ? describeWmoCode(code)
@@ -729,7 +724,9 @@ export function evaluateTripCorridor(
   const currentScore = scoreCorridorAtDepartMs(raw, departMs);
   let recommendation: TripDepartureRecommendation | null = null;
   if (currentScore >= 22) {
-    const maxHorizonMs = (raw.waypoints[0]?.hourly.timesMs.at(-1) ?? nowMs + 48 * 3600_000) - raw.totalDurationSec * 1000;
+    const maxHorizonMs =
+      (raw.waypoints[0]?.hourly.timesMs.at(-1) ?? nowMs + 48 * 3600_000) -
+      raw.totalDurationSec * 1000;
     const candidateOffsets = [1, 2, 3, 4, 6, 8, 10, 12];
     let bestOffset = 0;
     let bestDepartMs = departMs;

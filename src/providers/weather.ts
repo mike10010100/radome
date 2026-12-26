@@ -150,9 +150,7 @@ export async function fetchPointWeather(
       ? (omRes.hourly as Record<string, unknown>)
       : {};
   const rawDaily =
-    omRes?.daily && typeof omRes.daily === 'object'
-      ? (omRes.daily as Record<string, unknown>)
-      : {};
+    omRes?.daily && typeof omRes.daily === 'object' ? (omRes.daily as Record<string, unknown>) : {};
   const rawMinutely =
     omRes?.minutely_15 && typeof omRes.minutely_15 === 'object'
       ? (omRes.minutely_15 as Record<string, unknown>)
@@ -161,14 +159,20 @@ export async function fetchPointWeather(
   const hourlyTimes: string[] = Array.isArray(rawHourly.time)
     ? rawHourly.time.filter((x): x is string => typeof x === 'string')
     : [];
-  const hourlyTemp: unknown[] = Array.isArray(rawHourly.temperature_2m) ? rawHourly.temperature_2m : [];
+  const hourlyTemp: unknown[] = Array.isArray(rawHourly.temperature_2m)
+    ? rawHourly.temperature_2m
+    : [];
   const hourlyProb: unknown[] = Array.isArray(rawHourly.precipitation_probability)
     ? rawHourly.precipitation_probability
     : [];
-  const hourlyPrecip: unknown[] = Array.isArray(rawHourly.precipitation) ? rawHourly.precipitation : [];
+  const hourlyPrecip: unknown[] = Array.isArray(rawHourly.precipitation)
+    ? rawHourly.precipitation
+    : [];
   const hourlySnow: unknown[] = Array.isArray(rawHourly.snowfall) ? rawHourly.snowfall : [];
   const hourlyCode: unknown[] = Array.isArray(rawHourly.weather_code) ? rawHourly.weather_code : [];
-  const hourlyPress: unknown[] = Array.isArray(rawHourly.pressure_msl) ? rawHourly.pressure_msl : [];
+  const hourlyPress: unknown[] = Array.isArray(rawHourly.pressure_msl)
+    ? rawHourly.pressure_msl
+    : [];
   const hourly700Spd: unknown[] = Array.isArray(rawHourly.wind_speed_700hPa)
     ? rawHourly.wind_speed_700hPa
     : [];
@@ -187,10 +191,14 @@ export async function fetchPointWeather(
   const m15Times: string[] = Array.isArray(rawMinutely.time)
     ? rawMinutely.time.filter((x): x is string => typeof x === 'string')
     : [];
-  const m15Precip: unknown[] = Array.isArray(rawMinutely.precipitation) ? rawMinutely.precipitation : [];
+  const m15Precip: unknown[] = Array.isArray(rawMinutely.precipitation)
+    ? rawMinutely.precipitation
+    : [];
   const m15Rain: unknown[] = Array.isArray(rawMinutely.rain) ? rawMinutely.rain : [];
   const m15Snow: unknown[] = Array.isArray(rawMinutely.snowfall) ? rawMinutely.snowfall : [];
-  const m15Code: unknown[] = Array.isArray(rawMinutely.weather_code) ? rawMinutely.weather_code : [];
+  const m15Code: unknown[] = Array.isArray(rawMinutely.weather_code)
+    ? rawMinutely.weather_code
+    : [];
   const minutely15 = m15Times.slice(0, 24).map((time, idx) => ({
     time,
     precipMm: finiteOr(m15Precip[idx], 0),
@@ -212,7 +220,11 @@ export async function fetchPointWeather(
         ? hourlyPress[0]
         : null;
   let pressureTrend: 'rising' | 'falling' | 'steady' | undefined;
-  if (pressureHpa != null && typeof hourlyPress[3] === 'number' && Number.isFinite(hourlyPress[3])) {
+  if (
+    pressureHpa != null &&
+    typeof hourlyPress[3] === 'number' &&
+    Number.isFinite(hourlyPress[3])
+  ) {
     const delta3h = hourlyPress[3] - pressureHpa;
     pressureTrend = delta3h <= -0.8 ? 'falling' : delta3h >= 0.8 ? 'rising' : 'steady';
   }
@@ -226,7 +238,8 @@ export async function fetchPointWeather(
     weatherCode: finiteOr(hourlyCode[idx], 0),
   }));
 
-  const arr = (key: string): unknown[] => (Array.isArray(rawHourly[key]) ? (rawHourly[key] as unknown[]) : []);
+  const arr = (key: string): unknown[] =>
+    Array.isArray(rawHourly[key]) ? (rawHourly[key] as unknown[]) : [];
   const airColumn = buildHourlyAirColumns(
     {
       times: hourlyTimes,
@@ -266,14 +279,22 @@ export async function fetchPointWeather(
     ? rawDaily.time.filter((x): x is string => typeof x === 'string')
     : [];
   const dailyCode: unknown[] = Array.isArray(rawDaily.weather_code) ? rawDaily.weather_code : [];
-  const dailyMax: unknown[] = Array.isArray(rawDaily.temperature_2m_max) ? rawDaily.temperature_2m_max : [];
-  const dailyMin: unknown[] = Array.isArray(rawDaily.temperature_2m_min) ? rawDaily.temperature_2m_min : [];
-  const dailyPrecip: unknown[] = Array.isArray(rawDaily.precipitation_sum) ? rawDaily.precipitation_sum : [];
+  const dailyMax: unknown[] = Array.isArray(rawDaily.temperature_2m_max)
+    ? rawDaily.temperature_2m_max
+    : [];
+  const dailyMin: unknown[] = Array.isArray(rawDaily.temperature_2m_min)
+    ? rawDaily.temperature_2m_min
+    : [];
+  const dailyPrecip: unknown[] = Array.isArray(rawDaily.precipitation_sum)
+    ? rawDaily.precipitation_sum
+    : [];
   const dailySnow: unknown[] = Array.isArray(rawDaily.snowfall_sum) ? rawDaily.snowfall_sum : [];
   const dailyProb: unknown[] = Array.isArray(rawDaily.precipitation_probability_max)
     ? rawDaily.precipitation_probability_max
     : [];
-  const dailyWind: unknown[] = Array.isArray(rawDaily.wind_speed_10m_max) ? rawDaily.wind_speed_10m_max : [];
+  const dailyWind: unknown[] = Array.isArray(rawDaily.wind_speed_10m_max)
+    ? rawDaily.wind_speed_10m_max
+    : [];
   const daily: DailyForecastPoint[] = dailyTimes.slice(0, 10).map((date, idx) => ({
     date,
     weatherCode: finiteOr(dailyCode[idx], 0),
@@ -418,7 +439,24 @@ async function fetchNwsPointSummary(
 }
 
 export function compassFromDeg(deg: number): string {
-  const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  const dirs = [
+    'N',
+    'NNE',
+    'NE',
+    'ENE',
+    'E',
+    'ESE',
+    'SE',
+    'SSE',
+    'S',
+    'SSW',
+    'SW',
+    'WSW',
+    'W',
+    'WNW',
+    'NW',
+    'NNW',
+  ];
   if (!Number.isFinite(deg)) return 'N';
   const norm = ((deg % 360) + 360) % 360;
   return dirs[Math.round(norm / 22.5) % 16];

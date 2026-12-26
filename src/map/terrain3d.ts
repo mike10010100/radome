@@ -179,11 +179,7 @@ export function apply3DWorldState(map: maplibregl.Map, opts: World3DOptions): vo
       );
     } else {
       map.setLayoutProperty(TERRAIN_HILLSHADE_LAYER_ID, 'visibility', 'visible');
-      map.setPaintProperty(
-        TERRAIN_HILLSHADE_LAYER_ID,
-        'hillshade-exaggeration',
-        hillExag,
-      );
+      map.setPaintProperty(TERRAIN_HILLSHADE_LAYER_ID, 'hillshade-exaggeration', hillExag);
       map.setPaintProperty(
         TERRAIN_HILLSHADE_LAYER_ID,
         'hillshade-shadow-color',
@@ -265,11 +261,7 @@ export function apply3DWorldState(map: maplibregl.Map, opts: World3DOptions): vo
       } else {
         map.setLayoutProperty(BUILDINGS_3D_LAYER_ID, 'visibility', 'visible');
         map.setPaintProperty(BUILDINGS_3D_LAYER_ID, 'fill-extrusion-color', fillColor);
-        map.setPaintProperty(
-          BUILDINGS_3D_LAYER_ID,
-          'fill-extrusion-opacity',
-          isDark ? 0.56 : 0.62,
-        );
+        map.setPaintProperty(BUILDINGS_3D_LAYER_ID, 'fill-extrusion-opacity', isDark ? 0.56 : 0.62);
       }
     }
   } else if (map.getLayer(BUILDINGS_3D_LAYER_ID)) {

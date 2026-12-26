@@ -35,13 +35,15 @@ export const BASEMAP_SPECS: Record<BasemapStyle, BasemapSpec> = {
     id: 'satellite',
     label: 'Hybrid Satellite',
     shortLabel: 'Satellite',
-    description: 'EOX Sentinel-2 global cloudless aerials + USGS high-res US imagery with crisp labels',
+    description:
+      'EOX Sentinel-2 global cloudless aerials + USGS high-res US imagery with crisp labels',
   },
   night: {
     id: 'night',
     label: 'Earth at Night',
     shortLabel: 'Night',
-    description: 'NASA VIIRS Black Marble city lights from space blended with moonlit terrain & labels',
+    description:
+      'NASA VIIRS Black Marble city lights from space blended with moonlit terrain & labels',
   },
   earth: {
     id: 'earth',
@@ -61,11 +63,7 @@ let emptyBitmapData: ImageData | null = null;
 let usgsCtx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null = null;
 const USGS_PX = 256;
 
-function fetchWithTimeout(
-  url: string,
-  timeoutMs: number,
-  init?: RequestInit,
-): Promise<Response> {
+function fetchWithTimeout(url: string, timeoutMs: number, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
   const outer = init?.signal;
   const onOuterAbort = () => controller.abort(outer?.reason);
@@ -76,7 +74,10 @@ function fetchWithTimeout(
       outer.addEventListener('abort', onOuterAbort, { once: true });
     }
   }
-  const timer = setTimeout(() => controller.abort(new DOMException('Fetch timeout', 'TimeoutError')), timeoutMs);
+  const timer = setTimeout(
+    () => controller.abort(new DOMException('Fetch timeout', 'TimeoutError')),
+    timeoutMs,
+  );
   return fetch(url, { ...init, signal: controller.signal }).finally(() => {
     clearTimeout(timer);
     outer?.removeEventListener('abort', onOuterAbort);
@@ -389,10 +390,7 @@ async function fetchAndGradeVectorStyle(
           paint['text-color'] = 'rgba(126, 178, 232, 0.62)';
           paint['text-halo-color'] = 'rgba(6, 13, 26, 0.9)';
           paint['text-halo-width'] = 1.2;
-        } else if (
-          (id === 'place_city_large' || id === 'place_city') &&
-          layer.type === 'symbol'
-        ) {
+        } else if ((id === 'place_city_large' || id === 'place_city') && layer.type === 'symbol') {
           paint['text-color'] = '#dde8f6';
           paint['text-halo-color'] = 'rgba(7, 13, 25, 0.94)';
           paint['text-halo-width'] = 1.6;
@@ -447,10 +445,7 @@ async function fetchAndGradeVectorStyle(
         'source-layer': waterSourceLayer,
         minzoom: 4,
         paint: {
-          'line-color':
-            theme === 'dark'
-              ? 'rgba(130, 178, 232, 0.36)'
-              : 'rgba(64, 112, 166, 0.34)',
+          'line-color': theme === 'dark' ? 'rgba(130, 178, 232, 0.36)' : 'rgba(64, 112, 166, 0.34)',
           'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.85, 6, 1.05, 11, 1.4],
         },
       };
@@ -632,9 +627,7 @@ async function fetchAndBuildSatelliteHybridStyle(
     'source-layer': waterSourceLayer,
     minzoom: 4,
     paint: {
-      'line-color': isNight
-        ? 'rgba(116, 186, 255, 0.44)'
-        : 'rgba(176, 222, 255, 0.32)',
+      'line-color': isNight ? 'rgba(116, 186, 255, 0.44)' : 'rgba(176, 222, 255, 0.32)',
       'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.8, 6, 1.0, 11, 1.3],
     },
   });
@@ -660,37 +653,26 @@ async function fetchAndBuildSatelliteHybridStyle(
     const paint = (layer.paint ?? {}) as Record<string, unknown>;
 
     if (id.includes('boundary_country') && layer.type === 'line') {
-      paint['line-color'] = isNight
-        ? 'rgba(206, 228, 255, 0.62)'
-        : 'rgba(240, 248, 255, 0.72)';
+      paint['line-color'] = isNight ? 'rgba(206, 228, 255, 0.62)' : 'rgba(240, 248, 255, 0.72)';
     } else if (id.includes('boundary') && layer.type === 'line') {
-      paint['line-color'] = isNight
-        ? 'rgba(164, 198, 238, 0.42)'
-        : 'rgba(226, 238, 252, 0.5)';
+      paint['line-color'] = isNight ? 'rgba(164, 198, 238, 0.42)' : 'rgba(226, 238, 252, 0.5)';
     } else if (id.includes('highway_motorway_casing') && layer.type === 'line') {
       paint['line-color'] = 'rgba(6, 12, 24, 0.62)';
     } else if (id.includes('highway_motorway_inner') && layer.type === 'line') {
-      paint['line-color'] = isNight
-        ? 'rgba(182, 210, 246, 0.42)'
-        : 'rgba(248, 236, 194, 0.58)';
+      paint['line-color'] = isNight ? 'rgba(182, 210, 246, 0.42)' : 'rgba(248, 236, 194, 0.58)';
     } else if (id.includes('highway_motorway_subtle') && layer.type === 'line') {
       paint['line-color'] = 'rgba(224, 236, 250, 0.34)';
     } else if (id.includes('highway_major_casing') && layer.type === 'line') {
       paint['line-color'] = 'rgba(6, 12, 24, 0.5)';
     } else if (id.includes('highway_major') && layer.type === 'line') {
-      paint['line-color'] = isNight
-        ? 'rgba(154, 186, 224, 0.34)'
-        : 'rgba(232, 240, 250, 0.44)';
+      paint['line-color'] = isNight ? 'rgba(154, 186, 224, 0.34)' : 'rgba(232, 240, 250, 0.44)';
     } else if (id.includes('highway_minor') && layer.type === 'line') {
       paint['line-color'] = 'rgba(206, 220, 238, 0.24)';
     } else if (id.includes('water_name') && layer.type === 'symbol') {
       paint['text-color'] = 'rgba(162, 212, 255, 0.78)';
       paint['text-halo-color'] = 'rgba(4, 10, 22, 0.94)';
       paint['text-halo-width'] = 1.5;
-    } else if (
-      (id === 'place_city_large' || id === 'place_city') &&
-      layer.type === 'symbol'
-    ) {
+    } else if ((id === 'place_city_large' || id === 'place_city') && layer.type === 'symbol') {
       paint['text-color'] = '#f8fbff';
       paint['text-halo-color'] = 'rgba(4, 9, 20, 0.96)';
       paint['text-halo-width'] = 1.9;
@@ -734,10 +716,7 @@ export function findRadarAnchorLayer(style: StyleSpecification): string | undefi
   const layers = style.layers ?? [];
   for (const layer of layers) {
     const id = layer.id.toLowerCase();
-    if (
-      id === 'baric-coastline' ||
-      id.startsWith('baric-basemap-')
-    ) {
+    if (id === 'baric-coastline' || id.startsWith('baric-basemap-')) {
       continue;
     }
     if (

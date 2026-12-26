@@ -28,7 +28,8 @@ const ALLOWED_PUSH_HOST_SUFFIXES = [
 
 const CONTROL_OR_SPACE_RE = /[\s\x00-\x1f\x7f]/;
 const BASE64URL_RE = /^[A-Za-z0-9_-]+={0,2}$/;
-const VALID_DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const VALID_DOMAIN_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
 /**
  * Defense-in-depth SSRF guard: returns true for localhost, private/loopback/link-local/CGNAT
@@ -131,13 +132,7 @@ export async function isImportablePushPublicKey(p256dh: string): Promise<boolean
   try {
     const pub = base64UrlDecode(p256dh);
     if (pub.length !== 65 || pub[0] !== 0x04) return false;
-    await crypto.subtle.importKey(
-      'raw',
-      pub,
-      { name: 'ECDH', namedCurve: 'P-256' },
-      false,
-      [],
-    );
+    await crypto.subtle.importKey('raw', pub, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
     return true;
   } catch {
     return false;
@@ -147,7 +142,7 @@ export async function isImportablePushPublicKey(p256dh: string): Promise<boolean
 export interface PushSubscriptionKeys {
   endpoint: string;
   p256dh: string; // base64url uncompressed P-256 public key (65 bytes)
-  auth: string;   // base64url 16-byte auth secret
+  auth: string; // base64url 16-byte auth secret
 }
 
 export interface VapidConfig {
@@ -260,15 +255,11 @@ export async function encryptWebPushPayload(
   );
 
   // Ephemeral application server ECDH P-256 keypair
-  const asKeyPair = (await crypto.subtle.generateKey(
-    { name: 'ECDH', namedCurve: 'P-256' },
-    true,
-    ['deriveBits'],
-  )) as CryptoKeyPair;
+  const asKeyPair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, [
+    'deriveBits',
+  ])) as CryptoKeyPair;
 
-  const asPublicRaw = new Uint8Array(
-    await crypto.subtle.exportKey('raw', asKeyPair.publicKey),
-  );
+  const asPublicRaw = new Uint8Array(await crypto.subtle.exportKey('raw', asKeyPair.publicKey));
   const sharedSecret = new Uint8Array(
     await crypto.subtle.deriveBits(
       { name: 'ECDH', public: uaPublicKey },
@@ -278,11 +269,7 @@ export async function encryptWebPushPayload(
   );
 
   // RFC 8291 Section 3.3: IKM = HKDF(salt=auth_secret, ikm=ecdh_secret, info="WebPush: info\0" || ua_pub || as_pub, 32)
-  const keyInfo = concatBytes(
-    encodeUtf8('WebPush: info\0'),
-    uaPublicRaw,
-    asPublicRaw,
-  );
+  const keyInfo = concatBytes(encodeUtf8('WebPush: info\0'), uaPublicRaw, asPublicRaw);
   const ikm = await hkdfExtractAndExpand(authSecret, sharedSecret, keyInfo, 32);
 
   // RFC 8188 Section 2.2: derive CEK (16B) and NONCE (12B) from 16-byte random salt
@@ -295,12 +282,7 @@ export async function encryptWebPushPayload(
     encodeUtf8('Content-Encoding: aes128gcm\0'),
     16,
   );
-  const nonce = await hkdfExtractAndExpand(
-    salt,
-    ikm,
-    encodeUtf8('Content-Encoding: nonce\0'),
-    12,
-  );
+  const nonce = await hkdfExtractAndExpand(salt, ikm, encodeUtf8('Content-Encoding: nonce\0'), 12);
 
   const aesKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['encrypt']);
   // Single final record delimiter 0x02 per RFC 8188
@@ -308,7 +290,11 @@ export async function encryptWebPushPayload(
   delim[0] = 0x02;
   const paddedPlaintext = concatBytes(plaintext, delim);
   const ciphertext = new Uint8Array(
-    await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce, tagLength: 128 }, aesKey, paddedPlaintext),
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: nonce, tagLength: 128 },
+      aesKey,
+      paddedPlaintext,
+    ),
   );
 
   // Header: salt (16B) || rs (uint32be = 4096) || idlen (1B = 65) || as_public (65B)
@@ -325,10 +311,7 @@ export async function encryptWebPushPayload(
 /**
  * Signs an RFC 8292 VAPID ES256 JWT for the push service origin.
  */
-async function buildVapidAuthHeader(
-  endpointUrl: string,
-  vapid: VapidConfig,
-): Promise<string> {
+async function buildVapidAuthHeader(endpointUrl: string, vapid: VapidConfig): Promise<string> {
   const origin = new URL(endpointUrl).origin;
   const exp = Math.floor(Date.now() / 1000) + 12 * 3600;
   const headerB64 = base64UrlEncode(encodeUtf8(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));

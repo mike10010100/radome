@@ -26,12 +26,7 @@ import {
   getNeighborTileFieldsWithKnown,
   requestFlowRgbaAsync,
 } from '../providers/tileHarmonizer';
-import type {
-  CompositeMode,
-  PaletteId,
-  ResolvedTheme,
-  TimelineFrame,
-} from '../types/radar';
+import type { CompositeMode, PaletteId, ResolvedTheme, TimelineFrame } from '../types/radar';
 import {
   buildProjectionVertexSource,
   buildUnitGridMesh,
@@ -42,11 +37,7 @@ import {
   withSavedSetupGlState,
   type ProjectionUniformLocations,
 } from './projectionUniforms';
-import {
-  computeWorldSmoothMerc,
-  selectStableLodTiles,
-  type LodTileCoord,
-} from './stormReliefLod';
+import { computeWorldSmoothMerc, selectStableLodTiles, type LodTileCoord } from './stormReliefLod';
 
 const GPU_PAD_PX = 16;
 const HEIGHT_PAD_PX = 8;
@@ -940,11 +931,7 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
     this.uploadedPalette = palette;
   }
 
-  private evictIfNeeded(
-    gl: WebGL2RenderingContext,
-    map: Map<string, TexEntry>,
-    cap: number,
-  ): void {
+  private evictIfNeeded(gl: WebGL2RenderingContext, map: Map<string, TexEntry>, cap: number): void {
     while (map.size > cap) {
       let oldestKey: string | null = null;
       let oldestTs = Infinity;
@@ -1053,8 +1040,7 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
           const cx = Math.min(caPadded.size - 1, Math.floor(x * ratio));
           const p0 = padded.data[pRow + x];
           const p1 = caPadded.data[cRow + cx];
-          const packed =
-            (p1 & PRECIP_INTENSITY_MASK) > (p0 & PRECIP_INTENSITY_MASK) ? p1 : p0;
+          const packed = (p1 & PRECIP_INTENSITY_MASK) > (p0 & PRECIP_INTENSITY_MASK) ? p1 : p0;
           const level = packed & PRECIP_INTENSITY_MASK;
           const r = level === 0 ? 0 : Math.min(255, Math.round((level / 63) * 255));
           const cls = (packed >> PRECIP_CLASS_SHIFT) & 3;
@@ -1137,17 +1123,7 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.R8,
-      size,
-      size,
-      0,
-      gl.RED,
-      gl.UNSIGNED_BYTE,
-      padded.data,
-    );
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, size, size, 0, gl.RED, gl.UNSIGNED_BYTE, padded.data);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -1228,10 +1204,7 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
     return entry;
   }
 
-  render(
-    gl: WebGL2RenderingContext,
-    args: maplibregl.CustomRenderMethodInput,
-  ): void {
+  render(gl: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput): void {
     const cfg = this.config;
     if (
       !cfg.enabled ||
@@ -1273,8 +1246,7 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
     const winter = cfg.winterPrecip;
     const wTag = winter ? 'w1' : 'w0';
     const wantMorph = cfg.isPlaying && cfg.liquidFlow && idxA !== idxB && rawFrac > 0.002;
-    const allowOpticalFlow =
-      wantMorph && frameA.kind !== 'hrrr' && frameB.kind !== 'hrrr';
+    const allowOpticalFlow = wantMorph && frameA.kind !== 'hrrr' && frameB.kind !== 'hrrr';
 
     const tilesToDraw: PreparedReliefTile[] = [];
     const deferredNeighborRequests: Array<{ iso: string; z: number; x: number; y: number }> = [];
@@ -1284,45 +1256,50 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
       this.uploadLuts(gl, cfg.palette);
 
       for (let ti = 0; ti < lodTiles.length; ti++) {
-      const { z, x, y, srcZ, srcX, srcY } = lodTiles[ti];
-      const n = 2 ** z;
-      const span = 1 / n;
-      const fieldShift = z - srcZ;
-      const fieldSubSpan = 1 / (1 << fieldShift);
-      const fieldSubX = fieldShift > 0 ? (x & ((1 << fieldShift) - 1)) * fieldSubSpan : 0;
-      const fieldSubY = fieldShift > 0 ? (y & ((1 << fieldShift) - 1)) * fieldSubSpan : 0;
+        const { z, x, y, srcZ, srcX, srcY } = lodTiles[ti];
+        const n = 2 ** z;
+        const span = 1 / n;
+        const fieldShift = z - srcZ;
+        const fieldSubSpan = 1 / (1 << fieldShift);
+        const fieldSubX = fieldShift > 0 ? (x & ((1 << fieldShift) - 1)) * fieldSubSpan : 0;
+        const fieldSubY = fieldShift > 0 ? (y & ((1 << fieldShift) - 1)) * fieldSubSpan : 0;
 
-      const entryA =
-        (!cfg.isPlaying
-          ? getCachedTileField(mode, 512, frameA.isoTime, frameA.iemOffset, srcZ, srcX, srcY, winter)
-          : undefined) ??
-        getCachedTileField(mode, 256, frameA.isoTime, frameA.iemOffset, srcZ, srcX, srcY, winter);
+        const entryA =
+          (!cfg.isPlaying
+            ? getCachedTileField(
+                mode,
+                512,
+                frameA.isoTime,
+                frameA.iemOffset,
+                srcZ,
+                srcX,
+                srcY,
+                winter,
+              )
+            : undefined) ??
+          getCachedTileField(mode, 256, frameA.isoTime, frameA.iemOffset, srcZ, srcX, srcY, winter);
 
-      const caA =
-        mode === 'unified' && frameA.kind !== 'hrrr'
+        const caA =
+          mode === 'unified' && frameA.kind !== 'hrrr'
+            ? getCachedTileField(
+                'canada-eccc',
+                256,
+                frameA.isoTime,
+                frameA.iemOffset,
+                srcZ,
+                srcX,
+                srcY,
+                winter,
+              )
+            : undefined;
+
+        const fieldA = entryA?.packedField;
+        const caFieldA = caA?.packedField;
+        const resA = fieldA ? entryA!.resPx : (caA?.resPx ?? 256);
+
+        const entryB = wantMorph
           ? getCachedTileField(
-              'canada-eccc',
-              256,
-              frameA.isoTime,
-              frameA.iemOffset,
-              srcZ,
-              srcX,
-              srcY,
-              winter,
-            )
-          : undefined;
-
-      const fieldA = entryA?.packedField;
-      const caFieldA = caA?.packedField;
-      const resA = fieldA ? entryA!.resPx : caA?.resPx ?? 256;
-
-      const entryB = wantMorph
-        ? getCachedTileField(mode, 256, frameB.isoTime, frameB.iemOffset, srcZ, srcX, srcY, winter)
-        : undefined;
-      const caB =
-        wantMorph && mode === 'unified' && frameB.kind !== 'hrrr'
-          ? getCachedTileField(
-              'canada-eccc',
+              mode,
               256,
               frameB.isoTime,
               frameB.iemOffset,
@@ -1332,223 +1309,9 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
               winter,
             )
           : undefined;
-      const fieldB = entryB?.packedField;
-      const caFieldB = caB?.packedField;
-      const tileMorphing = wantMorph && Boolean(fieldB || caFieldB);
-
-      if (!fieldA && !caFieldA && !fieldB && !caFieldB) continue;
-
-      // Echo Tops tile zoom matches the source radar zoom clamped to <= 7 (128px @ z=7 is ~2.4 km/px).
-      // If the exact Echo Tops tile is still loading during a pitch/zoom move, immediately display
-      // an already-cached ancestor via u_heightSubRect — and if ancestors are cold inside NOAA
-      // coverage, hold the calibrated smooth stratiform deck (heightMode = 1) instead of
-      // overshooting to 48 kft estimated relief and collapsing back down 200 ms later!
-      const idealHZ = Math.max(1, Math.min(7, srcZ));
-      const idealHX = srcX >> (srcZ - idealHZ);
-      const idealHY = srcY >> (srcZ - idealHZ);
-
-      const inNoaaDomain =
-        frameA.kind !== 'hrrr' && tileIntersectsNoaaEchoTops(idealHZ, idealHX, idealHY);
-
-      let heightMode = 0;
-      let heightTexA = this.zeroHeightTex;
-      let heightTexB = this.zeroHeightTex;
-      let hPadFrac = 0;
-      let hTexelSize = 1 / ECHO_TOP_TILE_RES;
-      let usedHZ = idealHZ;
-      let usedHX = idealHX;
-      let usedHY = idealHY;
-
-      if (inNoaaDomain) {
-        let usedIsoA = frameA.isoTime;
-        let cachedH = getCachedEchoTopTile(frameA.isoTime, idealHZ, idealHX, idealHY);
-        if (!cachedH) {
-          // High-priority fetch for visible on-screen tile; check ancestors down to z=2 for instant display
-          requestEchoTopTileAsync(frameA.isoTime, idealHZ, idealHX, idealHY, 'high');
-          for (let pz = idealHZ - 1; pz >= Math.max(2, idealHZ - 4); pz--) {
-            const px = srcX >> (srcZ - pz);
-            const py = srcY >> (srcZ - pz);
-            const parentH = getCachedEchoTopTile(frameA.isoTime, pz, px, py);
-            if (parentH && ((!parentH.empty && parentH.heightField) || pz === idealHZ - 1)) {
-              cachedH = parentH;
-              usedHZ = pz;
-              usedHX = px;
-              usedHY = py;
-              break;
-            }
-          }
-          // While frameA's exact Echo Tops stream in during playback, warm-hold from an immediately
-          // adjacent observed frame (±1..2 scans) if already cached so clouds never pop flat!
-          if (!cachedH && cfg.isPlaying && cfg.frames.length > 1) {
-            const adjOffsets = [-1, 1, -2, 2];
-            for (let ai = 0; ai < adjOffsets.length; ai++) {
-              const adjIdx = idxA + adjOffsets[ai];
-              if (adjIdx < 0 || adjIdx >= cfg.frames.length) continue;
-              const adjFrame = cfg.frames[adjIdx];
-              if (!adjFrame || adjFrame.kind === 'hrrr') continue;
-              const adjH = getCachedEchoTopTile(adjFrame.isoTime, idealHZ, idealHX, idealHY);
-              if (adjH && !adjH.empty && adjH.heightField) {
-                cachedH = adjH;
-                usedIsoA = adjFrame.isoTime;
-                break;
-              }
-            }
-          }
-        }
-        if (!cachedH) {
-          // Keep smooth calibrated stratiform canopy inside NOAA coverage while Echo Tops streams
-          // so newly revealed horizon tiles rise monotonically instead of overshooting & snapping!
-          heightMode = cfg.estimatedOutsideConus ? 2 : 1;
-        } else if (cachedH.empty || !cachedH.heightField) {
-          // Inside NOAA coverage, empty `neet_v18` commonly means sub-18 dBZ winter snow or
-          // stratiform rain (NOT zero clouds!). Keep heightMode=1 with zeroHeightTex so the
-          // shader's feathered CONUS stratiform deck lifts sub-18 dBZ clouds seamlessly while
-          // still tapering cleanly to 0 outside NOAA coverage (unless estimatedOutsideConus is on).
-          heightMode = cfg.estimatedOutsideConus ? 2 : 1;
-          heightTexA = this.zeroHeightTex;
-          heightTexB = this.zeroHeightTex;
-          if (tileMorphing && frameB.kind !== 'hrrr') {
-            const cachedHB = getCachedEchoTopTile(frameB.isoTime, usedHZ, usedHX, usedHY);
-            if (!cachedHB) {
-              requestEchoTopTileAsync(frameB.isoTime, usedHZ, usedHX, usedHY, 'high');
-            } else if (!cachedHB.empty && cachedHB.heightField) {
-              const { ring: hRingB, knownMask: hKnownB } = getNeighborEchoTopFieldsWithKnown(
-                frameB.isoTime,
-                usedHZ,
-                usedHX,
-                usedHY,
-              );
-              const hKeyB = `h:${frameB.isoTime || 'live'}/${usedHZ}/${usedHX}/${usedHY}`;
-              const hEntryB = this.getOrUploadHeightTexture(gl, hKeyB, hRingB, hKnownB);
-              if (hEntryB) {
-                heightTexB = hEntryB.tex;
-                hPadFrac = hEntryB.padPx / (hEntryB.resPx + 2 * hEntryB.padPx);
-                hTexelSize = 1 / (hEntryB.resPx + 2 * hEntryB.padPx);
-              }
-            }
-          }
-        } else {
-          heightMode = 1;
-          const { ring: hRingA, knownMask: hKnownA } = getNeighborEchoTopFieldsWithKnown(
-            usedIsoA,
-            usedHZ,
-            usedHX,
-            usedHY,
-          );
-          if (!this.interacting && usedIsoA === frameA.isoTime) {
-            const hn = 2 ** usedHZ;
-            if (usedHX > 0 && (hKnownA & (1 << 3)) === 0) {
-              deferredNeighborRequests.push({ iso: frameA.isoTime, z: usedHZ, x: usedHX - 1, y: usedHY });
-            }
-            if (usedHX < hn - 1 && (hKnownA & (1 << 5)) === 0) {
-              deferredNeighborRequests.push({ iso: frameA.isoTime, z: usedHZ, x: usedHX + 1, y: usedHY });
-            }
-            if (usedHY > 0 && (hKnownA & (1 << 1)) === 0) {
-              deferredNeighborRequests.push({ iso: frameA.isoTime, z: usedHZ, x: usedHX, y: usedHY - 1 });
-            }
-            if (usedHY < hn - 1 && (hKnownA & (1 << 7)) === 0) {
-              deferredNeighborRequests.push({ iso: frameA.isoTime, z: usedHZ, x: usedHX, y: usedHY + 1 });
-            }
-          }
-          const hKeyA = `h:${usedIsoA || 'live'}/${usedHZ}/${usedHX}/${usedHY}`;
-          const hEntryA = this.getOrUploadHeightTexture(gl, hKeyA, hRingA, hKnownA);
-          if (hEntryA) {
-            heightTexA = hEntryA.tex;
-            heightTexB = hEntryA.tex;
-            hPadFrac = hEntryA.padPx / (hEntryA.resPx + 2 * hEntryA.padPx);
-            hTexelSize = 1 / (hEntryA.resPx + 2 * hEntryA.padPx);
-          }
-
-          if (tileMorphing && frameB.kind !== 'hrrr') {
-            const cachedHB = getCachedEchoTopTile(frameB.isoTime, usedHZ, usedHX, usedHY);
-            if (!cachedHB) {
-              requestEchoTopTileAsync(frameB.isoTime, usedHZ, usedHX, usedHY, 'high');
-            } else if (!cachedHB.empty && cachedHB.heightField) {
-              const { ring: hRingB, knownMask: hKnownB } = getNeighborEchoTopFieldsWithKnown(
-                frameB.isoTime,
-                usedHZ,
-                usedHX,
-                usedHY,
-              );
-              const hKeyB = `h:${frameB.isoTime || 'live'}/${usedHZ}/${usedHX}/${usedHY}`;
-              const hEntryB = this.getOrUploadHeightTexture(gl, hKeyB, hRingB, hKnownB);
-              if (hEntryB) {
-                heightTexB = hEntryB.tex;
-              }
-            } else {
-              heightTexB = this.zeroHeightTex;
-            }
-          }
-        }
-      } else if (cfg.estimatedOutsideConus) {
-        heightMode = 2;
-      } else {
-        continue;
-      }
-
-      const usedShift = z - usedHZ;
-      const usedSubSpan = 1 / (1 << usedShift);
-      const hSubX = usedShift > 0 ? (x & ((1 << usedShift) - 1)) * usedSubSpan : 0;
-      const hSubY = usedShift > 0 ? (y & ((1 << usedShift) - 1)) * usedSubSpan : 0;
-
-      const { ring: ringA, knownMask: knownA } = getNeighborTileFieldsWithKnown(
-        mode,
-        resA,
-        frameA.isoTime,
-        frameA.iemOffset,
-        srcZ,
-        srcX,
-        srcY,
-        winter,
-      );
-      const caPairA =
-        mode === 'unified' && frameA.kind !== 'hrrr'
-          ? getNeighborTileFieldsWithKnown(
-              'canada-eccc',
-              256,
-              frameA.isoTime,
-              frameA.iemOffset,
-              srcZ,
-              srcX,
-              srcY,
-              winter,
-            )
-          : undefined;
-      const padPxA = resA >= 512 ? 24 : GPU_PAD_PX;
-      const keyA = `${mode}/${wTag}/${resA}/${frameA.isoTime || 'live'}/${frameA.iemOffset || 'now'}/${srcZ}/${srcX}/${srcY}`;
-      const texEntryA = this.getOrUploadFieldTexture(
-        gl,
-        keyA,
-        ringA,
-        knownA,
-        resA,
-        padPxA,
-        caPairA?.ring,
-        caPairA?.knownMask,
-        256,
-      );
-      if (!texEntryA) continue;
-
-      let texB = texEntryA.tex;
-      let flowTex = this.neutralFlowTex;
-      let blendT = 0;
-      let hasFlow = 0;
-
-      if (tileMorphing) {
-        const resB = fieldB ? entryB!.resPx : caB?.resPx ?? 256;
-        const { ring: ringB, knownMask: knownB } = getNeighborTileFieldsWithKnown(
-          mode,
-          resB,
-          frameB.isoTime,
-          frameB.iemOffset,
-          srcZ,
-          srcX,
-          srcY,
-          winter,
-        );
-        const caPairB =
-          mode === 'unified' && frameB.kind !== 'hrrr'
-            ? getNeighborTileFieldsWithKnown(
+        const caB =
+          wantMorph && mode === 'unified' && frameB.kind !== 'hrrr'
+            ? getCachedTileField(
                 'canada-eccc',
                 256,
                 frameB.isoTime,
@@ -1559,107 +1322,349 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
                 winter,
               )
             : undefined;
-        const padPxB = resB >= 512 ? 24 : GPU_PAD_PX;
-        const keyB = `${mode}/${wTag}/${resB}/${frameB.isoTime || 'live'}/${frameB.iemOffset || 'now'}/${srcZ}/${srcX}/${srcY}`;
-        const texEntryB = this.getOrUploadFieldTexture(
+        const fieldB = entryB?.packedField;
+        const caFieldB = caB?.packedField;
+        const tileMorphing = wantMorph && Boolean(fieldB || caFieldB);
+
+        if (!fieldA && !caFieldA && !fieldB && !caFieldB) continue;
+
+        // Echo Tops tile zoom matches the source radar zoom clamped to <= 7 (128px @ z=7 is ~2.4 km/px).
+        // If the exact Echo Tops tile is still loading during a pitch/zoom move, immediately display
+        // an already-cached ancestor via u_heightSubRect — and if ancestors are cold inside NOAA
+        // coverage, hold the calibrated smooth stratiform deck (heightMode = 1) instead of
+        // overshooting to 48 kft estimated relief and collapsing back down 200 ms later!
+        const idealHZ = Math.max(1, Math.min(7, srcZ));
+        const idealHX = srcX >> (srcZ - idealHZ);
+        const idealHY = srcY >> (srcZ - idealHZ);
+
+        const inNoaaDomain =
+          frameA.kind !== 'hrrr' && tileIntersectsNoaaEchoTops(idealHZ, idealHX, idealHY);
+
+        let heightMode = 0;
+        let heightTexA = this.zeroHeightTex;
+        let heightTexB = this.zeroHeightTex;
+        let hPadFrac = 0;
+        let hTexelSize = 1 / ECHO_TOP_TILE_RES;
+        let usedHZ = idealHZ;
+        let usedHX = idealHX;
+        let usedHY = idealHY;
+
+        if (inNoaaDomain) {
+          let usedIsoA = frameA.isoTime;
+          let cachedH = getCachedEchoTopTile(frameA.isoTime, idealHZ, idealHX, idealHY);
+          if (!cachedH) {
+            // High-priority fetch for visible on-screen tile; check ancestors down to z=2 for instant display
+            requestEchoTopTileAsync(frameA.isoTime, idealHZ, idealHX, idealHY, 'high');
+            for (let pz = idealHZ - 1; pz >= Math.max(2, idealHZ - 4); pz--) {
+              const px = srcX >> (srcZ - pz);
+              const py = srcY >> (srcZ - pz);
+              const parentH = getCachedEchoTopTile(frameA.isoTime, pz, px, py);
+              if (parentH && ((!parentH.empty && parentH.heightField) || pz === idealHZ - 1)) {
+                cachedH = parentH;
+                usedHZ = pz;
+                usedHX = px;
+                usedHY = py;
+                break;
+              }
+            }
+            // While frameA's exact Echo Tops stream in during playback, warm-hold from an immediately
+            // adjacent observed frame (±1..2 scans) if already cached so clouds never pop flat!
+            if (!cachedH && cfg.isPlaying && cfg.frames.length > 1) {
+              const adjOffsets = [-1, 1, -2, 2];
+              for (let ai = 0; ai < adjOffsets.length; ai++) {
+                const adjIdx = idxA + adjOffsets[ai];
+                if (adjIdx < 0 || adjIdx >= cfg.frames.length) continue;
+                const adjFrame = cfg.frames[adjIdx];
+                if (!adjFrame || adjFrame.kind === 'hrrr') continue;
+                const adjH = getCachedEchoTopTile(adjFrame.isoTime, idealHZ, idealHX, idealHY);
+                if (adjH && !adjH.empty && adjH.heightField) {
+                  cachedH = adjH;
+                  usedIsoA = adjFrame.isoTime;
+                  break;
+                }
+              }
+            }
+          }
+          if (!cachedH) {
+            // Keep smooth calibrated stratiform canopy inside NOAA coverage while Echo Tops streams
+            // so newly revealed horizon tiles rise monotonically instead of overshooting & snapping!
+            heightMode = cfg.estimatedOutsideConus ? 2 : 1;
+          } else if (cachedH.empty || !cachedH.heightField) {
+            // Inside NOAA coverage, empty `neet_v18` commonly means sub-18 dBZ winter snow or
+            // stratiform rain (NOT zero clouds!). Keep heightMode=1 with zeroHeightTex so the
+            // shader's feathered CONUS stratiform deck lifts sub-18 dBZ clouds seamlessly while
+            // still tapering cleanly to 0 outside NOAA coverage (unless estimatedOutsideConus is on).
+            heightMode = cfg.estimatedOutsideConus ? 2 : 1;
+            heightTexA = this.zeroHeightTex;
+            heightTexB = this.zeroHeightTex;
+            if (tileMorphing && frameB.kind !== 'hrrr') {
+              const cachedHB = getCachedEchoTopTile(frameB.isoTime, usedHZ, usedHX, usedHY);
+              if (!cachedHB) {
+                requestEchoTopTileAsync(frameB.isoTime, usedHZ, usedHX, usedHY, 'high');
+              } else if (!cachedHB.empty && cachedHB.heightField) {
+                const { ring: hRingB, knownMask: hKnownB } = getNeighborEchoTopFieldsWithKnown(
+                  frameB.isoTime,
+                  usedHZ,
+                  usedHX,
+                  usedHY,
+                );
+                const hKeyB = `h:${frameB.isoTime || 'live'}/${usedHZ}/${usedHX}/${usedHY}`;
+                const hEntryB = this.getOrUploadHeightTexture(gl, hKeyB, hRingB, hKnownB);
+                if (hEntryB) {
+                  heightTexB = hEntryB.tex;
+                  hPadFrac = hEntryB.padPx / (hEntryB.resPx + 2 * hEntryB.padPx);
+                  hTexelSize = 1 / (hEntryB.resPx + 2 * hEntryB.padPx);
+                }
+              }
+            }
+          } else {
+            heightMode = 1;
+            const { ring: hRingA, knownMask: hKnownA } = getNeighborEchoTopFieldsWithKnown(
+              usedIsoA,
+              usedHZ,
+              usedHX,
+              usedHY,
+            );
+            if (!this.interacting && usedIsoA === frameA.isoTime) {
+              const hn = 2 ** usedHZ;
+              if (usedHX > 0 && (hKnownA & (1 << 3)) === 0) {
+                deferredNeighborRequests.push({
+                  iso: frameA.isoTime,
+                  z: usedHZ,
+                  x: usedHX - 1,
+                  y: usedHY,
+                });
+              }
+              if (usedHX < hn - 1 && (hKnownA & (1 << 5)) === 0) {
+                deferredNeighborRequests.push({
+                  iso: frameA.isoTime,
+                  z: usedHZ,
+                  x: usedHX + 1,
+                  y: usedHY,
+                });
+              }
+              if (usedHY > 0 && (hKnownA & (1 << 1)) === 0) {
+                deferredNeighborRequests.push({
+                  iso: frameA.isoTime,
+                  z: usedHZ,
+                  x: usedHX,
+                  y: usedHY - 1,
+                });
+              }
+              if (usedHY < hn - 1 && (hKnownA & (1 << 7)) === 0) {
+                deferredNeighborRequests.push({
+                  iso: frameA.isoTime,
+                  z: usedHZ,
+                  x: usedHX,
+                  y: usedHY + 1,
+                });
+              }
+            }
+            const hKeyA = `h:${usedIsoA || 'live'}/${usedHZ}/${usedHX}/${usedHY}`;
+            const hEntryA = this.getOrUploadHeightTexture(gl, hKeyA, hRingA, hKnownA);
+            if (hEntryA) {
+              heightTexA = hEntryA.tex;
+              heightTexB = hEntryA.tex;
+              hPadFrac = hEntryA.padPx / (hEntryA.resPx + 2 * hEntryA.padPx);
+              hTexelSize = 1 / (hEntryA.resPx + 2 * hEntryA.padPx);
+            }
+
+            if (tileMorphing && frameB.kind !== 'hrrr') {
+              const cachedHB = getCachedEchoTopTile(frameB.isoTime, usedHZ, usedHX, usedHY);
+              if (!cachedHB) {
+                requestEchoTopTileAsync(frameB.isoTime, usedHZ, usedHX, usedHY, 'high');
+              } else if (!cachedHB.empty && cachedHB.heightField) {
+                const { ring: hRingB, knownMask: hKnownB } = getNeighborEchoTopFieldsWithKnown(
+                  frameB.isoTime,
+                  usedHZ,
+                  usedHX,
+                  usedHY,
+                );
+                const hKeyB = `h:${frameB.isoTime || 'live'}/${usedHZ}/${usedHX}/${usedHY}`;
+                const hEntryB = this.getOrUploadHeightTexture(gl, hKeyB, hRingB, hKnownB);
+                if (hEntryB) {
+                  heightTexB = hEntryB.tex;
+                }
+              } else {
+                heightTexB = this.zeroHeightTex;
+              }
+            }
+          }
+        } else if (cfg.estimatedOutsideConus) {
+          heightMode = 2;
+        } else {
+          continue;
+        }
+
+        const usedShift = z - usedHZ;
+        const usedSubSpan = 1 / (1 << usedShift);
+        const hSubX = usedShift > 0 ? (x & ((1 << usedShift) - 1)) * usedSubSpan : 0;
+        const hSubY = usedShift > 0 ? (y & ((1 << usedShift) - 1)) * usedSubSpan : 0;
+
+        const { ring: ringA, knownMask: knownA } = getNeighborTileFieldsWithKnown(
+          mode,
+          resA,
+          frameA.isoTime,
+          frameA.iemOffset,
+          srcZ,
+          srcX,
+          srcY,
+          winter,
+        );
+        const caPairA =
+          mode === 'unified' && frameA.kind !== 'hrrr'
+            ? getNeighborTileFieldsWithKnown(
+                'canada-eccc',
+                256,
+                frameA.isoTime,
+                frameA.iemOffset,
+                srcZ,
+                srcX,
+                srcY,
+                winter,
+              )
+            : undefined;
+        const padPxA = resA >= 512 ? 24 : GPU_PAD_PX;
+        const keyA = `${mode}/${wTag}/${resA}/${frameA.isoTime || 'live'}/${frameA.iemOffset || 'now'}/${srcZ}/${srcX}/${srcY}`;
+        const texEntryA = this.getOrUploadFieldTexture(
           gl,
-          keyB,
-          ringB,
-          knownB,
-          resB,
-          padPxB,
-          caPairB?.ring,
-          caPairB?.knownMask,
+          keyA,
+          ringA,
+          knownA,
+          resA,
+          padPxA,
+          caPairA?.ring,
+          caPairA?.knownMask,
           256,
         );
-        if (texEntryB) {
-          texB = texEntryB.tex;
-          blendT = rawFrac;
+        if (!texEntryA) continue;
 
-          if (
-            allowOpticalFlow &&
-            resA === resB &&
-            ringA.some(Boolean) &&
-            ringB.some(Boolean)
-          ) {
-            const fKey = `gpuflow:${mode}/${wTag}/${resA}/${frameA.isoTime || 'live'}:${frameA.iemOffset}->${frameB.isoTime || 'live'}:${frameB.iemOffset}/${srcZ}/${srcX}/${srcY}`;
-            const flowEntry = this.getOrRequestFlowTexture(gl, fKey, ringA, ringB, resA);
-            if (flowEntry) {
-              flowTex = flowEntry.tex;
-              hasFlow = 1;
+        let texB = texEntryA.tex;
+        let flowTex = this.neutralFlowTex;
+        let blendT = 0;
+        let hasFlow = 0;
+
+        if (tileMorphing) {
+          const resB = fieldB ? entryB!.resPx : (caB?.resPx ?? 256);
+          const { ring: ringB, knownMask: knownB } = getNeighborTileFieldsWithKnown(
+            mode,
+            resB,
+            frameB.isoTime,
+            frameB.iemOffset,
+            srcZ,
+            srcX,
+            srcY,
+            winter,
+          );
+          const caPairB =
+            mode === 'unified' && frameB.kind !== 'hrrr'
+              ? getNeighborTileFieldsWithKnown(
+                  'canada-eccc',
+                  256,
+                  frameB.isoTime,
+                  frameB.iemOffset,
+                  srcZ,
+                  srcX,
+                  srcY,
+                  winter,
+                )
+              : undefined;
+          const padPxB = resB >= 512 ? 24 : GPU_PAD_PX;
+          const keyB = `${mode}/${wTag}/${resB}/${frameB.isoTime || 'live'}/${frameB.iemOffset || 'now'}/${srcZ}/${srcX}/${srcY}`;
+          const texEntryB = this.getOrUploadFieldTexture(
+            gl,
+            keyB,
+            ringB,
+            knownB,
+            resB,
+            padPxB,
+            caPairB?.ring,
+            caPairB?.knownMask,
+            256,
+          );
+          if (texEntryB) {
+            texB = texEntryB.tex;
+            blendT = rawFrac;
+
+            if (allowOpticalFlow && resA === resB && ringA.some(Boolean) && ringB.some(Boolean)) {
+              const fKey = `gpuflow:${mode}/${wTag}/${resA}/${frameA.isoTime || 'live'}:${frameA.iemOffset}->${frameB.isoTime || 'live'}:${frameB.iemOffset}/${srcZ}/${srcX}/${srcY}`;
+              const flowEntry = this.getOrRequestFlowTexture(gl, fKey, ringA, ringB, resA);
+              if (flowEntry) {
+                flowTex = flowEntry.tex;
+                hasFlow = 1;
+              }
+            }
+          }
+        }
+
+        tilesToDraw.push({
+          x,
+          y,
+          span,
+          texA: texEntryA.tex,
+          texB,
+          flowTex,
+          heightTexA,
+          heightTexB,
+          blendT,
+          hasFlow,
+          texelSize: 1 / Math.max(128, texEntryA.resPx + 2 * texEntryA.padPx),
+          padFrac: texEntryA.padPx / (texEntryA.resPx + 2 * texEntryA.padPx),
+          hPadFrac,
+          hTexelSize,
+          fieldSubX,
+          fieldSubY,
+          fieldSubW: fieldSubSpan,
+          fieldSubH: fieldSubSpan,
+          heightSubX: hSubX,
+          heightSubY: hSubY,
+          heightSubW: usedSubSpan,
+          heightSubH: usedSubSpan,
+          heightMode,
+        });
+      }
+
+      // Loop-wide Echo Tops pre-warming during playback (queued strictly BEFORE neighbor padding
+      // so historical loop frames get real measured 3D relief on loop #1 instead of lagging behind!)
+      if (cfg.isPlaying && !this.interacting && cfg.frames.length > 1) {
+        const first = lodTiles[0];
+        const last = lodTiles[lodTiles.length - 1];
+        const prewarmSig = `${idxA}|${cfg.frames.length}|${lodTiles.length}|${first.srcZ}/${first.srcX}/${first.srcY}|${last.srcZ}/${last.srcX}/${last.srcY}`;
+        if (prewarmSig !== this.lastPrewarmSig) {
+          this.lastPrewarmSig = prewarmSig;
+          const uniqueHeightTiles: Array<{ z: number; x: number; y: number }> = [];
+          const seen = new Set<string>();
+          for (let ti = 0; ti < lodTiles.length; ti++) {
+            const { srcZ, srcX, srcY } = lodTiles[ti];
+            const hZ = Math.max(1, Math.min(7, srcZ));
+            const hx = srcX >> (srcZ - hZ);
+            const hy = srcY >> (srcZ - hZ);
+            const hk = `${hZ}/${hx}/${hy}`;
+            if (seen.has(hk)) continue;
+            seen.add(hk);
+            if (tileIntersectsNoaaEchoTops(hZ, hx, hy)) {
+              uniqueHeightTiles.push({ z: hZ, x: hx, y: hy });
+            }
+          }
+          const totalFrames = cfg.frames.length;
+          for (let step = 0; step < totalFrames; step++) {
+            const fi = (idxB + step) % totalFrames;
+            const targetFrame = cfg.frames[fi];
+            if (!targetFrame || targetFrame.kind === 'hrrr') continue;
+            const prio: 'high' | 'low' = step <= 1 ? 'high' : 'low';
+            for (let hi = 0; hi < uniqueHeightTiles.length; hi++) {
+              const ht = uniqueHeightTiles[hi];
+              requestEchoTopTileAsync(targetFrame.isoTime, ht.z, ht.x, ht.y, prio);
             }
           }
         }
       }
 
-      tilesToDraw.push({
-        x,
-        y,
-        span,
-        texA: texEntryA.tex,
-        texB,
-        flowTex,
-        heightTexA,
-        heightTexB,
-        blendT,
-        hasFlow,
-        texelSize: 1 / Math.max(128, texEntryA.resPx + 2 * texEntryA.padPx),
-        padFrac: texEntryA.padPx / (texEntryA.resPx + 2 * texEntryA.padPx),
-        hPadFrac,
-        hTexelSize,
-        fieldSubX,
-        fieldSubY,
-        fieldSubW: fieldSubSpan,
-        fieldSubH: fieldSubSpan,
-        heightSubX: hSubX,
-        heightSubY: hSubY,
-        heightSubW: usedSubSpan,
-        heightSubH: usedSubSpan,
-        heightMode,
-      });
-    }
-
-    // Loop-wide Echo Tops pre-warming during playback (queued strictly BEFORE neighbor padding
-    // so historical loop frames get real measured 3D relief on loop #1 instead of lagging behind!)
-    if (cfg.isPlaying && !this.interacting && cfg.frames.length > 1) {
-      const first = lodTiles[0];
-      const last = lodTiles[lodTiles.length - 1];
-      const prewarmSig = `${idxA}|${cfg.frames.length}|${lodTiles.length}|${first.srcZ}/${first.srcX}/${first.srcY}|${last.srcZ}/${last.srcX}/${last.srcY}`;
-      if (prewarmSig !== this.lastPrewarmSig) {
-        this.lastPrewarmSig = prewarmSig;
-        const uniqueHeightTiles: Array<{ z: number; x: number; y: number }> = [];
-        const seen = new Set<string>();
-        for (let ti = 0; ti < lodTiles.length; ti++) {
-          const { srcZ, srcX, srcY } = lodTiles[ti];
-          const hZ = Math.max(1, Math.min(7, srcZ));
-          const hx = srcX >> (srcZ - hZ);
-          const hy = srcY >> (srcZ - hZ);
-          const hk = `${hZ}/${hx}/${hy}`;
-          if (seen.has(hk)) continue;
-          seen.add(hk);
-          if (tileIntersectsNoaaEchoTops(hZ, hx, hy)) {
-            uniqueHeightTiles.push({ z: hZ, x: hx, y: hy });
-          }
-        }
-        const totalFrames = cfg.frames.length;
-        for (let step = 0; step < totalFrames; step++) {
-          const fi = (idxB + step) % totalFrames;
-          const targetFrame = cfg.frames[fi];
-          if (!targetFrame || targetFrame.kind === 'hrrr') continue;
-          const prio: 'high' | 'low' = step <= 1 ? 'high' : 'low';
-          for (let hi = 0; hi < uniqueHeightTiles.length; hi++) {
-            const ht = uniqueHeightTiles[hi];
-            requestEchoTopTileAsync(targetFrame.isoTime, ht.z, ht.x, ht.y, prio);
-          }
-        }
+      // Queue low-priority neighbor padding strictly AFTER visible tiles & loop pre-warm
+      for (let i = 0; i < deferredNeighborRequests.length; i++) {
+        const r = deferredNeighborRequests[i];
+        requestEchoTopTileAsync(r.iso, r.z, r.x, r.y, 'low');
       }
-    }
-
-    // Queue low-priority neighbor padding strictly AFTER visible tiles & loop pre-warm
-    for (let i = 0; i < deferredNeighborRequests.length; i++) {
-      const r = deferredNeighborRequests[i];
-      requestEchoTopTileAsync(r.iso, r.z, r.x, r.y, 'low');
-    }
 
       if (tilesToDraw.length === 0) return;
 
@@ -1708,13 +1713,7 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
         for (let i = 0; i < tilesToDraw.length; i++) {
           const t = tilesToDraw[i];
           gl.uniform4f(bundle.uTileRect, t.x * t.span, t.y * t.span, t.span, t.span);
-          gl.uniform4f(
-            bundle.uFieldSubRect,
-            t.fieldSubX,
-            t.fieldSubY,
-            t.fieldSubW,
-            t.fieldSubH,
-          );
+          gl.uniform4f(bundle.uFieldSubRect, t.fieldSubX, t.fieldSubY, t.fieldSubW, t.fieldSubH);
           gl.uniform4f(
             bundle.uHeightSubRect,
             t.heightSubX,

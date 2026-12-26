@@ -490,9 +490,7 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
                 source: RINGS_SOURCE,
                 paint: {
                   'line-color':
-                    theme === 'dark'
-                      ? 'rgba(56, 189, 248, 0.32)'
-                      : 'rgba(2, 132, 199, 0.35)',
+                    theme === 'dark' ? 'rgba(56, 189, 248, 0.32)' : 'rgba(2, 132, 199, 0.35)',
                   'line-width': 1,
                   'line-dasharray': [3, 3],
                 },
@@ -525,9 +523,7 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
               layout: { 'line-cap': 'round', 'line-join': 'round' },
               paint: {
                 'line-color':
-                  theme === 'dark'
-                    ? 'rgba(6, 13, 26, 0.9)'
-                    : 'rgba(255, 255, 255, 0.92)',
+                  theme === 'dark' ? 'rgba(6, 13, 26, 0.9)' : 'rgba(255, 255, 255, 0.92)',
                 'line-width': 5,
               },
             });
@@ -665,23 +661,26 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
       <div ref={containerRef} className="baric-map-canvas" />
 
       {/* Mirrored crosshair reticle tracking Pane 1 pointer */}
-      <div
-        ref={crosshairRef}
-        className="mirror-crosshair"
-        aria-hidden="true"
-      >
+      <div ref={crosshairRef} className="mirror-crosshair" aria-hidden="true">
         <svg viewBox="0 0 28 28" width="28" height="28">
           <circle cx="14" cy="14" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
-          <path d="M14 2V8M14 20V26M2 14H8M20 14H26" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          <path
+            d="M14 2V8M14 20V26M2 14H8M20 14H26"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
         </svg>
       </div>
 
       {/* Compact Pane 2 moment selector pill + matching color scale */}
       <div className="split-pane-hud">
-        <div className="split-pane-toolbar glass-pill" role="group" aria-label="Pane 2 radar moment">
-          <span className="split-pane-tag">
-            Pane 2 · {selectedElevationDeg.toFixed(1)}°
-          </span>
+        <div
+          className="split-pane-toolbar glass-pill"
+          role="group"
+          aria-label="Pane 2 radar moment"
+        >
+          <span className="split-pane-tag">Pane 2 · {selectedElevationDeg.toFixed(1)}°</span>
           <div className="pro-pill-moments">
             {SPLIT_MOMENTS.map((m) => (
               <button

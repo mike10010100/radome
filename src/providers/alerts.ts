@@ -38,9 +38,16 @@ export function classifyAlertColor(event: string): string {
   if (e.includes('tornado warning')) return '#ff1e56';
   if (e.includes('tornado')) return '#f43f5e';
   if (e.includes('severe thunderstorm warning')) return '#f59e0b';
-  if (e.includes('severe thunderstorm') || e.includes('thunderstorm') || e.includes('lightning')) return '#fbbf24';
+  if (e.includes('severe thunderstorm') || e.includes('thunderstorm') || e.includes('lightning'))
+    return '#fbbf24';
   if (e.includes('flash flood') || e.includes('flood') || e.includes('rainfall')) return '#10b981';
-  if (e.includes('blizzard') || e.includes('ice storm') || e.includes('freezing rain') || e.includes('freezing drizzle')) return '#c084fc';
+  if (
+    e.includes('blizzard') ||
+    e.includes('ice storm') ||
+    e.includes('freezing rain') ||
+    e.includes('freezing drizzle')
+  )
+    return '#c084fc';
   if (
     e.includes('winter storm') ||
     e.includes('winter weather') ||
@@ -52,10 +59,18 @@ export function classifyAlertColor(event: string): string {
   ) {
     return '#38bdf8';
   }
-  if (e.includes('hurricane') || e.includes('tropical') || e.includes('typhoon') || e.includes('polar low')) return '#ec4899';
+  if (
+    e.includes('hurricane') ||
+    e.includes('tropical') ||
+    e.includes('typhoon') ||
+    e.includes('polar low')
+  )
+    return '#ec4899';
   if (e.includes('red flag') || e.includes('fire') || e.includes('heat')) return '#fb7185';
-  if (e.includes('wind') || e.includes('gale') || e.includes('squall') || e.includes('storm')) return '#a3e635';
-  if (e.includes('marine') || e.includes('coastal') || e.includes('surf') || e.includes('surge')) return '#22d3ee';
+  if (e.includes('wind') || e.includes('gale') || e.includes('squall') || e.includes('storm'))
+    return '#a3e635';
+  if (e.includes('marine') || e.includes('coastal') || e.includes('surf') || e.includes('surge'))
+    return '#22d3ee';
   return '#94a3b8';
 }
 
@@ -180,9 +195,7 @@ interface RawEcccAlertFeature {
  * Fetches live official Canada weather warnings & watches directly from ECCC OGC API
  * (`api.weather.gc.ca`, `Access-Control-Allow-Origin: *`).
  */
-export async function fetchActiveEcccAlerts(
-  signal?: AbortSignal,
-): Promise<WeatherAlertFeature[]> {
+export async function fetchActiveEcccAlerts(signal?: AbortSignal): Promise<WeatherAlertFeature[]> {
   const urls = [
     'https://api.weather.gc.ca/collections/weather-alerts/items?f=json&limit=250&alert_type=warning',
     'https://api.weather.gc.ca/collections/weather-alerts/items?f=json&limit=60&alert_type=watch',
@@ -219,7 +232,7 @@ export async function fetchActiveEcccAlerts(
       const event = titleCase(rawName);
       const area = p.feature_name_en
         ? `${p.feature_name_en}${p.province ? `, ${p.province}` : ''}`
-        : p.province ?? 'Canada';
+        : (p.province ?? 'Canada');
       const id = `eccc-${raw.id ?? `${event}-${area}`}`;
       if (seen.has(id)) continue;
       seen.add(id);
@@ -370,9 +383,7 @@ function pickLocalized(t?: RawSmhiLocalizedText | null): string {
  * (`opendata-download-warnings.smhi.se`, `Access-Control-Allow-Origin: *`).
  * Skips open-ended hydrological `MESSAGE` drought notices so the map reflects active weather hazards.
  */
-export async function fetchActiveSmhiAlerts(
-  signal?: AbortSignal,
-): Promise<WeatherAlertFeature[]> {
+export async function fetchActiveSmhiAlerts(signal?: AbortSignal): Promise<WeatherAlertFeature[]> {
   const res = await fetchWithTimeout(
     'https://opendata-download-warnings.smhi.se/ibww/api/version/1/warning.json',
     { headers: { Accept: 'application/json' }, signal },
@@ -407,9 +418,7 @@ export async function fetchActiveSmhiAlerts(
       const event = titleCase(baseEvent);
       const areaName = pickLocalized(area.areaName) || 'Sweden';
       const eventDesc = pickLocalized(area.eventDescription);
-      const headline = eventDesc
-        ? `${eventDesc} — ${areaName}`
-        : `${event} — ${areaName}`;
+      const headline = eventDesc ? `${eventDesc} — ${areaName}` : `${event} — ${areaName}`;
 
       const descParts: string[] = [];
       let instruction: string | null = null;
@@ -427,10 +436,7 @@ export async function fetchActiveSmhiAlerts(
       }
 
       alerts.push({
-        id:
-          w.id != null && area.id != null
-            ? `smhi-${w.id}-${area.id}`
-            : safeRandomId('smhi'),
+        id: w.id != null && area.id != null ? `smhi-${w.id}-${area.id}` : safeRandomId('smhi'),
         event,
         severity,
         urgency: severity === 'Extreme' || severity === 'Severe' ? 'Immediate' : 'Expected',
@@ -505,9 +511,8 @@ export async function fetchSpcDay1Outlook(
   }
   return {
     type: 'FeatureCollection',
-    features: data.features.filter(
-      (f): f is GeoJSON.Feature =>
-        Boolean(f && typeof f === 'object' && isValidGeoJsonGeometry(f.geometry)),
+    features: data.features.filter((f): f is GeoJSON.Feature =>
+      Boolean(f && typeof f === 'object' && isValidGeoJsonGeometry(f.geometry)),
     ),
   };
 }
@@ -533,7 +538,10 @@ export async function fetchLocalStormReports(
   for (const f of data.features) {
     if (!f || typeof f !== 'object' || !isValidGeoJsonGeometry(f.geometry)) continue;
     const p = (f.properties ?? {}) as Record<string, unknown>;
-    const typ = String(p.typetext ?? p.type ?? '').toUpperCase();
+    const rawTyp = p.typetext ?? p.type;
+    const typ = (
+      typeof rawTyp === 'string' || typeof rawTyp === 'number' ? String(rawTyp) : ''
+    ).toUpperCase();
     let color = '#38bdf8';
     let symbol = 'W';
     if (typ.includes('TORNADO') || typ.includes('FUNNEL')) {
@@ -624,8 +632,7 @@ function pointInRing(x: number, y: number, ring: GeoJSON.Position[]): boolean {
     ) {
       continue;
     }
-    const intersect =
-      yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-12) + xi;
+    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-12) + xi;
     if (intersect) inside = !inside;
   }
   return inside;

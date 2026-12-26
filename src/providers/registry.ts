@@ -161,7 +161,11 @@ export const RADAR_PROVIDERS: RadarProviderInfo[] = [
 
 const ORIGIN_SHIFT = 20037508.342789244;
 
-export function tileToMercatorBbox(z: number, x: number, y: number): [number, number, number, number] {
+export function tileToMercatorBbox(
+  z: number,
+  x: number,
+  y: number,
+): [number, number, number, number] {
   const safeZ = Number.isFinite(z) ? Math.max(0, Math.min(22, Math.floor(z))) : 0;
   const n = 2 ** safeZ;
   const tileSpan = (2 * ORIGIN_SHIFT) / n;
@@ -1056,7 +1060,9 @@ function buildFramesFromLatest(
   stepMs: number,
   frameCount: number,
 ): TimelineFrame[] {
-  const safeCount = Number.isFinite(frameCount) ? Math.max(1, Math.min(30, Math.floor(frameCount))) : 10;
+  const safeCount = Number.isFinite(frameCount)
+    ? Math.max(1, Math.min(30, Math.floor(frameCount)))
+    : 10;
   const frames: TimelineFrame[] = [];
   for (let i = safeCount - 1; i >= 0; i--) {
     const ts = latestMs - i * stepMs;
@@ -1084,7 +1090,9 @@ function buildFramesFromLatest(
  * an actual radar volume with 100% hit rate.
  */
 export async function fetchRadarTimeline(frameCount = 10): Promise<TimelineFrame[]> {
-  const safeCount = Number.isFinite(frameCount) ? Math.max(2, Math.min(30, Math.floor(frameCount))) : 10;
+  const safeCount = Number.isFinite(frameCount)
+    ? Math.max(2, Math.min(30, Math.floor(frameCount)))
+    : 10;
   try {
     const res = await fetchWithTimeout(
       'https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/ows?service=WMS&version=1.3.0&request=GetCapabilities',
@@ -1093,9 +1101,7 @@ export async function fetchRadarTimeline(frameCount = 10): Promise<TimelineFrame
     );
     if (res.ok) {
       const xml = await res.text();
-      const match = xml.match(
-        /<Dimension[^>]*name\s*=\s*["']time["'][^>]*>([^<]+)<\/Dimension>/i,
-      );
+      const match = xml.match(/<Dimension[^>]*name\s*=\s*["']time["'][^>]*>([^<]+)<\/Dimension>/i);
       if (match?.[1]) {
         const list = match[1]
           .split(',')
@@ -1112,9 +1118,7 @@ export async function fetchRadarTimeline(frameCount = 10): Promise<TimelineFrame
             const ts = Date.parse(exactIso);
             const isLive = i === 0;
             const minsAgo = i * 5;
-            const iemOffset = isLive
-              ? ''
-              : `-m${String(Math.min(50, minsAgo)).padStart(2, '0')}m`;
+            const iemOffset = isLive ? '' : `-m${String(Math.min(50, minsAgo)).padStart(2, '0')}m`;
             frames.push({
               id: isLive ? 'live' : exactIso,
               timestampMs: ts,
@@ -1193,8 +1197,7 @@ export function buildForecastFrames(
     Math.floor((Date.now() - 75 * 60 * 1000) / (60 * 60 * 1000)) * (60 * 60 * 1000);
   const initMs = hrrrMeta?.modelInitMs ?? fallbackInitMs;
   const initIso =
-    hrrrMeta?.modelInitIso ??
-    new Date(initMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    hrrrMeta?.modelInitIso ?? new Date(initMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
   const resolveHrrrStep = (targetMs: number) => {
     const rawStep = Math.round((targetMs - initMs) / 60000);
