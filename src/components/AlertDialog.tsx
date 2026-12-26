@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Clock, X } from 'lucide-react';
 import type { WeatherAlertFeature } from '../types/radar';
 
@@ -9,6 +9,8 @@ interface AlertDialogProps {
 
 export function AlertDialog({ alert, onClose }: AlertDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const pressedBackdropRef = useRef(false);
+  const [openedAtMs] = useState(() => Date.now());
 
   useEffect(() => {
     const el = dialogRef.current;
@@ -39,7 +41,7 @@ export function AlertDialog({ alert, onClose }: AlertDialogProps) {
     : null;
   const expiresRelative = (() => {
     if (!Number.isFinite(expiresMs)) return null;
-    const diffMin = Math.round((expiresMs - Date.now()) / 60_000);
+    const diffMin = Math.round((expiresMs - openedAtMs) / 60_000);
     if (diffMin <= 0) return 'Expiring';
     if (diffMin < 60) return `Ends in ${diffMin}m`;
     const hrs = Math.floor(diffMin / 60);
@@ -60,8 +62,14 @@ export function AlertDialog({ alert, onClose }: AlertDialogProps) {
         e.preventDefault();
         onClose();
       }}
-      onClick={(e) => {
-        if (e.target === dialogRef.current) onClose();
+      onPointerDown={(e) => {
+        pressedBackdropRef.current = e.target === dialogRef.current;
+      }}
+      onPointerUp={(e) => {
+        if (pressedBackdropRef.current && e.target === dialogRef.current) {
+          onClose();
+        }
+        pressedBackdropRef.current = false;
       }}
     >
       <div className="alert-dialog-head" style={{ borderColor: alert.categoryColor }}>

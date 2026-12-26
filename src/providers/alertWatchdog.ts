@@ -1220,10 +1220,10 @@ async function showNativeNotification(
       tag,
       icon: './icons/icon-192.png',
     });
-    n.onclick = () => {
+    n.addEventListener('click', () => {
       window.focus();
       n.close();
-    };
+    });
     return true;
   } catch {
     return false;

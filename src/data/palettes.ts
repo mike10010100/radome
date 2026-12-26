@@ -416,6 +416,7 @@ export function getMomentColorSpec(
         ],
       };
     case 'PHI':
+    default:
       return {
         minVal: 0,
         maxVal: 360,

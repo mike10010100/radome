@@ -1,20 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Compass, Thermometer, Waves, X, Zap } from 'lucide-react';
-import { AlertCenterPanel } from './components/AlertCenterPanel';
-import { AlertDialog } from './components/AlertDialog';
-import { CrossSectionPanel } from './components/CrossSectionPanel';
 import { DarkSkyBanner } from './components/DarkSkyBanner';
 import { InstallBanner } from './components/InstallBanner';
-import { LocationDrawer } from './components/LocationDrawer';
-import { MeasureBar } from './components/MeasureBar';
-import { ProDock } from './components/ProDock';
-import { SplitRadarPane } from './components/SplitRadarPane';
-import { StormCellCard } from './components/StormCellCard';
-import { StormClipPanel } from './components/StormClipPanel';
 import { TelemetryBar } from './components/TelemetryBar';
 import { TimelineDock } from './components/TimelineDock';
 import { TopBar } from './components/TopBar';
-import { TripPlannerPanel } from './components/TripPlannerPanel';
 import { detectViewportRegion, getUnifiedAgencySubtitle } from './data/regions';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { readSavedLocation, useLocationAndWatchdog } from './hooks/useLocationAndWatchdog';
@@ -50,6 +49,42 @@ import type {
   WindAltitude,
 } from './types/radar';
 import { parseUrlHash, type CameraView, type ParsedUrlState } from './utils/urlState';
+
+function LazyPanel({ show, children }: { show: boolean; children: ReactNode }) {
+  return show ? <Suspense fallback={null}>{children}</Suspense> : null;
+}
+
+// On-demand panels split out of the cold-load bundle; downloaded only when the user opens them
+const LazyProDock = lazy(() =>
+  import('./components/ProDock').then((m) => ({ default: m.ProDock })),
+);
+const LazySplitRadarPane = lazy(() =>
+  import('./components/SplitRadarPane').then((m) => ({ default: m.SplitRadarPane })),
+);
+const LazyCrossSectionPanel = lazy(() =>
+  import('./components/CrossSectionPanel').then((m) => ({ default: m.CrossSectionPanel })),
+);
+const LazyLocationDrawer = lazy(() =>
+  import('./components/LocationDrawer').then((m) => ({ default: m.LocationDrawer })),
+);
+const LazyTripPlannerPanel = lazy(() =>
+  import('./components/TripPlannerPanel').then((m) => ({ default: m.TripPlannerPanel })),
+);
+const LazyStormClipPanel = lazy(() =>
+  import('./components/StormClipPanel').then((m) => ({ default: m.StormClipPanel })),
+);
+const LazyAlertCenterPanel = lazy(() =>
+  import('./components/AlertCenterPanel').then((m) => ({ default: m.AlertCenterPanel })),
+);
+const LazyAlertDialog = lazy(() =>
+  import('./components/AlertDialog').then((m) => ({ default: m.AlertDialog })),
+);
+const LazyStormCellCard = lazy(() =>
+  import('./components/StormCellCard').then((m) => ({ default: m.StormCellCard })),
+);
+const LazyMeasureBar = lazy(() =>
+  import('./components/MeasureBar').then((m) => ({ default: m.MeasureBar })),
+);
 
 const COMPOSITE_LABELS: Record<CompositeMode, string> = {
   unified: 'Global · Auto Radar + Sat',
@@ -1296,41 +1331,43 @@ export default function App() {
           />
 
           {splitViewActive && selectedStation && (
-            <SplitRadarPane
-              theme={themePrefs.resolvedTheme}
-              basemap={themePrefs.basemap}
-              initialCenter={cameraView.center}
-              initialZoom={cameraView.zoom}
-              initialBearing={cameraView.bearing}
-              initialPitch={cameraView.pitch}
-              view3D={view3D}
-              terrainExaggeration={terrainExaggeration}
-              buildings3D={buildings3D}
-              station={selectedStation}
-              level2Volume={level2Volume}
-              level2Scans={level2Scans}
-              level2Volumes={level2Volumes}
-              level2ActiveIndex={level2ActiveIndex}
-              isPlaying={isPlaying}
-              liquidFlow={liquidFlow}
-              primaryMoment={selectedMoment}
-              secondaryMoment={secondaryMoment}
-              onChangeSecondaryMoment={setSecondaryMoment}
-              onCloseSplit={() => setSplitView(false)}
-              selectedElevationDeg={selectedElevationDeg}
-              stormMotion={stormMotion}
-              palette={palette}
-              radarOpacity={radarOpacity}
-              smoothRadar={smoothRadar}
-              showRangeRings={overlays.rangeRings}
-              rhiMode={rhiMode}
-              rhiPoints={rhiPoints}
-              rhiBaseline={rhiBaseline}
-              rhiHoverCoord={rhiHoverCoord}
-              onRhiClick={handleRhiClick}
-              onTelemetryChange={setTelemetry}
-              syncBus={dualPaneSyncBus}
-            />
+            <Suspense fallback={null}>
+              <LazySplitRadarPane
+                theme={themePrefs.resolvedTheme}
+                basemap={themePrefs.basemap}
+                initialCenter={cameraView.center}
+                initialZoom={cameraView.zoom}
+                initialBearing={cameraView.bearing}
+                initialPitch={cameraView.pitch}
+                view3D={view3D}
+                terrainExaggeration={terrainExaggeration}
+                buildings3D={buildings3D}
+                station={selectedStation}
+                level2Volume={level2Volume}
+                level2Scans={level2Scans}
+                level2Volumes={level2Volumes}
+                level2ActiveIndex={level2ActiveIndex}
+                isPlaying={isPlaying}
+                liquidFlow={liquidFlow}
+                primaryMoment={selectedMoment}
+                secondaryMoment={secondaryMoment}
+                onChangeSecondaryMoment={setSecondaryMoment}
+                onCloseSplit={() => setSplitView(false)}
+                selectedElevationDeg={selectedElevationDeg}
+                stormMotion={stormMotion}
+                palette={palette}
+                radarOpacity={radarOpacity}
+                smoothRadar={smoothRadar}
+                showRangeRings={overlays.rangeRings}
+                rhiMode={rhiMode}
+                rhiPoints={rhiPoints}
+                rhiBaseline={rhiBaseline}
+                rhiHoverCoord={rhiHoverCoord}
+                onRhiClick={handleRhiClick}
+                onTelemetryChange={setTelemetry}
+                syncBus={dualPaneSyncBus}
+              />
+            </Suspense>
           )}
         </div>
 
@@ -1346,21 +1383,23 @@ export default function App() {
           onHideLightning={() => setOverlays((o) => ({ ...o, lightning: false }))}
         />
 
-        <MeasureBar
-          active={tripClip.measureMode}
-          points={tripClip.measurePoints}
-          preview={tripClip.measurePreview}
-          units={themePrefs.units}
-          speedKmh={tripClip.activeMeasureSpeed.kmh}
-          speedLabel={tripClip.activeMeasureSpeed.label}
-          isSteeringSpeed={tripClip.activeMeasureSpeed.isSteering}
-          steeringToDeg={tripClip.activeMeasureSpeed.steeringToDeg}
-          steeringTooltip={tripClip.activeMeasureSpeed.tooltip}
-          onCycleSpeed={tripClip.handleCycleMeasureSpeed}
-          onFlipDirection={tripClip.handleFlipMeasureDirection}
-          onReset={tripClip.handleResetMeasure}
-          onClose={tripClip.handleToggleMeasureMode}
-        />
+        <LazyPanel show={tripClip.measureMode}>
+          <LazyMeasureBar
+            active={tripClip.measureMode}
+            points={tripClip.measurePoints}
+            preview={tripClip.measurePreview}
+            units={themePrefs.units}
+            speedKmh={tripClip.activeMeasureSpeed.kmh}
+            speedLabel={tripClip.activeMeasureSpeed.label}
+            isSteeringSpeed={tripClip.activeMeasureSpeed.isSteering}
+            steeringToDeg={tripClip.activeMeasureSpeed.steeringToDeg}
+            steeringTooltip={tripClip.activeMeasureSpeed.tooltip}
+            onCycleSpeed={tripClip.handleCycleMeasureSpeed}
+            onFlipDirection={tripClip.handleFlipMeasureDirection}
+            onReset={tripClip.handleResetMeasure}
+            onClose={tripClip.handleToggleMeasureMode}
+          />
+        </LazyPanel>
 
         <InstallBanner
           canInstallPwa={themePrefs.canInstallPwa}
@@ -1370,8 +1409,8 @@ export default function App() {
           onInstallPwa={themePrefs.handleInstallPwa}
         />
 
-        {proMode && (
-          <ProDock
+        <LazyPanel show={proMode}>
+          <LazyProDock
             isOpen={isProDockOpen}
             onToggleOpen={() => setProPanelOpen((v) => !v)}
             onExitPro={handleExitPro}
@@ -1445,10 +1484,10 @@ export default function App() {
             tdwrProduct={tdwrProduct}
             onSelectTdwrProduct={setTdwrProduct}
           />
-        )}
+        </LazyPanel>
 
-        {isSingleWsr && (
-          <CrossSectionPanel
+        <LazyPanel show={isSingleWsr && rhiMode}>
+          <LazyCrossSectionPanel
             active={rhiMode}
             station={selectedStation}
             volume={level2Volume}
@@ -1464,74 +1503,84 @@ export default function App() {
             onClose={resetRhiState}
             onHoverCoord={setRhiHoverCoord}
           />
+        </LazyPanel>
+
+        {selectedStormCell && (
+          <Suspense fallback={null}>
+            <LazyStormCellCard
+              cell={selectedStormCell}
+              units={themePrefs.units}
+              stations={stations}
+              onClose={() => handleSelectStormCell(null)}
+              onInspectStation={(st, moment) => {
+                handleSelectStormCell(null);
+                handleSelectStation(st, { moment });
+              }}
+            />
+          </Suspense>
         )}
 
-        <StormCellCard
-          cell={selectedStormCell}
-          units={themePrefs.units}
-          stations={stations}
-          onClose={() => handleSelectStormCell(null)}
-          onInspectStation={(st, moment) => {
-            handleSelectStormCell(null);
-            handleSelectStation(st, { moment });
-          }}
-        />
+        <LazyPanel show={Boolean(pointWeather || weatherLoading || weatherError)}>
+          <LazyLocationDrawer
+            weather={pointWeather}
+            loading={weatherLoading}
+            error={weatherError}
+            pointAlerts={pointAlerts}
+            precipEta={pointPrecipEta}
+            selectedBuoy={selectedBuoy}
+            wavesEnabled={wavesEnabled}
+            compositeMode={compositeMode}
+            isSaved={isCurrentPinSaved}
+            onToggleSave={handleToggleSaveCurrentPin}
+            onOpenAlertCenter={() => setAlertCenterOpen(true)}
+            onPlanTripHere={tripClip.handlePlanTripToPoint}
+            units={themePrefs.units}
+            proMode={proMode}
+            onClose={closeLocationInspector}
+            onInspectStation={(st) => handleSelectStation(st)}
+            onOpenAlert={setActiveAlert}
+          />
+        </LazyPanel>
 
-        <LocationDrawer
-          weather={pointWeather}
-          loading={weatherLoading}
-          error={weatherError}
-          pointAlerts={pointAlerts}
-          precipEta={pointPrecipEta}
-          selectedBuoy={selectedBuoy}
-          wavesEnabled={wavesEnabled}
-          compositeMode={compositeMode}
-          isSaved={isCurrentPinSaved}
-          onToggleSave={handleToggleSaveCurrentPin}
-          onOpenAlertCenter={() => setAlertCenterOpen(true)}
-          onPlanTripHere={tripClip.handlePlanTripToPoint}
-          units={themePrefs.units}
-          proMode={proMode}
-          onClose={closeLocationInspector}
-          onInspectStation={(st) => handleSelectStation(st)}
-          onOpenAlert={setActiveAlert}
-        />
+        <LazyPanel show={tripClip.tripOpen}>
+          <LazyTripPlannerPanel
+            open={tripClip.tripOpen}
+            origin={tripClip.tripOrigin}
+            destination={tripClip.tripDestination}
+            pickingSlot={tripClip.tripPickingSlot}
+            departOffsetHours={tripClip.tripDepartOffsetHours}
+            loading={tripClip.tripLoading}
+            error={tripClip.tripError}
+            evaluation={tripClip.tripEvaluation}
+            activeWaypointIdx={tripClip.tripActiveWaypointIdx}
+            userLocation={userLocation}
+            stations={stations}
+            units={themePrefs.units}
+            onChangeOrigin={tripClip.setTripOrigin}
+            onChangeDestination={tripClip.setTripDestination}
+            onSwapEndpoints={tripClip.handleSwapTripEndpoints}
+            onChangePickingSlot={tripClip.setTripPickingSlot}
+            onChangeDepartOffsetHours={tripClip.setTripDepartOffsetHours}
+            onSelectWaypoint={tripClip.handleSelectTripWaypoint}
+            onInspectWaypointWeather={tripClip.handleInspectTripWaypointWeather}
+            onFitRoute={() => {
+              if (tripClip.tripRaw) tripClip.fitTripToCamera(tripClip.tripRaw);
+            }}
+            onOpenAlert={setActiveAlert}
+            onClose={tripClip.handleCloseTrip}
+          />
+        </LazyPanel>
 
-        <TripPlannerPanel
-          open={tripClip.tripOpen}
-          origin={tripClip.tripOrigin}
-          destination={tripClip.tripDestination}
-          pickingSlot={tripClip.tripPickingSlot}
-          departOffsetHours={tripClip.tripDepartOffsetHours}
-          loading={tripClip.tripLoading}
-          error={tripClip.tripError}
-          evaluation={tripClip.tripEvaluation}
-          activeWaypointIdx={tripClip.tripActiveWaypointIdx}
-          userLocation={userLocation}
-          stations={stations}
-          units={themePrefs.units}
-          onChangeOrigin={tripClip.setTripOrigin}
-          onChangeDestination={tripClip.setTripDestination}
-          onSwapEndpoints={tripClip.handleSwapTripEndpoints}
-          onChangePickingSlot={tripClip.setTripPickingSlot}
-          onChangeDepartOffsetHours={tripClip.setTripDepartOffsetHours}
-          onSelectWaypoint={tripClip.handleSelectTripWaypoint}
-          onInspectWaypointWeather={tripClip.handleInspectTripWaypointWeather}
-          onFitRoute={() => {
-            if (tripClip.tripRaw) tripClip.fitTripToCamera(tripClip.tripRaw);
-          }}
-          onOpenAlert={setActiveAlert}
-          onClose={tripClip.handleCloseTrip}
-        />
-
-        <StormClipPanel
-          open={tripClip.clipOpen}
-          mapCaptureRef={tripClip.mapCaptureRef}
-          getHudState={tripClip.getClipHudState}
-          onBeforeStartClip={tripClip.handleBeforeStartClip}
-          onRecordingStateChange={tripClip.setClipRecording}
-          onClose={() => tripClip.setClipOpen(false)}
-        />
+        <LazyPanel show={tripClip.clipOpen}>
+          <LazyStormClipPanel
+            open={tripClip.clipOpen}
+            mapCaptureRef={tripClip.mapCaptureRef}
+            getHudState={tripClip.getClipHudState}
+            onBeforeStartClip={tripClip.handleBeforeStartClip}
+            onRecordingStateChange={tripClip.setClipRecording}
+            onClose={() => tripClip.setClipOpen(false)}
+          />
+        </LazyPanel>
 
         <TelemetryBar
           telemetry={telemetry}
@@ -1581,35 +1630,45 @@ export default function App() {
           />
         )}
 
-        <AlertCenterPanel
-          open={alertCenterOpen}
-          onClose={handleCloseAlertCenter}
-          rules={alertRules}
-          onUpdateRules={handleUpdateAlertRules}
-          onToggleMutePlace={handleToggleMutePlace}
-          watchedPlaces={watchedPlaces}
-          statuses={watchedStatuses}
-          checking={watchdogChecking}
-          onRefreshNow={handleRefreshWatchdogNow}
-          logEntries={alertLog}
-          onClearLog={handleClearAlertLog}
-          units={themePrefs.units}
-          hasUserLocation={Boolean(userLocation)}
-          locating={locating}
-          onLocateMe={handleLocateMe}
-          canPinSelectedSpot={Boolean(pointWeather && !isCurrentPinSaved)}
-          selectedSpotName={pointWeather?.placeName ?? null}
-          onPinSelectedSpot={handleToggleSaveCurrentPin}
-          onFlyToPlace={handleFlyToWatchedPlace}
-          onAddWatchedPlace={handleAddWatchedPlace}
-          onRemoveSavedLocation={handleRemoveSavedLocation}
-          onOpenOfficialAlert={(a) => {
-            setAlertCenterOpen(false);
-            setActiveAlert(a);
-          }}
-        />
+        <LazyPanel show={alertCenterOpen}>
+          <LazyAlertCenterPanel
+            open={alertCenterOpen}
+            onClose={handleCloseAlertCenter}
+            rules={alertRules}
+            onUpdateRules={handleUpdateAlertRules}
+            onToggleMutePlace={handleToggleMutePlace}
+            watchedPlaces={watchedPlaces}
+            statuses={watchedStatuses}
+            checking={watchdogChecking}
+            onRefreshNow={handleRefreshWatchdogNow}
+            logEntries={alertLog}
+            onClearLog={handleClearAlertLog}
+            units={themePrefs.units}
+            hasUserLocation={Boolean(userLocation)}
+            locating={locating}
+            onLocateMe={handleLocateMe}
+            canPinSelectedSpot={Boolean(pointWeather && !isCurrentPinSaved)}
+            selectedSpotName={pointWeather?.placeName ?? null}
+            onPinSelectedSpot={handleToggleSaveCurrentPin}
+            onFlyToPlace={handleFlyToWatchedPlace}
+            onAddWatchedPlace={handleAddWatchedPlace}
+            onRemoveSavedLocation={handleRemoveSavedLocation}
+            onOpenOfficialAlert={(a) => {
+              setAlertCenterOpen(false);
+              setActiveAlert(a);
+            }}
+          />
+        </LazyPanel>
 
-        <AlertDialog alert={activeAlert} onClose={() => setActiveAlert(null)} />
+        {activeAlert && (
+          <Suspense fallback={null}>
+            <LazyAlertDialog
+              key={activeAlert.id}
+              alert={activeAlert}
+              onClose={() => setActiveAlert(null)}
+            />
+          </Suspense>
+        )}
       </main>
     </div>
   );

@@ -116,60 +116,57 @@ export function TripPlannerPanel(props: TripPlannerPanelProps) {
   } = props;
 
   const [expanded, setExpanded] = useState(false);
-  const [originQuery, setOriginQuery] = useState(origin?.label ?? '');
-  const [destQuery, setDestQuery] = useState(destination?.label ?? '');
+  const [openedAtMs] = useState(() => Date.now());
+  const [draftOriginQuery, setDraftOriginQuery] = useState<string | null>(null);
+  const [draftDestQuery, setDraftDestQuery] = useState<string | null>(null);
   const [focusedField, setFocusedField] = useState<'origin' | 'destination' | null>(null);
-  const [suggestions, setSuggestions] = useState<SearchResult[]>([]);
-  const [searching, setSearching] = useState(false);
+  const [searchState, setSearchState] = useState<{
+    query: string;
+    items: SearchResult[];
+    searching: boolean;
+  }>({ query: '', items: [], searching: false });
   const searchAbortRef = useRef<AbortController | null>(null);
 
-  // Keep input text synced when endpoints change via map click, swap, or LocationDrawer shortcut
-  useEffect(() => {
-    if (focusedField !== 'origin') {
-      setOriginQuery(origin?.label ?? '');
-    }
-  }, [origin?.label, focusedField]);
-
-  useEffect(() => {
-    if (focusedField !== 'destination') {
-      setDestQuery(destination?.label ?? '');
-    }
-  }, [destination?.label, focusedField]);
+  const originQuery = draftOriginQuery ?? origin?.label ?? '';
+  const destQuery = draftDestQuery ?? destination?.label ?? '';
 
   // Debounced place search for whichever endpoint input is active
   const activeQuery =
     focusedField === 'origin' ? originQuery : focusedField === 'destination' ? destQuery : '';
-  useEffect(() => {
-    if (!focusedField) {
-      setSuggestions([]);
-      setSearching(false);
-      return;
-    }
-    const q = activeQuery.trim();
-    const currentLabel =
-      focusedField === 'origin' ? (origin?.label ?? '') : (destination?.label ?? '');
-    if (q.length < 2 || q === currentLabel) {
-      setSuggestions([]);
-      setSearching(false);
-      return;
-    }
+  const trimmedQuery = activeQuery.trim();
+  const currentLabel =
+    focusedField === 'origin' ? (origin?.label ?? '') : (destination?.label ?? '');
+  const canSearch = Boolean(
+    focusedField && trimmedQuery.length >= 2 && trimmedQuery !== currentLabel,
+  );
 
+  useEffect(() => {
+    if (!canSearch) return undefined;
+
+    const queryKey = `${focusedField}:${trimmedQuery}`;
     const timer = window.setTimeout(() => {
       searchAbortRef.current?.abort();
       const ctrl = new AbortController();
       searchAbortRef.current = ctrl;
-      setSearching(true);
-      searchLocations(q, stations, ctrl.signal)
+      setSearchState((prev) => ({
+        query: queryKey,
+        items: prev.query === queryKey ? prev.items : [],
+        searching: true,
+      }));
+      searchLocations(trimmedQuery, stations, ctrl.signal)
         .then((res) => {
           if (ctrl.signal.aborted) return;
           // Prefer geographic places over radar stations for road routing
           const places = res.filter((r) => r.kind === 'place');
-          setSuggestions((places.length > 0 ? places : res).slice(0, 5));
-          setSearching(false);
+          setSearchState({
+            query: queryKey,
+            items: (places.length > 0 ? places : res).slice(0, 5),
+            searching: false,
+          });
         })
         .catch(() => {
           if (ctrl.signal.aborted) return;
-          setSearching(false);
+          setSearchState((prev) => ({ ...prev, searching: false }));
         });
     }, 220);
 
@@ -177,24 +174,26 @@ export function TripPlannerPanel(props: TripPlannerPanelProps) {
       window.clearTimeout(timer);
       searchAbortRef.current?.abort();
     };
-  }, [activeQuery, focusedField, origin?.label, destination?.label, stations]);
+  }, [canSearch, focusedField, trimmedQuery, stations]);
 
   if (!open) return null;
 
-  const departMs = evaluation?.departMs ?? Date.now() + departOffsetHours * 3600_000;
+  const activeSearchKey = `${focusedField}:${trimmedQuery}`;
+  const suggestions = canSearch && searchState.query === activeSearchKey ? searchState.items : [];
+  const searching = canSearch && searchState.query === activeSearchKey && searchState.searching;
+  const departMs = evaluation?.departMs ?? openedAtMs + departOffsetHours * 3600_000;
 
   const handlePickSuggestion = (field: 'origin' | 'destination', item: SearchResult) => {
     const label = item.subtitle ? `${item.title}, ${item.subtitle.split(',')[0]}` : item.title;
     const ep: TripEndpoint = { label, lat: item.lat, lon: item.lon };
     if (field === 'origin') {
-      setOriginQuery(label);
+      setDraftOriginQuery(null);
       onChangeOrigin(ep);
     } else {
-      setDestQuery(label);
+      setDraftDestQuery(null);
       onChangeDestination(ep);
     }
     setFocusedField(null);
-    setSuggestions([]);
     onChangePickingSlot(null);
   };
 
@@ -273,8 +272,15 @@ export function TripPlannerPanel(props: TripPlannerPanelProps) {
               value={originQuery}
               placeholder="Start city, address, or click map…"
               aria-label="Trip start location"
-              onFocus={() => setFocusedField('origin')}
-              onChange={(e) => setOriginQuery(e.target.value)}
+              onFocus={() => {
+                setFocusedField('origin');
+                setDraftOriginQuery(origin?.label ?? '');
+              }}
+              onBlur={() => {
+                setFocusedField((prev) => (prev === 'origin' ? null : prev));
+                setDraftOriginQuery(null);
+              }}
+              onChange={(e) => setDraftOriginQuery(e.target.value)}
             />
             {userLocation && (
               <button
@@ -288,7 +294,7 @@ export function TripPlannerPanel(props: TripPlannerPanelProps) {
                     lat: userLocation.lat,
                     lon: userLocation.lon,
                   });
-                  setOriginQuery('My Location');
+                  setDraftOriginQuery(null);
                   setFocusedField(null);
                   onChangePickingSlot(null);
                 }}
@@ -332,8 +338,15 @@ export function TripPlannerPanel(props: TripPlannerPanelProps) {
               value={destQuery}
               placeholder="Destination city or click map…"
               aria-label="Trip destination"
-              onFocus={() => setFocusedField('destination')}
-              onChange={(e) => setDestQuery(e.target.value)}
+              onFocus={() => {
+                setFocusedField('destination');
+                setDraftDestQuery(destination?.label ?? '');
+              }}
+              onBlur={() => {
+                setFocusedField((prev) => (prev === 'destination' ? null : prev));
+                setDraftDestQuery(null);
+              }}
+              onChange={(e) => setDraftDestQuery(e.target.value)}
             />
             <button
               type="button"

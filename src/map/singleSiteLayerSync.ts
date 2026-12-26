@@ -70,8 +70,8 @@ function resolvePolarSweep(
 }
 
 export function renderPolarLoopAtPlayhead(
-  polar: PolarRadarLayer,
-  volumetric: VolumetricRadarLayer,
+  polar: PolarRadarLayer | null,
+  volumetric: VolumetricRadarLayer | null,
   props: SingleSiteSyncInput,
   playhead: number,
 ): void {
@@ -96,8 +96,8 @@ export function renderPolarLoopAtPlayhead(
   } = props;
 
   if (!proMode || !selectedStation || selectedStation.stationType !== 'WSR-88D') {
-    polar.setLoopFrame(null);
-    volumetric.setVolumeInput(null);
+    polar?.setLoopFrame(null);
+    volumetric?.setVolumeInput(null);
     return;
   }
 
@@ -107,8 +107,8 @@ export function renderPolarLoopAtPlayhead(
   const volA = (scanA ? level2Volumes[scanA.key] : null) ?? level2Volume;
   const sweepA = resolvePolarSweep(volA, selectedElevationDeg, selectedMoment);
   if (!sweepA || !volA) {
-    polar.setLoopFrame(null);
-    volumetric.setVolumeInput(null);
+    polar?.setLoopFrame(null);
+    volumetric?.setVolumeInput(null);
     return;
   }
 
@@ -126,7 +126,7 @@ export function renderPolarLoopAtPlayhead(
   }
 
   if (volumetric3D) {
-    volumetric.setVolumeInput({
+    volumetric?.setVolumeInput({
       stationId: selectedStation.id,
       stationLat: selectedStation.lat,
       stationLon: selectedStation.lon,
@@ -143,10 +143,10 @@ export function renderPolarLoopAtPlayhead(
       density: volDensity,
     });
   } else {
-    volumetric.setVolumeInput(null);
+    volumetric?.setVolumeInput(null);
   }
 
-  polar.setLoopFrame({
+  polar?.setLoopFrame({
     stationId: selectedStation.id,
     stationLat: selectedStation.lat,
     stationLon: selectedStation.lon,
@@ -210,16 +210,16 @@ export function syncSingleSiteLayers(
   map: maplibregl.Map,
   anchor: string | undefined,
   props: SingleSiteSyncInput,
-  polar: PolarRadarLayer,
-  volumetric: VolumetricRadarLayer,
+  polar: PolarRadarLayer | null,
+  volumetric: VolumetricRadarLayer | null,
   playheadOverride?: number,
 ): void {
   const { proMode, selectedStation, tdwrProduct, radarOpacity, smoothRadar, overlays } = props;
   const wantTdwr = proMode && selectedStation !== null && selectedStation.stationType === 'TDWR';
 
   if (wantTdwr && selectedStation) {
-    polar.setLoopFrame(null);
-    volumetric.setVolumeInput(null);
+    polar?.setLoopFrame(null);
+    volumetric?.setVolumeInput(null);
     syncTdwrRasterLayer(map, anchor, selectedStation, tdwrProduct, radarOpacity, smoothRadar);
   } else {
     if (map.getLayer(TDWR_LAYER)) map.removeLayer(TDWR_LAYER);

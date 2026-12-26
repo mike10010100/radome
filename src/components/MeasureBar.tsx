@@ -47,8 +47,8 @@ export function MeasureBar(props: MeasureBarProps) {
   const origin = points[0] ?? null;
   const target = points[1] ?? preview;
   const hasLine = Boolean(origin && target);
-  const rawDistKm = hasLine ? haversineKm(origin!, target!) : 0;
-  const rawBrg = hasLine ? bearingDeg(origin!, target!) : 0;
+  const rawDistKm = origin && target ? haversineKm(origin, target) : 0;
+  const rawBrg = origin && target ? bearingDeg(origin, target) : 0;
   const distKm = Number.isFinite(rawDistKm) ? rawDistKm : 0;
   const brg = Number.isFinite(rawBrg) ? rawBrg : 0;
   const alignment =

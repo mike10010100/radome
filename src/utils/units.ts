@@ -97,6 +97,7 @@ export function windUnitLabel(wind: WindUnit): string {
     case 'kmh':
       return 'km/h';
     case 'ms':
+    default:
       return 'm/s';
   }
 }

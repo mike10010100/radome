@@ -12,6 +12,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { detectWebGL2Support } from '../map/webglSupport';
 import {
   captureStormSnapshot,
   detectStormClipSupport,
@@ -71,6 +72,7 @@ export function StormClipPanel(props: StormClipPanelProps) {
 
   const sessionRef = useRef<StormClipSession | null>(null);
   const support = useMemo(() => detectStormClipSupport(), []);
+  const webglReady = useMemo(() => detectWebGL2Support().supported, []);
 
   // Revoke object URL whenever replaced or unmounted
   useEffect(() => {
@@ -79,7 +81,7 @@ export function StormClipPanel(props: StormClipPanelProps) {
     };
   }, [result?.url]);
 
-  // Cancel active recording cleanly if closed externally (e.g. Escape)
+  // Cancel active recording cleanly if closed or unmounted externally (e.g. Escape)
   useEffect(() => {
     if (!open && sessionRef.current) {
       sessionRef.current.cancel();
@@ -89,15 +91,22 @@ export function StormClipPanel(props: StormClipPanelProps) {
     }
   }, [open, onRecordingStateChange]);
 
+  useEffect(() => {
+    return () => {
+      if (sessionRef.current) {
+        sessionRef.current.cancel();
+        sessionRef.current = null;
+        onRecordingStateChange(false);
+      }
+    };
+  }, [onRecordingStateChange]);
+
   // Keep parent informed of active recording state
   useEffect(() => {
     onRecordingStateChange(recording);
   }, [recording, onRecordingStateChange]);
 
   if (!open) return null;
-
-  const handle = mapCaptureRef.current;
-  const webglReady = Boolean(handle?.isWebGLActive() && handle.getMap());
 
   const handleStartRecord = () => {
     const map = mapCaptureRef.current?.getMap();

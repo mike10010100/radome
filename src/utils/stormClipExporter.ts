@@ -90,10 +90,13 @@ export function formatBytesCompact(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
 function buildClipFilename(prefix: string, ext: string): string {
   const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+  const stamp = `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}`;
   return `${prefix}-${stamp}.${ext}`;
 }
 
@@ -441,17 +444,17 @@ export function startStormClipRecording(opts: StartRecordingOptions): StormClipS
     }
   };
 
-  recorder.ondataavailable = (ev) => {
+  recorder.addEventListener('dataavailable', (ev) => {
     if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-  };
+  });
 
-  recorder.onerror = () => {
+  recorder.addEventListener('error', () => {
     if (finished) return;
     cleanup();
     onError('Video recording failed unexpectedly. Try PNG Snapshot or shorter clip.');
-  };
+  });
 
-  recorder.onstop = () => {
+  recorder.addEventListener('stop', () => {
     const elapsedSec = Math.max(0.5, (performance.now() - startMs) / 1000);
     cleanup();
     if (cancelled) return;
@@ -474,7 +477,7 @@ export function startStormClipRecording(opts: StartRecordingOptions): StormClipS
       durationSec: Number(elapsedSec.toFixed(1)),
       sizeBytes: blob.size,
     });
-  };
+  });
 
   const stop = () => {
     if (finished) return;

@@ -214,15 +214,20 @@ export async function fetchActiveEcccAlerts(signal?: AbortSignal): Promise<Weath
   const seen = new Set<string>();
   const nowMs = Date.now();
 
-  for (const r of responses) {
-    if (r.status !== 'fulfilled' || !r.value.ok) continue;
-    const data = await safeParseJson<{ features?: RawEcccAlertFeature[] }>(r.value);
+  const okResponses = responses
+    .filter((r): r is PromiseFulfilledResult<Response> => r.status === 'fulfilled' && r.value.ok)
+    .map((r) => r.value);
+  const payloads = await Promise.all(
+    okResponses.map((res) => safeParseJson<{ features?: RawEcccAlertFeature[] }>(res)),
+  );
+
+  for (const data of payloads) {
     const rawFeatures = Array.isArray(data?.features) ? data.features : [];
     for (const raw of rawFeatures) {
       if (!raw || typeof raw !== 'object') continue;
       const p = raw.properties;
       if (!isValidGeoJsonGeometry(raw.geometry) || !p) continue;
-      if (String(p.status_en ?? '').toLowerCase() === 'ended') continue;
+      if ((p.status_en ?? '').toLowerCase() === 'ended') continue;
       if (p.expiration_datetime) {
         const expMs = Date.parse(p.expiration_datetime);
         if (Number.isFinite(expMs) && expMs < nowMs) continue;
@@ -238,8 +243,8 @@ export async function fetchActiveEcccAlerts(signal?: AbortSignal): Promise<Weath
       seen.add(id);
 
       const lower = event.toLowerCase();
-      const alertType = String(p.alert_type ?? '').toLowerCase();
-      const risk = String(p.risk_colour_en ?? '').toLowerCase();
+      const alertType = (p.alert_type ?? '').toLowerCase();
+      const risk = (p.risk_colour_en ?? '').toLowerCase();
       const severity: WeatherAlertFeature['severity'] =
         risk === 'red' || lower.includes('tornado') || lower.includes('hurricane')
           ? 'Extreme'
@@ -310,8 +315,8 @@ export async function fetchActiveMetNorwayAlerts(
     const p = raw.properties;
     if (!isValidGeoJsonGeometry(raw.geometry) || !p) continue;
     const event = titleCase(p.eventAwarenessName || p.event || 'Weather Warning');
-    const sevRaw = String(p.severity ?? '').toLowerCase();
-    const levelRaw = String(p.awareness_level ?? '').toLowerCase();
+    const sevRaw = (p.severity ?? '').toLowerCase();
+    const levelRaw = (p.awareness_level ?? '').toLowerCase();
     const severity: WeatherAlertFeature['severity'] =
       sevRaw === 'extreme' || levelRaw.includes('red')
         ? 'Extreme'
@@ -404,7 +409,7 @@ export async function fetchActiveSmhiAlerts(signal?: AbortSignal): Promise<Weath
       const geom = area.area?.geometry;
       if (!isValidGeoJsonGeometry(geom)) continue;
 
-      const levelCode = String(area.warningLevel?.code ?? '').toUpperCase();
+      const levelCode = (area.warningLevel?.code ?? '').toUpperCase();
       if (levelCode !== 'RED' && levelCode !== 'ORANGE' && levelCode !== 'YELLOW') {
         continue;
       }
@@ -511,8 +516,9 @@ export async function fetchSpcDay1Outlook(
   }
   return {
     type: 'FeatureCollection',
-    features: data.features.filter((f): f is GeoJSON.Feature =>
-      Boolean(f && typeof f === 'object' && isValidGeoJsonGeometry(f.geometry)),
+    features: data.features.filter(
+      (f): f is GeoJSON.Feature =>
+        typeof f === 'object' && f !== null && isValidGeoJsonGeometry(f.geometry),
     ),
   };
 }

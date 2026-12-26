@@ -404,11 +404,17 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
   }, [isPlaying, frames.length, speed, onPlaybackFrameChange]);
 
   // Handle Region / Search / Locate Me camera commands
+  const [appliedCameraCmd, setAppliedCameraCmd] = useState<typeof cameraCommand>(null);
+  if (cameraCommand && cameraCommand !== appliedCameraCmd) {
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cameraCommand.zoom));
+    setAppliedCameraCmd(cameraCommand);
+    setCenter(cameraCommand.center);
+    setZoom(nextZoom);
+  }
+
   useEffect(() => {
     if (!cameraCommand) return;
     const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cameraCommand.zoom));
-    setCenter(cameraCommand.center);
-    setZoom(nextZoom);
     onCameraChange?.({
       center: cameraCommand.center,
       zoom: nextZoom,

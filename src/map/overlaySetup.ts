@@ -89,15 +89,15 @@ import {
 } from './radarMapConstants';
 
 export interface OverlayCustomLayers {
-  tempLayer: TemperatureLayer;
-  waveLayer: WaveHeightLayer;
+  tempLayer: TemperatureLayer | null;
+  waveLayer: WaveHeightLayer | null;
   gpuSatLayer: GpuSatelliteLayer;
   gpuLayer: GpuRadarLayer;
-  polarLayer: PolarRadarLayer;
-  stormReliefLayer: StormReliefLayer;
-  stormColumnsLayer: StormColumns3DLayer;
-  volumetricLayer: VolumetricRadarLayer;
-  windLayer: WindParticleLayer;
+  polarLayer: PolarRadarLayer | null;
+  stormReliefLayer: StormReliefLayer | null;
+  stormColumnsLayer: StormColumns3DLayer | null;
+  volumetricLayer: VolumetricRadarLayer | null;
+  windLayer: WindParticleLayer | null;
 }
 
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
@@ -118,6 +118,15 @@ export function setupOverlayLayers(
   setupMeasurementAndToolLayers(map, theme);
 }
 
+function addOptionalCustomLayer(
+  map: maplibregl.Map,
+  layer: maplibregl.CustomLayerInterface | null,
+  beforeId?: string,
+): void {
+  if (!layer || map.getLayer(layer.id)) return;
+  map.addLayer(layer, beforeId);
+}
+
 function setupCustomWebGlAndSwellLayers(
   map: maplibregl.Map,
   anchor: string | undefined,
@@ -126,14 +135,10 @@ function setupCustomWebGlAndSwellLayers(
 ): void {
   // 1a. GPU Surface 2 m Temperature Gradient Layer (beneath coastlines, waves, clouds, radar & labels)
   const waveBefore = map.getLayer('baric-coastline') ? 'baric-coastline' : anchor;
-  if (!map.getLayer(layers.tempLayer.id)) {
-    map.addLayer(layers.tempLayer, waveBefore);
-  }
+  addOptionalCustomLayer(map, layers.tempLayer, waveBefore);
 
   // 1b. GPU Marine Significant Wave Height Layer (sits on water beneath coastlines, clouds, radar & labels)
-  if (!map.getLayer(layers.waveLayer.id)) {
-    map.addLayer(layers.waveLayer, waveBefore);
-  }
+  addOptionalCustomLayer(map, layers.waveLayer, waveBefore);
 
   // 2. Directional Marine Swell Arrows (above coastlines & wave heatmap, strictly beneath radar & labels)
   if (!map.getSource(SWELL_ARROWS_SOURCE)) {
@@ -175,29 +180,15 @@ function setupCustomWebGlAndSwellLayers(
   }
 
   // 3-5. Timeline-synced satellite, GPU composite radar, and Polar Level II WebGL layers (beneath anchor)
-  if (!map.getLayer(layers.gpuSatLayer.id)) {
-    map.addLayer(layers.gpuSatLayer, anchor);
-  }
-  if (!map.getLayer(layers.gpuLayer.id)) {
-    map.addLayer(layers.gpuLayer, anchor);
-  }
-  if (!map.getLayer(layers.polarLayer.id)) {
-    map.addLayer(layers.polarLayer, anchor);
-  }
+  addOptionalCustomLayer(map, layers.gpuSatLayer, anchor);
+  addOptionalCustomLayer(map, layers.gpuLayer, anchor);
+  addOptionalCustomLayer(map, layers.polarLayer, anchor);
 
   // 6-9. 3D relief, wind ribbons, storm columns, and volumetric storm raymarcher (above ground plane)
-  if (!map.getLayer(layers.stormReliefLayer.id)) {
-    map.addLayer(layers.stormReliefLayer);
-  }
-  if (!map.getLayer(layers.windLayer.id)) {
-    map.addLayer(layers.windLayer);
-  }
-  if (!map.getLayer(layers.stormColumnsLayer.id)) {
-    map.addLayer(layers.stormColumnsLayer);
-  }
-  if (!map.getLayer(layers.volumetricLayer.id)) {
-    map.addLayer(layers.volumetricLayer);
-  }
+  addOptionalCustomLayer(map, layers.stormReliefLayer);
+  addOptionalCustomLayer(map, layers.windLayer);
+  addOptionalCustomLayer(map, layers.stormColumnsLayer);
+  addOptionalCustomLayer(map, layers.volumetricLayer);
 }
 
 function findFirstSymbolLayerId(

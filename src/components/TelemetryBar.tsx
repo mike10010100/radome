@@ -19,6 +19,17 @@ const PRECIP_LABEL: Record<PrecipType, string> = {
   ice: 'Freezing Rain',
 };
 
+function fmtMomentVal(
+  moment: string | undefined,
+  value: number | null | undefined,
+  unit: string | undefined,
+): string {
+  if (value == null) return 'No echo';
+  const signed = (moment === 'VEL' || moment === 'SRV') && value > 0 ? '+' : '';
+  const formatted = moment === 'RHO' ? value.toFixed(2) : value.toFixed(1);
+  return `${signed}${formatted} ${unit ?? ''}`.trim();
+}
+
 export function TelemetryBar({
   telemetry,
   units,
@@ -109,16 +120,6 @@ export function TelemetryBar({
 
   // Single-site Level II polar readout (supports Dual-Pane side-by-side moments + SRV)
   if (telemetry.stationId && telemetry.rangeKm !== undefined) {
-    const fmtMomentVal = (
-      moment: string | undefined,
-      value: number | null | undefined,
-      unit: string | undefined,
-    ) => {
-      if (value == null) return 'No echo';
-      const signed = (moment === 'VEL' || moment === 'SRV') && value > 0 ? '+' : '';
-      const formatted = moment === 'RHO' ? value.toFixed(2) : value.toFixed(1);
-      return `${signed}${formatted} ${unit ?? ''}`.trim();
-    };
     const m1Label = telemetry.moment === 'RHO' ? 'CC' : telemetry.moment;
     const valStr = fmtMomentVal(telemetry.moment, telemetry.value, telemetry.unit);
     const hasSecondary = Boolean(telemetry.secondaryMoment);

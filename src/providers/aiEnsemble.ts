@@ -236,7 +236,7 @@ function summarizeWeightedDist(samples: WeightedSample[]): EnsembleQuantiles {
   if (samples.length === 0) {
     return { p10: 0, p50: 0, p90: 0, mean: 0 };
   }
-  const sorted = [...samples].sort((a, b) => a.v - b.v);
+  const sorted = samples.toSorted((a, b) => a.v - b.v);
   let totalW = 0;
   let weightedSum = 0;
   for (let i = 0; i < sorted.length; i++) {
@@ -256,7 +256,7 @@ function summarizeWeightedDist(samples: WeightedSample[]): EnsembleQuantiles {
 
 function weightedMedianOrNull(samples: WeightedSample[]): number | null {
   if (samples.length === 0) return null;
-  const sorted = [...samples].sort((a, b) => a.v - b.v);
+  const sorted = samples.toSorted((a, b) => a.v - b.v);
   let totalW = 0;
   for (let i = 0; i < sorted.length; i++) totalW += sorted[i].w;
   if (totalW <= 0) return null;
@@ -277,7 +277,7 @@ function summarizeDist(values: number[]): EnsembleQuantiles {
   if (values.length === 0) {
     return { p10: 0, p50: 0, p90: 0, mean: 0 };
   }
-  const sorted = [...values].sort((a, b) => a - b);
+  const sorted = values.toSorted((a, b) => a - b);
   let sum = 0;
   for (let i = 0; i < sorted.length; i++) sum += sorted[i];
   return {

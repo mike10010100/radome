@@ -55,6 +55,10 @@ export function computeWorldSmoothMerc(zoom: number): number {
   return (1 / 2 ** safeZoom) * 0.0155;
 }
 
+function tileKey(z: number, x: number, y: number): string {
+  return `${z}/${x}/${y}`;
+}
+
 /**
  * Builds a non-overlapping, hole-free, mathematically pitch-invariant multi-zoom LOD tile
  * partition covering the pitched 3D frustum straight from cached tiles in RAM.
@@ -122,7 +126,6 @@ export function selectStableLodTiles(input: ViewportLodInput): LodTileCoord[] {
   const maxAllowedZ = Math.max(2, Math.min(8, Math.floor(zoom) + 1));
   const minAllowedZ = Math.max(1, Math.floor(zoom) - 4);
 
-  const tileKey = (z: number, x: number, y: number) => `${z}/${x}/${y}`;
   const cachedByKey = new Map<string, CachedTilePresence>();
   const hasDescAll = new Set<string>();
   const visibleCached: CachedTilePresence[] = [];

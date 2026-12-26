@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import { X } from 'lucide-react';
 import { buildGradientCss, getMomentColorSpec } from '../data/palettes';
@@ -12,6 +12,11 @@ import {
 import type { Level2ScanRef } from '../nexrad/s3Client';
 import { findRadarAnchorLayer, loadBasemapStyle } from '../map/basemap';
 import { apply3DWorldState } from '../map/terrain3d';
+import {
+  bindSecondarySyncBus,
+  forwardSecondaryMoveToPrimaryBus,
+  type DualPaneSyncBus,
+} from '../utils/dualPaneSync';
 import { buildGeodesicLine } from '../utils/geoMeasure';
 import type {
   BasemapStyle,
@@ -25,33 +30,6 @@ import type {
   SingleSiteProduct,
   StormMotionVector,
 } from '../types/radar';
-
-export interface DualPaneCamera {
-  center: [number, number];
-  zoom: number;
-  bearing: number;
-  pitch: number;
-}
-
-export interface DualPaneSyncBus {
-  syncFromPrimary: ((cam: DualPaneCamera) => void) | null;
-  syncFromSecondary: ((cam: DualPaneCamera) => void) | null;
-  syncPolarPlayhead: ((playhead: number) => void) | null;
-  setPrimaryMirrorCoord: ((pt: MeasurePoint | null) => void) | null;
-  setSecondaryMirrorCoord: ((pt: MeasurePoint | null) => void) | null;
-  lock: 'primary' | 'secondary' | null;
-}
-
-export function createDualPaneSyncBus(): DualPaneSyncBus {
-  return {
-    syncFromPrimary: null,
-    syncFromSecondary: null,
-    syncPolarPlayhead: null,
-    setPrimaryMirrorCoord: null,
-    setSecondaryMirrorCoord: null,
-    lock: null,
-  };
-}
 
 interface SplitRadarPaneProps {
   theme: ResolvedTheme;
@@ -234,10 +212,6 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
   const {
     theme,
     basemap,
-    initialCenter,
-    initialZoom,
-    initialBearing = 0,
-    initialPitch = 0,
     view3D,
     terrainExaggeration,
     buildings3D,
@@ -271,7 +245,7 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
   const anchorLayerRef = useRef<string | undefined>(undefined);
   const styleReadyRef = useRef(false);
   const latestRef = useRef(props);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestRef.current = props;
   });
 
@@ -279,6 +253,7 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return undefined;
+    const init = latestRef.current;
 
     let map: maplibregl.Map;
     try {
@@ -291,17 +266,17 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
             {
               id: 'background',
               type: 'background',
-              paint: { 'background-color': theme === 'dark' ? '#060d1a' : '#f4f7fb' },
+              paint: { 'background-color': init.theme === 'dark' ? '#060d1a' : '#f4f7fb' },
             },
           ],
         },
-        center: initialCenter,
-        zoom: initialZoom,
-        bearing: initialBearing,
-        pitch: view3D ? initialPitch : 0,
+        center: init.initialCenter,
+        zoom: init.initialZoom,
+        bearing: init.initialBearing ?? 0,
+        pitch: init.view3D ? (init.initialPitch ?? 0) : 0,
         minZoom: 1.6,
         maxZoom: 15,
-        maxPitch: view3D ? 75 : 0,
+        maxPitch: init.view3D ? 75 : 0,
         pitchWithRotate: true,
         attributionControl: false,
       });
@@ -309,7 +284,7 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
       return undefined;
     }
 
-    if (!view3D) {
+    if (!init.view3D) {
       map.touchPitch.disable();
     }
 
@@ -322,52 +297,43 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
     });
     ro.observe(container);
 
-    // Camera sync: Primary -> Secondary
-    syncBus.syncFromPrimary = (cam) => {
-      if (!mapRef.current) return;
-      mapRef.current.jumpTo({
-        center: cam.center,
-        zoom: cam.zoom,
-        bearing: cam.bearing,
-        pitch: cam.pitch,
-      });
-    };
+    const unbindBus = bindSecondarySyncBus(syncBus, {
+      syncFromPrimary: (cam) => {
+        if (!mapRef.current) return;
+        mapRef.current.jumpTo({
+          center: cam.center,
+          zoom: cam.zoom,
+          bearing: cam.bearing,
+          pitch: cam.pitch,
+        });
+      },
+      syncPolarPlayhead: (playhead) => {
+        if (!styleReadyRef.current || !polarRef.current) return;
+        renderSplitPolar(polarRef.current, latestRef.current, playhead);
+      },
+      setSecondaryMirrorCoord: (pt) => {
+        const el = crosshairRef.current;
+        if (!el || !mapRef.current) return;
+        if (!pt) {
+          el.style.opacity = '0';
+          return;
+        }
+        const projected = mapRef.current.project([pt.lon, pt.lat]);
+        el.style.transform = `translate(${projected.x.toFixed(1)}px, ${projected.y.toFixed(1)}px)`;
+        el.style.opacity = '1';
+      },
+    });
 
     // Camera sync: Secondary -> Primary
     map.on('move', () => {
-      if (syncBus.lock === 'primary') return;
-      syncBus.lock = 'secondary';
-      try {
-        const c = map.getCenter();
-        syncBus.syncFromSecondary?.({
-          center: [c.lng, c.lat],
-          zoom: map.getZoom(),
-          bearing: map.getBearing(),
-          pitch: map.getPitch(),
-        });
-      } finally {
-        syncBus.lock = null;
-      }
+      const c = map.getCenter();
+      forwardSecondaryMoveToPrimaryBus(syncBus, {
+        center: [c.lng, c.lat],
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch(),
+      });
     });
-
-    // 60 FPS lockstep polar loop playhead tick from Primary
-    syncBus.syncPolarPlayhead = (playhead) => {
-      if (!styleReadyRef.current || !polarRef.current) return;
-      renderSplitPolar(polarRef.current, latestRef.current, playhead);
-    };
-
-    // Mirrored crosshair reticle when user hovers over Primary pane
-    syncBus.setSecondaryMirrorCoord = (pt) => {
-      const el = crosshairRef.current;
-      if (!el || !mapRef.current) return;
-      if (!pt) {
-        el.style.opacity = '0';
-        return;
-      }
-      const projected = mapRef.current.project([pt.lon, pt.lat]);
-      el.style.transform = `translate(${projected.x.toFixed(1)}px, ${projected.y.toFixed(1)}px)`;
-      el.style.opacity = '1';
-    };
 
     // Click to place RHI cross-section points on Pane 2 as well (only while picking endpoints)
     map.on('click', (e) => {
@@ -436,10 +402,7 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
 
     return () => {
       ro.disconnect();
-      syncBus.syncFromPrimary = null;
-      syncBus.syncPolarPlayhead = null;
-      syncBus.setSecondaryMirrorCoord = null;
-      syncBus.setPrimaryMirrorCoord?.(null);
+      unbindBus();
       styleReadyRef.current = false;
       map.remove();
       mapRef.current = null;
