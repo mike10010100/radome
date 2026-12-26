@@ -1,6 +1,8 @@
 import { fetchWithTimeout, safeParseJson } from '../utils/fetchWithTimeout';
-import { resolveUnitPreferences } from '../utils/units';
+import { formatTempDeg, formatWindSpeedKmh, resolveUnitPreferences } from '../utils/units';
+import { BARIC_API_BASE } from './telemetry';
 import type {
+  BuoyObservation,
   MarineGrid,
   PointMarineSummary,
   UnitPreferences,
@@ -512,6 +514,7 @@ interface RawPointMarineResponse {
     swell_wave_direction?: number | null;
     swell_wave_period?: number | null;
     wind_wave_height?: number | null;
+    sea_surface_temperature?: number | null;
   };
   hourly?: {
     time?: string[];
@@ -546,7 +549,7 @@ export async function fetchPointMarine(
   try {
     const url =
       `${MARINE_API_BASE}?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
-      `&current=wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,swell_wave_period,wind_wave_height` +
+      `&current=wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,swell_wave_period,wind_wave_height,sea_surface_temperature` +
       `&hourly=wave_height&forecast_hours=24&cell_selection=nearest`;
 
     const res = await fetchWithTimeout(url, { signal }, 6_500);
@@ -580,6 +583,7 @@ export async function fetchPointMarine(
         swellDirDeg: optNum(cur?.swell_wave_direction),
         swellPeriodS: optNum(cur?.swell_wave_period),
         windWaveHeightM: optNum(cur?.wind_wave_height),
+        seaSurfaceTempC: optNum(cur?.sea_surface_temperature),
         peak24hWaveM,
         peak24hTime,
       };
@@ -616,4 +620,148 @@ export function describeSeaState(meters: number): { label: string; tier: 'calm' 
   if (meters < 4.0) return { label: 'Rough', tier: 'rough' };
   if (meters < 6.0) return { label: 'Very Rough', tier: 'high' };
   return { label: 'High Seas', tier: 'high' };
+}
+
+// =========================================================================
+// Live NOAA NDBC Buoys & Great Lakes C-MAN Observations (Edge-Cached via baric-api)
+// =========================================================================
+
+const BUOYS_CACHE_TTL_MS = 5 * 60 * 1000;
+let cachedBuoys: { fetchedAtMs: number; buoys: BuoyObservation[] } | null = null;
+let inflightBuoys: Promise<BuoyObservation[]> | null = null;
+
+interface RawBuoyWire {
+  id?: unknown;
+  lat?: unknown;
+  lon?: unknown;
+  timeIso?: unknown;
+  wdir?: unknown;
+  wspd?: unknown;
+  gst?: unknown;
+  wvht?: unknown;
+  dpd?: unknown;
+  mwd?: unknown;
+  pres?: unknown;
+  atmp?: unknown;
+  wtmp?: unknown;
+}
+
+function numOrNull(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+export function getCachedLiveBuoys(): BuoyObservation[] {
+  return cachedBuoys?.buoys ?? [];
+}
+
+/**
+ * Lazily fetches live measured ocean & Great Lakes buoy / C-MAN observations from
+ * `baric-api /v1/buoys` (5-minute edge cache over NOAA NDBC `latest_obs.txt`).
+ */
+export async function fetchLiveBuoys(signal?: AbortSignal): Promise<BuoyObservation[]> {
+  if (cachedBuoys && Date.now() - cachedBuoys.fetchedAtMs <= BUOYS_CACHE_TTL_MS) {
+    return cachedBuoys.buoys;
+  }
+  if (inflightBuoys) return inflightBuoys;
+
+  const task = (async (): Promise<BuoyObservation[]> => {
+    try {
+      const res = await fetchWithTimeout(`${BARIC_API_BASE}/v1/buoys`, { signal }, 9_000);
+      if (!res.ok) return cachedBuoys?.buoys ?? [];
+      const json = await safeParseJson<{ buoys?: RawBuoyWire[] }>(res);
+      const rawList = Array.isArray(json?.buoys) ? json!.buoys : [];
+      const buoys: BuoyObservation[] = [];
+      for (const b of rawList) {
+        if (!b || typeof b !== 'object') continue;
+        if (typeof b.id !== 'string' || !b.id) continue;
+        const lat = numOrNull(b.lat);
+        const lon = numOrNull(b.lon);
+        if (lat === null || lon === null || Math.abs(lat) > 85 || Math.abs(lon) > 180) continue;
+        buoys.push({
+          id: b.id,
+          lat,
+          lon,
+          timeIso: typeof b.timeIso === 'string' ? b.timeIso : '',
+          windDirDeg: numOrNull(b.wdir),
+          windSpeedMs: numOrNull(b.wspd),
+          windGustMs: numOrNull(b.gst),
+          waveHeightM: numOrNull(b.wvht),
+          dominantPeriodS: numOrNull(b.dpd),
+          meanWaveDirDeg: numOrNull(b.mwd),
+          pressureHpa: numOrNull(b.pres),
+          airTempC: numOrNull(b.atmp),
+          waterTempC: numOrNull(b.wtmp),
+        });
+      }
+      cachedBuoys = { fetchedAtMs: Date.now(), buoys };
+      return buoys;
+    } catch {
+      return cachedBuoys?.buoys ?? [];
+    }
+  })();
+
+  inflightBuoys = task;
+  try {
+    return await task;
+  } finally {
+    inflightBuoys = null;
+  }
+}
+
+export function buildBuoysGeoJson(
+  buoys: BuoyObservation[],
+  units: UnitPreferences | UnitsSystem,
+): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  for (const b of buoys) {
+    // Only show buoys reporting at least waves, water temp, or wind
+    if (b.waveHeightM === null && b.waterTempC === null && b.windSpeedMs === null) continue;
+    let label = b.id;
+    if (b.waveHeightM !== null) {
+      label = formatWaveHeight(b.waveHeightM, units);
+    } else if (b.waterTempC !== null) {
+      label = formatTempDeg(b.waterTempC, units);
+    } else if (b.windSpeedMs !== null) {
+      label = formatWindSpeedKmh(b.windSpeedMs * 3.6, units);
+    }
+    const isRough = b.waveHeightM !== null && b.waveHeightM >= 3.0;
+    features.push({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [b.lon, b.lat] },
+      properties: {
+        id: b.id,
+        label,
+        hasWave: b.waveHeightM !== null ? 1 : 0,
+        isRough: isRough ? 1 : 0,
+      },
+    });
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+export function findNearestBuoy(
+  lat: number,
+  lon: number,
+  buoys: BuoyObservation[],
+  maxKm = 65,
+): { buoy: BuoyObservation; distanceKm: number } | null {
+  if (buoys.length === 0 || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const toRad = Math.PI / 180;
+  let best: BuoyObservation | null = null;
+  let bestKm = maxKm;
+  for (const b of buoys) {
+    // Quick bounding-box pre-reject (~0.8° ≈ 90 km)
+    if (Math.abs(b.lat - lat) > 1.2) continue;
+    const dLat = (b.lat - lat) * toRad;
+    const dLon = (b.lon - lon) * toRad;
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat * toRad) * Math.cos(b.lat * toRad) * Math.sin(dLon / 2) ** 2;
+    const km = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+    if (km <= bestKm) {
+      bestKm = km;
+      best = b;
+    }
+  }
+  return best ? { buoy: best, distanceKm: bestKm } : null;
 }

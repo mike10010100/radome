@@ -101,6 +101,7 @@ import type { ClipHudState, ClipMode, MapCaptureHandle } from './utils/stormClip
 import type {
   AlertWatchdogRules,
   BasemapStyle,
+  BuoyObservation,
   ColorSchemePreference,
   CompositeMode,
   CrossSectionBaseline,
@@ -423,6 +424,7 @@ export function App() {
   const [lsrGeoJson, setLsrGeoJson] = useState<GeoJSON.FeatureCollection | null>(null);
   const [stormTracksBundle, setStormTracksBundle] = useState<StormTracksBundle | null>(null);
   const [selectedStormCell, setSelectedStormCell] = useState<StormCellAttribute | null>(null);
+  const [selectedBuoy, setSelectedBuoy] = useState<BuoyObservation | null>(null);
   const [lightningBucket, setLightningBucket] = useState<number>(() =>
     Math.floor(Date.now() / 120_000),
   );
@@ -1614,13 +1616,14 @@ export function App() {
     pointWeatherReqIdRef.current++;
     setWeatherLoading(false);
     setSelectedStormCell(null);
+    setSelectedBuoy(null);
     setPointWeather(null);
     setSelectedPin(null);
     setWeatherError(null);
   }, []);
 
   const inspectPoint = useCallback(
-    (lat: number, lon: number, labelOverride?: string) => {
+    (lat: number, lon: number, labelOverride?: string, buoyOverride: BuoyObservation | null = null) => {
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) {
         return;
       }
@@ -1636,6 +1639,7 @@ export function App() {
       const reqId = ++pointWeatherReqIdRef.current;
       urlDirtyRef.current = true;
       setSelectedStormCell(null);
+      setSelectedBuoy(buoyOverride);
       setSelectedPin({ lat, lon });
       setWeatherLoading(true);
       setWeatherError(null);
@@ -2794,6 +2798,17 @@ export function App() {
             }
             inspectPoint(lat, lon);
           }}
+          onSelectBuoy={(buoy) => {
+            if (clipRecording) return;
+            if (tripOpen) {
+              setTripOpen(false);
+              setTripPickingSlot(null);
+            }
+            if (clipOpen) {
+              setClipOpen(false);
+            }
+            inspectPoint(buoy.lat, buoy.lon, `NOAA Buoy ${buoy.id}`, buoy);
+          }}
           onSelectStation={handleSelectStation}
           onSelectAlert={setActiveAlert}
           onSelectStormCell={(cell) => {
@@ -3132,6 +3147,8 @@ export function App() {
         error={weatherError}
         pointAlerts={pointAlerts}
         precipEta={pointPrecipEta}
+        selectedBuoy={selectedBuoy}
+        wavesEnabled={wavesEnabled}
         isSaved={isCurrentPinSaved}
         onToggleSave={handleToggleSaveCurrentPin}
         onOpenAlertCenter={() => setAlertCenterOpen(true)}
@@ -3142,6 +3159,7 @@ export function App() {
           pointWeatherReqIdRef.current++;
           setWeatherLoading(false);
           setPointWeather(null);
+          setSelectedBuoy(null);
           setSelectedPin(null);
           setWeatherError(null);
         }}

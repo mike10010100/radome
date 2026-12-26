@@ -120,6 +120,22 @@ export interface MarineGrid {
   fetchedAtMs: number;
 }
 
+export interface BuoyObservation {
+  id: string;
+  lat: number;
+  lon: number;
+  timeIso: string;
+  windDirDeg: number | null;
+  windSpeedMs: number | null;
+  windGustMs: number | null;
+  waveHeightM: number | null;
+  dominantPeriodS: number | null;
+  meanWaveDirDeg: number | null;
+  pressureHpa: number | null;
+  airTempC: number | null;
+  waterTempC: number | null;
+}
+
 export interface PointMarineSummary {
   waveHeightM: number;
   waveDirDeg: number | null;
@@ -128,6 +144,7 @@ export interface PointMarineSummary {
   swellDirDeg: number | null;
   swellPeriodS: number | null;
   windWaveHeightM: number | null;
+  seaSurfaceTempC: number | null;
   peak24hWaveM: number | null;
   peak24hTime?: string;
 }
@@ -244,11 +261,13 @@ export interface CursorTelemetry {
   windUpperDirectionDeg?: number | null;
   windShearKt?: number | null;
   pressureHpa?: number | null;
-  /** Marine Significant Wave Height, period, direction & primary swell when Waves overlay is active */
+  /** Marine Significant Wave Height, period, direction, primary swell & optional live NDBC buoy when Waves is active */
   waveHeightM?: number | null;
   wavePeriodS?: number | null;
   waveDirDeg?: number | null;
   swellHeightM?: number | null;
+  buoyId?: string | null;
+  buoyWaterTempC?: number | null;
 }
 
 export interface WeatherAlertFeature {
