@@ -1,6 +1,6 @@
 import { formatWaveHeight } from '../providers/marine';
 import { WIND_ALTITUDES, formatPressure, formatWindCompass } from '../providers/wind';
-import { formatWindSpeedKmh } from '../utils/units';
+import { formatTempDeg, formatWindSpeedKmh } from '../utils/units';
 import type { CursorTelemetry, PrecipType, UnitPreferences } from '../types/radar';
 
 interface TelemetryBarProps {
@@ -23,9 +23,17 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
   const hasWind = telemetry.windSpeedKmh != null && telemetry.windDirectionDeg != null;
   const hasPressure = telemetry.pressureHpa != null;
   const hasWaves = telemetry.waveHeightM != null;
+  const hasBuoy = Boolean(telemetry.buoyId);
 
-  // In default mode, show telemetry when hovering active precipitation OR when Wind / Isobars / Waves is active
-  if (!proMode && telemetry.compositeDbz == null && !hasWind && !hasPressure && !hasWaves) {
+  // In default mode, show telemetry when hovering active precipitation OR when Wind / Isobars / Waves / Buoy is active
+  if (
+    !proMode &&
+    telemetry.compositeDbz == null &&
+    !hasWind &&
+    !hasPressure &&
+    !hasWaves &&
+    !hasBuoy
+  ) {
     return null;
   }
 
@@ -65,6 +73,16 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
 
   const pressureReadout = hasPressure
     ? formatPressure(telemetry.pressureHpa!, units)
+    : null;
+
+  const buoyReadout = hasBuoy
+    ? (() => {
+        const parts = [`Buoy ${telemetry.buoyId}`];
+        if (telemetry.buoyWaterTempC != null) {
+          parts.push(`Water ${formatTempDeg(telemetry.buoyWaterTempC, units)}`);
+        }
+        return parts.join(' · ');
+      })()
     : null;
 
   const waveReadout = hasWaves
@@ -132,6 +150,7 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
         </span>
         <span>Beam {beamStr} AGL</span>
         {windReadout && <span className="tel-wind">{windReadout}</span>}
+        {buoyReadout && <span className="tel-buoy">{buoyReadout}</span>}
         {waveReadout && <span className="tel-waves">{waveReadout}</span>}
         {pressureReadout && <span className="tel-pressure">{pressureReadout}</span>}
         <span className="tel-coords">
@@ -189,10 +208,22 @@ export function TelemetryBar({ telemetry, units, proMode, winterPrecip }: Teleme
           {shearReadout}
         </span>
       )}
+      {buoyReadout && (
+        <span
+          className="tel-buoy"
+          title="Live measured NOAA NDBC ocean / Great Lakes buoy observation — click for full details"
+        >
+          {buoyReadout}
+        </span>
+      )}
       {waveReadout && (
         <span
           className="tel-waves"
-          title="Significant Wave Height, mean period, and wave FROM direction (Open-Meteo Marine)"
+          title={
+            hasBuoy
+              ? 'Measured NOAA NDBC buoy wave height, period, and direction'
+              : 'Significant Wave Height, mean period, and wave FROM direction (Open-Meteo Marine)'
+          }
         >
           {waveReadout}
         </span>

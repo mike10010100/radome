@@ -33,7 +33,12 @@ import {
   getCachedAiEnsemble,
   selectModelStatsForDay,
 } from '../providers/aiEnsemble';
-import { describeSeaState, formatWaveHeight } from '../providers/marine';
+import {
+  describeSeaState,
+  findNearestBuoy,
+  formatWaveHeight,
+  getCachedLiveBuoys,
+} from '../providers/marine';
 import type { PrecipEtaSummary } from '../providers/precipEta';
 import { compassFromDeg, describeWmoCode } from '../providers/weather';
 import { formatPressure } from '../providers/wind';
@@ -43,6 +48,7 @@ import { AirColumnCard } from './AirColumnCard';
 import type {
   AiEnsembleDay,
   AiEnsembleForecast,
+  BuoyObservation,
   EnsembleModelFilter,
   NwsForecastPeriod,
   PointWeather,
@@ -57,6 +63,8 @@ interface LocationDrawerProps {
   error: string | null;
   pointAlerts: WeatherAlertFeature[];
   precipEta: PrecipEtaSummary | null;
+  selectedBuoy?: BuoyObservation | null;
+  wavesEnabled?: boolean;
   isSaved: boolean;
   onToggleSave: () => void;
   onOpenAlertCenter?: () => void;
@@ -163,6 +171,8 @@ export function LocationDrawer(props: LocationDrawerProps) {
     error,
     pointAlerts,
     precipEta,
+    selectedBuoy = null,
+    wavesEnabled = false,
     isSaved,
     onToggleSave,
     onOpenAlertCenter,
@@ -648,17 +658,43 @@ export function LocationDrawer(props: LocationDrawerProps) {
                 )}
               </div>
 
-              {/* Marine / Sea State Card (auto-shown on Ocean & Great Lakes clicks, hidden inland) */}
-              {weather.marine && (() => {
+              {/* Marine / Sea State Card (auto-shown on Ocean & Great Lakes clicks or NOAA Buoy clicks, hidden inland) */}
+              {(weather.marine || selectedBuoy || (wavesEnabled && getCachedLiveBuoys().length > 0)) && (() => {
                 const m = weather.marine;
-                const sea = describeSeaState(m.waveHeightM);
-                const dirStr = m.waveDirDeg != null ? compassFromDeg(m.waveDirDeg) : null;
+                const nearest = selectedBuoy
+                  ? { buoy: selectedBuoy, distanceKm: 0 }
+                  : wavesEnabled
+                    ? findNearestBuoy(weather.lat, weather.lon, getCachedLiveBuoys(), 55)
+                    : null;
+                const buoy = nearest?.buoy ?? null;
+                if (!m && !buoy) return null;
+
+                const primaryWaveM = buoy?.waveHeightM ?? m?.waveHeightM ?? null;
+                const primaryPeriodS = buoy?.dominantPeriodS ?? m?.wavePeriodS ?? null;
+                const primaryDirDeg = buoy?.meanWaveDirDeg ?? m?.waveDirDeg ?? null;
+                const sea = primaryWaveM != null ? describeSeaState(primaryWaveM) : null;
+                const dirStr = primaryDirDeg != null ? compassFromDeg(primaryDirDeg) : null;
+                const waterTempC = buoy?.waterTempC ?? m?.seaSurfaceTempC ?? null;
+                const waterTempSource = buoy?.waterTempC != null ? 'measured buoy' : 'SST model';
+
                 const swellParts: string[] = [];
-                if (m.swellHeightM != null) swellParts.push(formatWaveHeight(m.swellHeightM, units));
+                if (m?.swellHeightM != null) swellParts.push(formatWaveHeight(m.swellHeightM, units));
                 const swellMeta: string[] = [];
-                if (m.swellPeriodS != null && m.swellPeriodS > 0) swellMeta.push(`${m.swellPeriodS.toFixed(0)}s`);
-                if (m.swellDirDeg != null) swellMeta.push(compassFromDeg(m.swellDirDeg));
+                if (m?.swellPeriodS != null && m.swellPeriodS > 0) swellMeta.push(`${m.swellPeriodS.toFixed(0)}s`);
+                if (m?.swellDirDeg != null) swellMeta.push(compassFromDeg(m.swellDirDeg));
                 if (swellMeta.length > 0) swellParts.push(swellMeta.join(' '));
+
+                const buoyAgeMin =
+                  buoy?.timeIso
+                    ? Math.max(0, Math.round((Date.now() - Date.parse(buoy.timeIso)) / 60_000))
+                    : null;
+                const buoyAgeLabel =
+                  buoyAgeMin != null && Number.isFinite(buoyAgeMin)
+                    ? buoyAgeMin < 60
+                      ? `${buoyAgeMin}m ago`
+                      : `${Math.round(buoyAgeMin / 60)}h ago`
+                    : null;
+
                 return (
                   <section className="marine-sea-card" aria-label="Marine sea state">
                     <div className="marine-sea-head">
@@ -666,44 +702,124 @@ export function LocationDrawer(props: LocationDrawerProps) {
                         <Waves size={14} className="marine-sea-icon" aria-hidden="true" />
                         <span>Sea State</span>
                       </span>
-                      <span className={`marine-sea-badge is-${sea.tier}`}>{sea.label}</span>
+                      {sea ? (
+                        <span className={`marine-sea-badge is-${sea.tier}`}>{sea.label}</span>
+                      ) : (
+                        <span className="marine-sea-badge is-calm">Live Buoy</span>
+                      )}
                     </div>
-                    <div className="marine-sea-hero">
-                      <strong className="marine-sea-height">
-                        {formatWaveHeight(m.waveHeightM, units)}
-                      </strong>
-                      <span className="marine-sea-sub">
-                        Sig. waves
-                        {m.wavePeriodS != null && m.wavePeriodS > 0
-                          ? ` · ${m.wavePeriodS.toFixed(1)}s`
-                          : ''}
-                        {dirStr ? ` · from ${dirStr}` : ''}
-                      </span>
-                    </div>
-                    <div className="marine-sea-stats">
-                      <div className="marine-stat">
-                        <span className="marine-stat-lbl">Swell</span>
-                        <span className="marine-stat-val">
-                          {swellParts.length > 0 ? swellParts.join(' · ') : '—'}
+                    {primaryWaveM != null ? (
+                      <div className="marine-sea-hero">
+                        <strong className="marine-sea-height">
+                          {formatWaveHeight(primaryWaveM, units)}
+                        </strong>
+                        <span className="marine-sea-sub">
+                          {buoy?.waveHeightM != null ? 'Buoy waves' : 'Sig. waves'}
+                          {primaryPeriodS != null && primaryPeriodS > 0
+                            ? ` · ${primaryPeriodS.toFixed(1)}s`
+                            : ''}
+                          {dirStr ? ` · from ${dirStr}` : ''}
                         </span>
                       </div>
-                      <div className="marine-stat">
-                        <span className="marine-stat-lbl">Wind Chop</span>
-                        <span className="marine-stat-val">
-                          {m.windWaveHeightM != null
-                            ? formatWaveHeight(m.windWaveHeightM, units)
-                            : '—'}
-                        </span>
+                    ) : waterTempC != null ? (
+                      <div className="marine-sea-hero">
+                        <strong className="marine-sea-height">
+                          {fmtTemp(waterTempC, units)}
+                        </strong>
+                        <span className="marine-sea-sub">Measured water temperature</span>
                       </div>
-                      <div className="marine-stat">
-                        <span className="marine-stat-lbl">24h Peak</span>
-                        <span className="marine-stat-val">
-                          {m.peak24hWaveM != null
-                            ? formatWaveHeight(m.peak24hWaveM, units)
-                            : '—'}
-                        </span>
+                    ) : null}
+
+                    {(m || waterTempC != null) && (
+                      <div className={`marine-sea-stats ${waterTempC != null ? 'has-sst' : ''}`}>
+                        {waterTempC != null && (
+                          <div
+                            className="marine-stat"
+                            title={`Water surface temperature (${waterTempSource})`}
+                          >
+                            <span className="marine-stat-lbl">Water Temp</span>
+                            <span className="marine-stat-val is-sst">
+                              {fmtTemp(waterTempC, units)}
+                            </span>
+                          </div>
+                        )}
+                        <div className="marine-stat">
+                          <span className="marine-stat-lbl">Swell</span>
+                          <span className="marine-stat-val">
+                            {swellParts.length > 0 ? swellParts.join(' · ') : '—'}
+                          </span>
+                        </div>
+                        <div className="marine-stat">
+                          <span className="marine-stat-lbl">Wind Chop</span>
+                          <span className="marine-stat-val">
+                            {m?.windWaveHeightM != null
+                              ? formatWaveHeight(m.windWaveHeightM, units)
+                              : '—'}
+                          </span>
+                        </div>
+                        <div className="marine-stat">
+                          <span className="marine-stat-lbl">24h Peak</span>
+                          <span className="marine-stat-val">
+                            {m?.peak24hWaveM != null
+                              ? formatWaveHeight(m.peak24hWaveM, units)
+                              : '—'}
+                          </span>
+                        </div>
                       </div>
-                    </div>
+                    )}
+
+                    {buoy && (
+                      <div className="marine-buoy-strip" aria-label={`NOAA Buoy ${buoy.id} live observation`}>
+                        <div className="marine-buoy-head">
+                          <span className="marine-buoy-id">
+                            NOAA Buoy {buoy.id}
+                            {nearest && nearest.distanceKm >= 2
+                              ? ` · ${fmtDist(nearest.distanceKm, units)} away`
+                              : ''}
+                          </span>
+                          {buoyAgeLabel && (
+                            <span className="marine-buoy-age">{buoyAgeLabel}</span>
+                          )}
+                        </div>
+                        <div className="marine-buoy-metrics">
+                          {buoy.waveHeightM != null && (
+                            <span>
+                              Waves{' '}
+                              <strong>
+                                {formatWaveHeight(buoy.waveHeightM, units)}
+                                {buoy.dominantPeriodS != null
+                                  ? ` @ ${buoy.dominantPeriodS.toFixed(0)}s`
+                                  : ''}
+                              </strong>
+                            </span>
+                          )}
+                          {buoy.waterTempC != null && (
+                            <span>
+                              Water <strong>{fmtTemp(buoy.waterTempC, units)}</strong>
+                            </span>
+                          )}
+                          {buoy.windSpeedMs != null && (
+                            <span>
+                              Wind{' '}
+                              <strong>
+                                {fmtWind(buoy.windSpeedMs * 3.6, units)}
+                                {buoy.windDirDeg != null
+                                  ? ` ${compassFromDeg(buoy.windDirDeg)}`
+                                  : ''}
+                              </strong>
+                              {buoy.windGustMs != null && buoy.windGustMs > buoy.windSpeedMs + 1.5
+                                ? ` (G ${fmtWind(buoy.windGustMs * 3.6, units)})`
+                                : ''}
+                            </span>
+                          )}
+                          {buoy.pressureHpa != null && (
+                            <span>
+                              Press <strong>{formatPressure(buoy.pressureHpa, units)}</strong>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </section>
                 );
               })()}

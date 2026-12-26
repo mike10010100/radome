@@ -85,11 +85,15 @@ const ALLOWED_ORIGINS = new Set([
   'http://localhost:4173',
 ]);
 
-const WORKER_VERSION = '1.0.0';
+const WORKER_VERSION = '1.1.0';
 const MAX_SUBSCRIBE_BODY_BYTES = 16_384;
 const MAX_UNSUBSCRIBE_BODY_BYTES = 2_048;
 const MAX_TEST_BODY_BYTES = 4_096;
 const MAX_TELEMETRY_BODY_BYTES = 2_048;
+const MAX_NDBC_OBS_BYTES = 512_000;
+const NDBC_LATEST_OBS_URL = 'https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt';
+const BUOYS_CACHE_KEY = 'https://baric-api.internal/v1/buoys-v1';
+const BUOYS_CACHE_TTL_SEC = 300;
 const CLIENT_ERROR_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const ALLOWED_TELEMETRY_KINDS = new Set([
   'js_error',
@@ -469,6 +473,11 @@ const UPSTREAM_PROBES: Array<{
   {
     id: 'open-meteo',
     url: 'https://api.open-meteo.com/v1/forecast?latitude=40.71&longitude=-74.01&current=temperature_2m',
+    method: 'GET',
+  },
+  {
+    id: 'open-meteo-marine',
+    url: 'https://marine-api.open-meteo.com/v1/marine?latitude=40.25&longitude=-73.16&current=wave_height,sea_surface_temperature',
     method: 'GET',
   },
   {
@@ -1122,11 +1131,135 @@ async function runPushCronTick(env: BaricWorkerEnv): Promise<void> {
 }
 
 // =========================================================================
+// NOAA NDBC Live Ocean & Great Lakes Buoy / C-MAN Observations Parser
+// =========================================================================
+
+export interface NdbcBuoyWire {
+  id: string;
+  lat: number;
+  lon: number;
+  timeIso: string;
+  wdir: number | null;
+  wspd: number | null;
+  gst: number | null;
+  wvht: number | null;
+  dpd: number | null;
+  mwd: number | null;
+  pres: number | null;
+  atmp: number | null;
+  wtmp: number | null;
+}
+
+function parseNdbcNum(token: string | undefined, min: number, max: number): number | null {
+  if (!token || token === 'MM') return null;
+  const n = Number(token);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * Parses NOAA NDBC `latest_obs.txt` fixed-column whitespace format into compact JSON objects.
+ * Columns: #STN LAT LON YYYY MM DD hh mm WDIR WSPD GST WVHT DPD APD MWD PRES PTDY ATMP WTMP DEWP VIS TIDE
+ */
+export function parseNdbcLatestObs(text: string): NdbcBuoyWire[] {
+  const lines = text.split(/\r?\n/);
+  const out: NdbcBuoyWire[] = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const cols = line.split(/\s+/);
+    if (cols.length < 19) continue;
+
+    const id = cols[0];
+    if (!id || id.length > 12 || !/^[A-Za-z0-9_-]+$/.test(id)) continue;
+
+    const lat = parseNdbcNum(cols[1], -85, 85);
+    const lon = parseNdbcNum(cols[2], -180, 180);
+    if (lat === null || lon === null) continue;
+
+    const yr = cols[3];
+    const mo = cols[4];
+    const dy = cols[5];
+    const hr = cols[6];
+    const mn = cols[7];
+    const timeIso =
+      /^\d{4}$/.test(yr) &&
+      /^\d{2}$/.test(mo) &&
+      /^\d{2}$/.test(dy) &&
+      /^\d{2}$/.test(hr) &&
+      /^\d{2}$/.test(mn)
+        ? `${yr}-${mo}-${dy}T${hr}:${mn}:00Z`
+        : '';
+
+    const wdir = parseNdbcNum(cols[8], 0, 360);
+    const wspd = parseNdbcNum(cols[9], 0, 120);
+    const gst = parseNdbcNum(cols[10], 0, 150);
+    const wvht = parseNdbcNum(cols[11], 0, 35);
+    const dpd = parseNdbcNum(cols[12], 0.5, 40) ?? parseNdbcNum(cols[13], 0.5, 40);
+    const mwd = parseNdbcNum(cols[14], 0, 360);
+    const pres = parseNdbcNum(cols[15], 850, 1085);
+    const atmp = parseNdbcNum(cols[17], -60, 60);
+    const wtmp = parseNdbcNum(cols[18], -5, 45);
+
+    if (wvht === null && wtmp === null && wspd === null && atmp === null && pres === null) {
+      continue;
+    }
+
+    out.push({
+      id,
+      lat,
+      lon,
+      timeIso,
+      wdir,
+      wspd,
+      gst,
+      wvht,
+      dpd,
+      mwd,
+      pres,
+      atmp,
+      wtmp,
+    });
+  }
+  return out;
+}
+
+async function readBoundedText(response: Response, maxBytes: number): Promise<string | null> {
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(value);
+      }
+    }
+  } catch {
+    return null;
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
+// =========================================================================
 // Worker Fetch + Scheduled Handlers
 // =========================================================================
 
 export default {
-  async fetch(request: Request, env: BaricWorkerEnv, _ctx: WorkerCtxLike): Promise<Response> {
+  async fetch(request: Request, env: BaricWorkerEnv, ctx: WorkerCtxLike): Promise<Response> {
     if (request.method === 'OPTIONS') {
       const origin = request.headers.get('Origin');
       if (origin && !isOriginAllowed(origin)) {
@@ -1188,6 +1321,86 @@ export default {
           200,
           { 'Cache-Control': 'public, max-age=30' },
         );
+      }
+
+      // 1b. Live NOAA NDBC Ocean & Great Lakes Buoy / C-MAN Observations (5-min Edge Cache)
+      if (request.method === 'GET' && path === '/v1/buoys') {
+        const edgeCache =
+          typeof caches !== 'undefined' && 'default' in caches
+            ? (caches as unknown as { default: Cache }).default
+            : null;
+        const cacheReq = new Request(BUOYS_CACHE_KEY, { method: 'GET' });
+
+        if (edgeCache) {
+          try {
+            const cached = await edgeCache.match(cacheReq);
+            if (cached) {
+              return new Response(cached.body, {
+                status: 200,
+                headers: {
+                  'Content-Type': 'application/json; charset=utf-8',
+                  'X-Content-Type-Options': 'nosniff',
+                  'Cache-Control': `public, max-age=${BUOYS_CACHE_TTL_SEC}`,
+                  'X-Cache': 'HIT',
+                  ...corsHeaders(request),
+                },
+              });
+            }
+          } catch {
+            // Proceed to live fetch if edge cache lookup fails
+          }
+        }
+
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8_000);
+        try {
+          const upstream = await fetch(NDBC_LATEST_OBS_URL, {
+            headers: {
+              'User-Agent': 'BaricWeatherOps/1.0 (https://baric.app, alerts@baric.app)',
+            },
+            signal: ctrl.signal,
+          });
+          if (!upstream.ok) {
+            await upstream.body?.cancel().catch(() => {});
+            return jsonRes(request, { error: 'Upstream NDBC buoys unavailable' }, 502);
+          }
+          const rawText = await readBoundedText(upstream, MAX_NDBC_OBS_BYTES);
+          if (!rawText) {
+            return jsonRes(request, { error: 'Upstream NDBC payload invalid or too large' }, 502);
+          }
+          const buoys = parseNdbcLatestObs(rawText);
+          const payloadJson = JSON.stringify({
+            fetchedAtMs: Date.now(),
+            count: buoys.length,
+            buoys,
+          });
+
+          if (edgeCache && buoys.length > 0) {
+            const toCache = new Response(payloadJson, {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': `public, max-age=${BUOYS_CACHE_TTL_SEC}`,
+              },
+            });
+            ctx.waitUntil(edgeCache.put(cacheReq, toCache).catch(() => {}));
+          }
+
+          return new Response(payloadJson, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'X-Content-Type-Options': 'nosniff',
+              'Cache-Control': `public, max-age=${BUOYS_CACHE_TTL_SEC}`,
+              'X-Cache': 'MISS',
+              ...corsHeaders(request),
+            },
+          });
+        } catch {
+          return jsonRes(request, { error: 'Upstream NDBC buoys timeout' }, 502);
+        } finally {
+          clearTimeout(timer);
+        }
       }
 
       // 2. Public VAPID Application Server Key for Browser PushManager.subscribe()

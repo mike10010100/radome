@@ -48,7 +48,9 @@ import {
   type SteeringVector,
 } from '../providers/steeringFlow';
 import {
+  buildBuoysGeoJson,
   buildSwellArrowsGeoJson,
+  fetchLiveBuoys,
   fetchMarineGrid,
   marineGridCoversViewport,
   sampleMarineAt,
@@ -66,6 +68,7 @@ import { formatTempDeg } from '../utils/units';
 import type { MapCaptureHandle } from '../utils/stormClipExporter';
 import type {
   BasemapStyle,
+  BuoyObservation,
   CompositeMode,
   CrossSectionBaseline,
   CursorTelemetry,
@@ -206,6 +209,7 @@ interface RadarMapProps {
   mapCaptureRef?: React.MutableRefObject<MapCaptureHandle | null>;
   cameraCommand: CameraCommand | null;
   onMapClick: (lat: number, lon: number) => void;
+  onSelectBuoy?: (buoy: BuoyObservation) => void;
   onSelectStation: (station: RadarStation) => void;
   onSelectAlert: (alert: WeatherAlertFeature) => void;
   onSelectStormCell: (cell: StormCellAttribute | null) => void;
@@ -250,6 +254,9 @@ const SWELL_ARROWS_SOURCE = 'baric-swell-arrows-src';
 const SWELL_ARROWS_LAYER = 'baric-swell-arrows-layer';
 const SWELL_ARROW_IMG_DARK = 'baric-swell-arrow-dark';
 const SWELL_ARROW_IMG_LIGHT = 'baric-swell-arrow-light';
+const BUOYS_SOURCE = 'baric-buoys-src';
+const BUOYS_DOT = 'baric-buoys-dot';
+const BUOYS_LABEL = 'baric-buoys-label';
 const TDWR_SOURCE = 'baric-tdwr-src';
 const TDWR_LAYER = 'baric-tdwr-layer';
 const SPC_SOURCE = 'baric-spc-src';
@@ -538,6 +545,9 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
   const waveLayerRef = useRef<WaveHeightLayer | null>(null);
   const marineGridRef = useRef<MarineGrid | null>(null);
   const marineAbortRef = useRef<AbortController | null>(null);
+  const buoysRef = useRef<BuoyObservation[]>([]);
+  const buoysByIdRef = useRef<Map<string, BuoyObservation>>(new Map());
+  const buoysAbortRef = useRef<AbortController | null>(null);
   const isobarWorkerRef = useRef<Worker | null>(null);
   const isobarReqIdRef = useRef(0);
   const isobarBundleRef = useRef<IsobarGeoJsonBundle | null>(null);
@@ -762,6 +772,26 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         }
       }
 
+      // 2b. Check live NOAA NDBC buoy pins when Waves is active
+      if (cur.wavesEnabled && map.getLayer(BUOYS_DOT)) {
+        const buoyHits = map.queryRenderedFeatures(e.point, {
+          layers: [BUOYS_DOT],
+        });
+        const buoyId = buoyHits[0]?.properties?.id as string | undefined;
+        if (buoyId) {
+          const buoy = buoysByIdRef.current.get(buoyId);
+          if (buoy) {
+            cur.onSelectStormCell(null);
+            if (cur.onSelectBuoy) {
+              cur.onSelectBuoy(buoy);
+            } else {
+              cur.onMapClick(buoy.lat, buoy.lon);
+            }
+            return;
+          }
+        }
+      }
+
       // 3. Check NWS alert polygons
       if (cur.overlays.nwsAlerts && map.getLayer(ALERTS_FILL)) {
         const alertHits = map.queryRenderedFeatures(e.point, {
@@ -802,6 +832,9 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
           interactiveLayers.push(STORM_CELLS_DOT, STORM_CELLS_HALO);
         }
         if (map.getLayer(STATIONS_DOT)) interactiveLayers.push(STATIONS_DOT);
+        if (cur.wavesEnabled && map.getLayer(BUOYS_DOT)) {
+          interactiveLayers.push(BUOYS_DOT);
+        }
         if (cur.overlays.nwsAlerts && map.getLayer(ALERTS_FILL)) {
           interactiveLayers.push(ALERTS_FILL);
         }
@@ -973,6 +1006,12 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         cur.wavesEnabled && marineGridRef.current
           ? sampleMarineAt(marineGridRef.current, lat, lon, forecastHour)
           : null;
+      let hoveredBuoy: BuoyObservation | null = null;
+      if (cur.wavesEnabled && map.getLayer(BUOYS_DOT)) {
+        const buoyHits = map.queryRenderedFeatures(e.point, { layers: [BUOYS_DOT] });
+        const bid = buoyHits[0]?.properties?.id as string | undefined;
+        if (bid) hoveredBuoy = buoysByIdRef.current.get(bid) ?? null;
+      }
 
       let echoTopKft: number | null = null;
       let echoTopSource: 'measured' | 'estimated' | null = null;
@@ -1010,9 +1049,11 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         windUpperDirectionDeg: upperWindSample?.directionFromDeg ?? null,
         windShearKt,
         pressureHpa: pressureSample,
-        waveHeightM: marineSample?.waveHeightM ?? null,
-        wavePeriodS: marineSample?.wavePeriodS ?? null,
-        waveDirDeg: marineSample?.waveDirDeg ?? null,
+        waveHeightM: hoveredBuoy?.waveHeightM ?? marineSample?.waveHeightM ?? null,
+        wavePeriodS: hoveredBuoy?.dominantPeriodS ?? marineSample?.wavePeriodS ?? null,
+        waveDirDeg: hoveredBuoy?.meanWaveDirDeg ?? marineSample?.waveDirDeg ?? null,
+        buoyId: hoveredBuoy?.id ?? null,
+        buoyWaterTempC: hoveredBuoy?.waterTempC ?? null,
         swellHeightM: marineSample?.swellHeightM ?? null,
       });
     });
@@ -1403,6 +1444,8 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       if (!cur.wavesEnabled) {
         marineAbortRef.current?.abort();
         marineAbortRef.current = null;
+        buoysAbortRef.current?.abort();
+        buoysAbortRef.current = null;
         waveLayer.setConfig({
           enabled: false,
           theme: mapTheme,
@@ -1410,7 +1453,31 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
           hourFloat: forecastHour,
         });
         applySwellArrowsToMap(map, null, forecastHour, false);
+        applyBuoysToMap(map, [], cur.units, false);
         return;
+      }
+
+      // Lazily load & display live NOAA NDBC buoys (5-min edge & browser cache; zero calls when Waves is OFF)
+      if (buoysRef.current.length > 0) {
+        applyBuoysToMap(map, buoysRef.current, cur.units, true);
+      }
+      if (!buoysAbortRef.current) {
+        const buoyCtrl = new AbortController();
+        buoysAbortRef.current = buoyCtrl;
+        fetchLiveBuoys(buoyCtrl.signal)
+          .then((buoys) => {
+            if (buoysAbortRef.current === buoyCtrl) buoysAbortRef.current = null;
+            if (buoyCtrl.signal.aborted) return;
+            buoysRef.current = buoys;
+            const byId = new Map<string, BuoyObservation>();
+            for (const b of buoys) byId.set(b.id, b);
+            buoysByIdRef.current = byId;
+            const latest = latestRef.current;
+            applyBuoysToMap(map, buoys, latest.units, latest.wavesEnabled);
+          })
+          .catch(() => {
+            if (buoysAbortRef.current === buoyCtrl) buoysAbortRef.current = null;
+          });
       }
 
       const b = map.getBounds();
@@ -1715,6 +1782,8 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       windAbortRef.current = null;
       marineAbortRef.current?.abort();
       marineAbortRef.current = null;
+      buoysAbortRef.current?.abort();
+      buoysAbortRef.current = null;
       isobarWorkerRef.current?.terminate();
       isobarWorkerRef.current = null;
       styleReadyRef.current = false;
@@ -2050,11 +2119,11 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     syncIsobarLabelUnits(map, units);
   }, [units.pressure, theme]);
 
-  // 3b3. Synchronize Marine Wave Height GPU layer & directional Swell Arrows
+  // 3b3. Synchronize Marine Wave Height GPU layer, directional Swell Arrows & NOAA NDBC Buoys
   useEffect(() => {
     if (!styleReadyRef.current) return;
     refreshMarineRef.current();
-  }, [wavesEnabled, theme, basemap, activeFrameIndex, frames]);
+  }, [wavesEnabled, theme, basemap, activeFrameIndex, frames, units.distance, units.temp, units.wind]);
 
   const singleWsrMode =
     proMode &&
@@ -3100,6 +3169,65 @@ function setupOverlayLayers(
           6.8,
           1,
         ],
+      },
+    });
+  }
+
+  // Live NOAA NDBC Ocean & Great Lakes Buoys / C-MAN Stations (shown only when Waves is active)
+  if (!map.getSource(BUOYS_SOURCE)) {
+    map.addSource(BUOYS_SOURCE, { type: 'geojson', data: emptyFc });
+    map.addLayer({
+      id: BUOYS_DOT,
+      type: 'circle',
+      source: BUOYS_SOURCE,
+      minzoom: 3.2,
+      layout: { visibility: 'none' },
+      paint: {
+        'circle-radius': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          3.2,
+          2.8,
+          6,
+          4.2,
+          9,
+          5.6,
+        ],
+        'circle-color': [
+          'case',
+          ['==', ['get', 'isRough'], 1],
+          '#fb7185',
+          ['==', ['get', 'hasWave'], 1],
+          '#2dd4bf',
+          '#38bdf8',
+        ],
+        'circle-stroke-color': theme === 'dark' ? '#06101c' : '#ffffff',
+        'circle-stroke-width': 1.5,
+      },
+    });
+    map.addLayer({
+      id: BUOYS_LABEL,
+      type: 'symbol',
+      source: BUOYS_SOURCE,
+      minzoom: 5.4,
+      layout: {
+        visibility: 'none',
+        'text-field': ['get', 'label'],
+        'text-size': 10,
+        'text-offset': [0, 1.2],
+        'text-anchor': 'top',
+        'text-font': ['Noto Sans Regular'],
+        'text-allow-overlap': false,
+        'text-padding': 6,
+      },
+      paint: {
+        'text-color': theme === 'dark' ? '#ccfbf1' : '#0f5156',
+        'text-halo-color':
+          theme === 'dark'
+            ? 'rgba(6, 13, 26, 0.92)'
+            : 'rgba(255, 255, 255, 0.94)',
+        'text-halo-width': 1.4,
       },
     });
   }
@@ -4414,5 +4542,28 @@ function applySwellArrowsToMap(
   }
   if (map.getLayer(SWELL_ARROWS_LAYER)) {
     map.setLayoutProperty(SWELL_ARROWS_LAYER, 'visibility', vis);
+  }
+}
+
+function applyBuoysToMap(
+  map: maplibregl.Map,
+  buoys: BuoyObservation[],
+  units: UnitPreferences,
+  visible: boolean,
+): void {
+  const src = map.getSource(BUOYS_SOURCE) as maplibregl.GeoJSONSource | undefined;
+  const vis = visible && buoys.length > 0 ? 'visible' : 'none';
+  if (src) {
+    src.setData(
+      visible && buoys.length > 0
+        ? buildBuoysGeoJson(buoys, units)
+        : { type: 'FeatureCollection', features: [] },
+    );
+  }
+  if (map.getLayer(BUOYS_DOT)) {
+    map.setLayoutProperty(BUOYS_DOT, 'visibility', vis);
+  }
+  if (map.getLayer(BUOYS_LABEL)) {
+    map.setLayoutProperty(BUOYS_LABEL, 'visibility', vis);
   }
 }

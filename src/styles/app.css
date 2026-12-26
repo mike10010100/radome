@@ -3890,6 +3890,11 @@ input[type="range"].baric-range:focus-visible {
   font-weight: 600;
 }
 
+.tel-buoy {
+  color: #0f766e;
+  font-weight: 600;
+}
+
 @media (prefers-color-scheme: dark) {
   .tel-echotop {
     color: #7dd3fc;
@@ -3905,6 +3910,9 @@ input[type="range"].baric-range:focus-visible {
   }
   .tel-waves {
     color: #38bdf8;
+  }
+  .tel-buoy {
+    color: #2dd4bf;
   }
 }
 :root:has(> head > meta[name="color-scheme"][content="dark"]) .tel-echotop {
@@ -3922,6 +3930,9 @@ input[type="range"].baric-range:focus-visible {
 :root:has(> head > meta[name="color-scheme"][content="dark"]) .tel-waves {
   color: #38bdf8;
 }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .tel-buoy {
+  color: #2dd4bf;
+}
 :root:has(> head > meta[name="color-scheme"][content="light"]) .tel-echotop {
   color: #0369a1;
 }
@@ -3936,6 +3947,9 @@ input[type="range"].baric-range:focus-visible {
 }
 :root:has(> head > meta[name="color-scheme"][content="light"]) .tel-waves {
   color: #0284c7;
+}
+:root:has(> head > meta[name="color-scheme"][content="light"]) .tel-buoy {
+  color: #0f766e;
 }
 
 .tel-coords {
@@ -4612,6 +4626,59 @@ input[type="range"].baric-range:focus-visible {
   gap: 6px;
   padding-top: 6px;
   border-top: 1px solid var(--border);
+}
+
+.marine-sea-stats.has-sst {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 10px;
+}
+
+.marine-stat-val.is-sst {
+  color: var(--teal-text);
+}
+
+.marine-buoy-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.marine-buoy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+.marine-buoy-id {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--teal-text);
+}
+
+.marine-buoy-age {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.marine-buoy-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.marine-buoy-metrics strong {
+  color: var(--text);
+  font-weight: 600;
 }
 
 .marine-stat {
