@@ -58,6 +58,266 @@ export interface ParseLevel2Options {
   compact16Bit?: boolean;
 }
 
+interface MomentGeometryMeta {
+  gateCount: number;
+  firstGateM: number;
+  gateSizeM: number;
+  scale: number;
+  offset: number;
+  dataWordSize: 8 | 16;
+}
+
+function parseArchive2Header(
+  view: DataView,
+  fallbackStationId: string,
+): { cursor: number; stationId: string; timestampMs: number } {
+  let cursor = 0;
+  let stationId = fallbackStationId;
+  let timestampMs = Date.now();
+
+  const magic = readAscii(view, 0, 4);
+  if (magic === 'AR2V' || magic === 'ARCH') {
+    const mjd = view.getUint32(12, false);
+    const msOfDay = view.getUint32(16, false);
+    const site = readAscii(view, 20, 4).trim();
+    if (site.length === 4) stationId = site;
+    if (mjd > 10000 && mjd < 100000 && msOfDay <= 86400 * 1000) {
+      timestampMs = (mjd - 1) * 86400 * 1000 + msOfDay;
+    }
+    cursor = 24;
+  }
+
+  return { cursor, stationId, timestampMs };
+}
+
+function collectRadialsFromRecords(
+  bytes: Uint8Array,
+  view: DataView,
+  startCursor: number,
+  maxElevationDeg?: number,
+): { radialsByElev: Map<number, RawRadial[]>; vcp: number | null } {
+  const radialsByElev = new Map<number, RawRadial[]>();
+  let cursor = startCursor;
+  let vcp: number | null = null;
+
+  while (cursor + 4 <= bytes.length) {
+    const controlWord = view.getInt32(cursor, false);
+    cursor += 4;
+    const blockSize = Math.abs(controlWord);
+    if (blockSize <= 0 || cursor + blockSize > bytes.length) break;
+
+    const rawBlock = bytes.subarray(cursor, cursor + blockSize);
+    cursor += blockSize;
+
+    let blockBytes: Uint8Array;
+    if (
+      rawBlock.length >= 4 &&
+      rawBlock[0] === 0x42 &&
+      rawBlock[1] === 0x5a &&
+      rawBlock[2] === 0x68
+    ) {
+      try {
+        blockBytes = decompressBzip2(rawBlock);
+      } catch {
+        continue;
+      }
+    } else {
+      blockBytes = rawBlock;
+    }
+
+    const foundVcp = parseLdmBlock(blockBytes, radialsByElev, maxElevationDeg);
+    if (foundVcp !== null && vcp === null) vcp = foundVcp;
+  }
+
+  return { radialsByElev, vcp };
+}
+
+function computeTiltMomentMeta(radials: RawRadial[]): {
+  azimuths: Float32Array;
+  elevSum: number;
+  nyquistMs: number | null;
+  momentMeta: Map<SingleSiteProduct, MomentGeometryMeta>;
+} {
+  const radialCount = radials.length;
+  const azimuths = new Float32Array(radialCount);
+  let elevSum = 0;
+  let nyquistMs: number | null = null;
+  const momentMeta = new Map<SingleSiteProduct, MomentGeometryMeta>();
+
+  for (let r = 0; r < radialCount; r++) {
+    const rad = radials[r];
+    azimuths[r] = rad.azimuthDeg;
+    elevSum += rad.elevationDeg;
+    if (nyquistMs === null && rad.nyquistMs !== null) {
+      nyquistMs = rad.nyquistMs;
+    }
+    for (const m of rad.moments) {
+      const existing = momentMeta.get(m.moment);
+      if (!existing || m.gateCount > existing.gateCount) {
+        momentMeta.set(m.moment, {
+          gateCount: m.gateCount,
+          firstGateM: m.firstGateM,
+          gateSizeM: m.gateSizeM,
+          scale: m.scale,
+          offset: m.offset,
+          dataWordSize: m.dataWordSize,
+        });
+      }
+    }
+  }
+
+  return { azimuths, elevSum, nyquistMs, momentMeta };
+}
+
+function copyRadialMomentRow(
+  m: RawRadialMoment,
+  meta: MomentGeometryMeta,
+  matrix: Uint8Array | Uint16Array,
+  rowOffset: number,
+  maxCode: number,
+  bounds: { minRaw: number; maxRaw: number },
+): void {
+  const copyLen = Math.min(m.gateCount, meta.gateCount);
+  const sameEncoding =
+    m.scale === meta.scale && m.offset === meta.offset && m.dataWordSize === meta.dataWordSize;
+
+  if (sameEncoding) {
+    matrix.set(m.raw.subarray(0, copyLen), rowOffset);
+    for (let g = 0; g < copyLen; g++) {
+      const code = m.raw[g];
+      if (code > 1) {
+        if (code < bounds.minRaw) bounds.minRaw = code;
+        if (code > bounds.maxRaw) bounds.maxRaw = code;
+      }
+    }
+    return;
+  }
+
+  const invSrcScale = m.scale !== 0 ? 1 / m.scale : 1;
+  for (let g = 0; g < copyLen; g++) {
+    const srcCode = m.raw[g];
+    if (srcCode <= 1) continue;
+    const val = (srcCode - m.offset) * invSrcScale;
+    const remapped = Math.max(2, Math.min(maxCode, Math.round(val * meta.scale + meta.offset)));
+    matrix[rowOffset + g] = remapped;
+    if (remapped < bounds.minRaw) bounds.minRaw = remapped;
+    if (remapped > bounds.maxRaw) bounds.maxRaw = remapped;
+  }
+}
+
+function compactSliceTo8Bit(
+  momentKey: SingleSiteProduct,
+  meta: MomentGeometryMeta,
+  matrix: Uint8Array | Uint16Array,
+  totalGates: number,
+  minVal: number,
+  maxVal: number,
+): Level2MomentSlice {
+  const invMetaScale = meta.scale !== 0 ? 1 / meta.scale : 1;
+  const span = maxVal - minVal || 1;
+  const qScale = 253 / span;
+  const qOffset = 2 - minVal * qScale;
+  const compacted = new Uint8Array(totalGates);
+  for (let i = 0; i < totalGates; i++) {
+    const code = matrix[i];
+    if (code <= 1) continue;
+    const val = (code - meta.offset) * invMetaScale;
+    compacted[i] = Math.max(2, Math.min(255, Math.round(val * qScale + qOffset)));
+  }
+  return {
+    moment: momentKey,
+    gateCount: meta.gateCount,
+    firstGateM: meta.firstGateM,
+    gateSizeM: meta.gateSizeM,
+    scale: qScale,
+    offset: qOffset,
+    dataWordSize: 8,
+    raw: compacted,
+    minVal,
+    maxVal,
+  };
+}
+
+function buildMomentSlice(
+  radials: RawRadial[],
+  momentKey: SingleSiteProduct,
+  meta: MomentGeometryMeta,
+  compact16Bit: boolean,
+): Level2MomentSlice | null {
+  const radialCount = radials.length;
+  const totalGates = radialCount * meta.gateCount;
+  const matrix =
+    meta.dataWordSize === 16 ? new Uint16Array(totalGates) : new Uint8Array(totalGates);
+  const maxCode = meta.dataWordSize === 16 ? 65535 : 255;
+  const bounds = { minRaw: maxCode + 1, maxRaw: -1 };
+
+  for (let r = 0; r < radialCount; r++) {
+    const m = radials[r].moments.find((item) => item.moment === momentKey);
+    if (!m) continue;
+    copyRadialMomentRow(m, meta, matrix, r * meta.gateCount, maxCode, bounds);
+  }
+
+  if (bounds.minRaw > bounds.maxRaw) return null;
+
+  const invMetaScale = meta.scale !== 0 ? 1 / meta.scale : 1;
+  const vA = (bounds.minRaw - meta.offset) * invMetaScale;
+  const vB = (bounds.maxRaw - meta.offset) * invMetaScale;
+  const minVal = Math.min(vA, vB);
+  const maxVal = Math.max(vA, vB);
+
+  if (compact16Bit && meta.dataWordSize === 16) {
+    return compactSliceTo8Bit(momentKey, meta, matrix, totalGates, minVal, maxVal);
+  }
+
+  return {
+    moment: momentKey,
+    gateCount: meta.gateCount,
+    firstGateM: meta.firstGateM,
+    gateSizeM: meta.gateSizeM,
+    scale: meta.scale,
+    offset: meta.offset,
+    dataWordSize: meta.dataWordSize,
+    raw: matrix,
+    minVal,
+    maxVal,
+  };
+}
+
+const MOMENT_PRIORITY: SingleSiteProduct[] = ['REF', 'VEL', 'RHO', 'ZDR', 'SW', 'PHI'];
+
+function assembleTiltFromRadials(
+  elevNum: number,
+  radials: RawRadial[],
+  compact16Bit: boolean,
+): Level2Tilt | null {
+  if (radials.length < 30) return null;
+  radials.sort((a, b) => a.azimuthDeg - b.azimuthDeg);
+
+  const { azimuths, elevSum, nyquistMs, momentMeta } = computeTiltMomentMeta(radials);
+  const moments: Partial<Record<SingleSiteProduct, Level2MomentSlice>> = {};
+  const availableMoments: SingleSiteProduct[] = [];
+
+  for (const [momentKey, meta] of momentMeta.entries()) {
+    const slice = buildMomentSlice(radials, momentKey, meta, compact16Bit);
+    if (!slice) continue;
+    moments[momentKey] = slice;
+    availableMoments.push(momentKey);
+  }
+
+  if (availableMoments.length === 0) return null;
+  availableMoments.sort((a, b) => MOMENT_PRIORITY.indexOf(a) - MOMENT_PRIORITY.indexOf(b));
+
+  return {
+    elevationNumber: elevNum,
+    elevationDeg: Math.round((elevSum / radials.length) * 10) / 10,
+    radialCount: radials.length,
+    azimuths,
+    nyquistMs,
+    moments,
+    availableMoments,
+  };
+}
+
 /**
  * Parses a full NOAA NEXRAD Level II Archive2 (.V06 / AR2V0006..0008) binary volume scan
  * directly in the browser or Web Worker per NOAA ICD 2620010.
@@ -79,237 +339,45 @@ export function parseNexradLevel2(
     throw new Error('NEXRAD Level II file too small');
   }
 
-  let cursor = 0;
-  let stationId = fallbackStationId;
-  let timestampMs = Date.now();
-  let vcp: number | null = null;
+  const { cursor, stationId, timestampMs } = parseArchive2Header(view, fallbackStationId);
+  const { radialsByElev, vcp } = collectRadialsFromRecords(
+    bytes,
+    view,
+    cursor,
+    options?.maxElevationDeg,
+  );
 
-  // Check 24-byte Archive2 volume header ("AR2V0006." / "AR2V0007." / "AR2V0008." / "ARCHIVE2.")
-  const magic = readAscii(view, 0, 4);
-  if (magic === 'AR2V' || magic === 'ARCH') {
-    const mjd = view.getUint32(12, false);
-    const msOfDay = view.getUint32(16, false);
-    const site = readAscii(view, 20, 4).trim();
-    if (site.length === 4) stationId = site;
-    if (mjd > 10000 && mjd < 100000 && msOfDay <= 86400 * 1000) {
-      timestampMs = (mjd - 1) * 86400 * 1000 + msOfDay;
-    }
-    cursor = 24;
-  }
-
-  const radialsByElev = new Map<number, RawRadial[]>();
-
-  // Walk LDM compressed (or uncompressed) records
-  while (cursor + 4 <= bytes.length) {
-    const controlWord = view.getInt32(cursor, false);
-    cursor += 4;
-    const blockSize = Math.abs(controlWord);
-    if (blockSize <= 0 || cursor + blockSize > bytes.length) break;
-
-    const rawBlock = bytes.subarray(cursor, cursor + blockSize);
-    cursor += blockSize;
-
-    let blockBytes: Uint8Array;
-    if (
-      rawBlock.length >= 4 &&
-      rawBlock[0] === 0x42 &&
-      rawBlock[1] === 0x5a &&
-      rawBlock[2] === 0x68
-    ) {
-      try {
-        blockBytes = decompressBzip2(rawBlock);
-      } catch {
-        // Skip any malformed trailing block cleanly
-        continue;
-      }
-    } else {
-      blockBytes = rawBlock;
-    }
-
-    const foundVcp = parseLdmBlock(blockBytes, radialsByElev, options?.maxElevationDeg);
-    if (foundVcp !== null && vcp === null) vcp = foundVcp;
-  }
-
-  // Assemble clean sorted tilts
   const tilts: Level2Tilt[] = [];
-  const elevNumbers = Array.from(radialsByElev.keys()).sort((a, b) => a - b);
+  const elevNumbers = Array.from(radialsByElev.keys()).toSorted((a, b) => a - b);
+  const compact16Bit = Boolean(options?.compact16Bit);
 
   for (const elevNum of elevNumbers) {
     const radials = radialsByElev.get(elevNum);
-    if (!radials || radials.length < 30) continue;
-
-    // Sort radials ascending by azimuth [0..360)
-    radials.sort((a, b) => a.azimuthDeg - b.azimuthDeg);
-
-    const radialCount = radials.length;
-    const azimuths = new Float32Array(radialCount);
-    let elevSum = 0;
-    let nyquistMs: number | null = null;
-
-    // Determine dominant gate geometry per moment in this tilt
-    const momentMeta = new Map<
-      SingleSiteProduct,
-      {
-        gateCount: number;
-        firstGateM: number;
-        gateSizeM: number;
-        scale: number;
-        offset: number;
-        dataWordSize: 8 | 16;
-      }
-    >();
-
-    for (let r = 0; r < radialCount; r++) {
-      const rad = radials[r];
-      azimuths[r] = rad.azimuthDeg;
-      elevSum += rad.elevationDeg;
-      if (nyquistMs === null && rad.nyquistMs !== null) {
-        nyquistMs = rad.nyquistMs;
-      }
-      for (const m of rad.moments) {
-        const existing = momentMeta.get(m.moment);
-        if (!existing || m.gateCount > existing.gateCount) {
-          momentMeta.set(m.moment, {
-            gateCount: m.gateCount,
-            firstGateM: m.firstGateM,
-            gateSizeM: m.gateSizeM,
-            scale: m.scale,
-            offset: m.offset,
-            dataWordSize: m.dataWordSize,
-          });
-        }
-      }
-    }
-
-    const moments: Partial<Record<SingleSiteProduct, Level2MomentSlice>> = {};
-    const availableMoments: SingleSiteProduct[] = [];
-
-    for (const [momentKey, meta] of momentMeta.entries()) {
-      const totalGates = radialCount * meta.gateCount;
-      const matrix =
-        meta.dataWordSize === 16 ? new Uint16Array(totalGates) : new Uint8Array(totalGates);
-      const maxCode = meta.dataWordSize === 16 ? 65535 : 255;
-      let minRaw = maxCode + 1;
-      let maxRaw = -1;
-
-      for (let r = 0; r < radialCount; r++) {
-        const m = radials[r].moments.find((item) => item.moment === momentKey);
-        if (!m) continue;
-        const copyLen = Math.min(m.gateCount, meta.gateCount);
-        const rowOffset = r * meta.gateCount;
-        const sameEncoding =
-          m.scale === meta.scale &&
-          m.offset === meta.offset &&
-          m.dataWordSize === meta.dataWordSize;
-
-        if (sameEncoding) {
-          matrix.set(m.raw.subarray(0, copyLen), rowOffset);
-          for (let g = 0; g < copyLen; g++) {
-            const code = m.raw[g];
-            if (code > 1) {
-              if (code < minRaw) minRaw = code;
-              if (code > maxRaw) maxRaw = code;
-            }
-          }
-        } else {
-          const invSrcScale = m.scale !== 0 ? 1 / m.scale : 1;
-          for (let g = 0; g < copyLen; g++) {
-            const srcCode = m.raw[g];
-            if (srcCode <= 1) continue;
-            const val = (srcCode - m.offset) * invSrcScale;
-            const remapped = Math.max(
-              2,
-              Math.min(maxCode, Math.round(val * meta.scale + meta.offset)),
-            );
-            matrix[rowOffset + g] = remapped;
-            if (remapped < minRaw) minRaw = remapped;
-            if (remapped > maxRaw) maxRaw = remapped;
-          }
-        }
-      }
-
-      if (minRaw <= maxRaw) {
-        const invMetaScale = meta.scale !== 0 ? 1 / meta.scale : 1;
-        const vA = (minRaw - meta.offset) * invMetaScale;
-        const vB = (maxRaw - meta.offset) * invMetaScale;
-        const minVal = Math.min(vA, vB);
-        const maxVal = Math.max(vA, vB);
-
-        if (options?.compact16Bit && meta.dataWordSize === 16) {
-          // Quantize 16-bit moment into 8-bit [2..255] linearly across [minVal..maxVal]
-          // (matches 256-entry GPU color LUT precision while cutting memory by 50%)
-          const span = maxVal - minVal || 1;
-          const qScale = 253 / span;
-          const qOffset = 2 - minVal * qScale;
-          const compacted = new Uint8Array(totalGates);
-          for (let i = 0; i < totalGates; i++) {
-            const code = matrix[i];
-            if (code <= 1) continue;
-            const val = (code - meta.offset) * invMetaScale;
-            compacted[i] = Math.max(2, Math.min(255, Math.round(val * qScale + qOffset)));
-          }
-          moments[momentKey] = {
-            moment: momentKey,
-            gateCount: meta.gateCount,
-            firstGateM: meta.firstGateM,
-            gateSizeM: meta.gateSizeM,
-            scale: qScale,
-            offset: qOffset,
-            dataWordSize: 8,
-            raw: compacted,
-            minVal,
-            maxVal,
-          };
-        } else {
-          moments[momentKey] = {
-            moment: momentKey,
-            gateCount: meta.gateCount,
-            firstGateM: meta.firstGateM,
-            gateSizeM: meta.gateSizeM,
-            scale: meta.scale,
-            offset: meta.offset,
-            dataWordSize: meta.dataWordSize,
-            raw: matrix,
-            minVal,
-            maxVal,
-          };
-        }
-        availableMoments.push(momentKey);
-      }
-    }
-
-    if (availableMoments.length > 0) {
-      // Order moments nicely: REF, VEL, RHO, ZDR, SW, PHI
-      const priority: SingleSiteProduct[] = ['REF', 'VEL', 'RHO', 'ZDR', 'SW', 'PHI'];
-      availableMoments.sort((a, b) => priority.indexOf(a) - priority.indexOf(b));
-
-      tilts.push({
-        elevationNumber: elevNum,
-        elevationDeg: Math.round((elevSum / radialCount) * 10) / 10,
-        radialCount,
-        azimuths,
-        nyquistMs,
-        moments,
-        availableMoments,
-      });
-    }
+    if (!radials) continue;
+    const tilt = assembleTiltFromRadials(elevNum, radials, compact16Bit);
+    if (tilt) tilts.push(tilt);
   }
 
   if (tilts.length === 0) {
     throw new Error('No Message Type 31 sweeps decoded in this scan');
   }
 
-  // Prune redundant split-cut moment copies that selectSweepForMoment never selects
-  // (e.g. shorter-range REF/ZDR/RHO/PHI duplicated on the Doppler cut at the same elevation).
-  const prunedTilts = pruneSplitCutDuplicates(tilts);
-
   return {
     stationId,
     scanKey,
     timestampMs,
     vcp,
-    tilts: prunedTilts,
+    tilts: pruneSplitCutDuplicates(tilts),
   };
+}
+
+function pickSplitCutWinner(candidates: Level2Tilt[], moment: SingleSiteProduct): Level2Tilt {
+  if (moment === 'VEL' || moment === 'SW') {
+    return candidates.toSorted((a, b) => (b.nyquistMs ?? 0) - (a.nyquistMs ?? 0))[0];
+  }
+  return candidates.toSorted(
+    (a, b) => (b.moments[moment]?.gateCount ?? 0) - (a.moments[moment]?.gateCount ?? 0),
+  )[0];
 }
 
 function pruneSplitCutDuplicates(tilts: Level2Tilt[]): Level2Tilt[] {
@@ -320,18 +388,12 @@ function pruneSplitCutDuplicates(tilts: Level2Tilt[]): Level2Tilt[] {
     else groups.push([tilt]);
   }
 
-  const allMoments: SingleSiteProduct[] = ['REF', 'VEL', 'RHO', 'ZDR', 'SW', 'PHI'];
   for (const group of groups) {
     if (group.length <= 1) continue;
-    for (const moment of allMoments) {
+    for (const moment of MOMENT_PRIORITY) {
       const candidates = group.filter((t) => Boolean(t.moments[moment]));
       if (candidates.length <= 1) continue;
-      const winner =
-        moment === 'VEL' || moment === 'SW'
-          ? [...candidates].sort((a, b) => (b.nyquistMs ?? 0) - (a.nyquistMs ?? 0))[0]
-          : [...candidates].sort(
-              (a, b) => (b.moments[moment]?.gateCount ?? 0) - (a.moments[moment]?.gateCount ?? 0),
-            )[0];
+      const winner = pickSplitCutWinner(candidates, moment);
       for (const tilt of candidates) {
         if (tilt !== winner) {
           delete tilt.moments[moment];
@@ -356,7 +418,7 @@ export function getUniqueElevations(volume: Level2Volume): number[] {
       seen.push(rounded);
     }
   }
-  return seen.sort((a, b) => a - b);
+  return seen.toSorted((a, b) => a - b);
 }
 
 /**
@@ -382,27 +444,154 @@ export function selectSweepForMoment(
   const candidates = volume.tilts.filter((t) => Boolean(t.moments[rawMoment]));
   if (candidates.length === 0) return volume.tilts[0] ?? null;
 
-  // Find candidates near target elevation angle
   const near = candidates.filter((t) => Math.abs(t.elevationDeg - safeTarget) < 0.28);
   const pool = near.length > 0 ? near : candidates;
 
   if (rawMoment === 'VEL' || rawMoment === 'SW') {
-    // Prefer higher Nyquist velocity (Doppler cut), then closest elevation
-    return [...pool].sort((a, b) => {
+    return pool.toSorted((a, b) => {
       const eDiff = Math.abs(a.elevationDeg - safeTarget) - Math.abs(b.elevationDeg - safeTarget);
       if (Math.abs(eDiff) > 0.25) return eDiff;
       return (b.nyquistMs ?? 0) - (a.nyquistMs ?? 0);
     })[0];
   }
 
-  // For REF / RHO / ZDR / PHI: prefer closest elevation, then larger gate count (long-range cut)
-  return [...pool].sort((a, b) => {
+  return pool.toSorted((a, b) => {
     const eDiff = Math.abs(a.elevationDeg - safeTarget) - Math.abs(b.elevationDeg - safeTarget);
     if (Math.abs(eDiff) > 0.25) return eDiff;
     const ga = a.moments[rawMoment]?.gateCount ?? 0;
     const gb = b.moments[rawMoment]?.gateCount ?? 0;
     return gb - ga;
   })[0];
+}
+
+function parseDataMomentBlock(
+  view: DataView,
+  blockBytes: Uint8Array,
+  blockOff: number,
+  msgEnd: number,
+  momentKey: SingleSiteProduct,
+): RawRadialMoment | null {
+  const gateCount = view.getUint16(blockOff + 8, false);
+  const firstGateM = view.getUint16(blockOff + 10, false);
+  const gateSizeM = view.getUint16(blockOff + 12, false);
+  const dataWordSize = view.getUint8(blockOff + 19);
+  const scale = view.getFloat32(blockOff + 20, false);
+  const offset = view.getFloat32(blockOff + 24, false);
+
+  if (
+    gateCount === 0 ||
+    gateCount > MAX_GATES_PER_RADIAL ||
+    gateSizeM === 0 ||
+    (dataWordSize !== 8 && dataWordSize !== 16) ||
+    !Number.isFinite(scale) ||
+    scale === 0 ||
+    !Number.isFinite(offset)
+  ) {
+    return null;
+  }
+
+  const bytesPerGate = dataWordSize === 16 ? 2 : 1;
+  const dataStart = blockOff + 28;
+  if (dataStart + gateCount * bytesPerGate > msgEnd) return null;
+
+  let raw: Uint8Array | Uint16Array;
+  if (dataWordSize === 8) {
+    raw = blockBytes.slice(dataStart, dataStart + gateCount);
+  } else {
+    const u16 = new Uint16Array(gateCount);
+    for (let g = 0; g < gateCount; g++) {
+      u16[g] = view.getUint16(dataStart + g * 2, false);
+    }
+    raw = u16;
+  }
+
+  return {
+    moment: momentKey,
+    gateCount,
+    firstGateM,
+    gateSizeM,
+    scale,
+    offset,
+    dataWordSize,
+    raw,
+  };
+}
+
+function parseMsg31Radial(
+  view: DataView,
+  blockBytes: Uint8Array,
+  pos: number,
+  totalBytes: number,
+  maxElevationDeg?: number,
+): { radial: RawRadial | null; foundVcp: number | null } {
+  const payloadBase = pos + 28;
+  const msgEnd = pos + totalBytes;
+  const azimuthDeg = view.getFloat32(payloadBase + 12, false);
+  const elevationNumber = view.getUint8(payloadBase + 22);
+  const elevationDeg = view.getFloat32(payloadBase + 24, false);
+  const blockCount = view.getUint16(payloadBase + 30, false);
+
+  if (
+    maxElevationDeg !== undefined &&
+    Number.isFinite(elevationDeg) &&
+    elevationDeg > maxElevationDeg + 0.35
+  ) {
+    return { radial: null, foundVcp: null };
+  }
+
+  let foundVcp: number | null = null;
+  let nyquistMs: number | null = null;
+  const moments: RawRadialMoment[] = [];
+  const safeBlockCount = Math.min(blockCount, 12);
+
+  for (let b = 0; b < safeBlockCount; b++) {
+    const ptrPos = payloadBase + 32 + b * 4;
+    if (ptrPos + 4 > msgEnd) break;
+    const relPtr = view.getUint32(ptrPos, false);
+    const blockOff = payloadBase + relPtr;
+    if (blockOff + 28 > msgEnd) continue;
+
+    const blockType = String.fromCharCode(view.getUint8(blockOff));
+    const blockName = readAscii(view, blockOff + 1, 3).trim();
+
+    if (blockType === 'R' && blockName === 'VOL' && blockOff + 42 <= msgEnd) {
+      const vcpVal = view.getUint16(blockOff + 40, false);
+      if (vcpVal > 0 && vcpVal < 1000) foundVcp = vcpVal;
+    } else if (blockType === 'R' && blockName === 'RAD' && blockOff + 18 <= msgEnd) {
+      const nyqRaw = view.getInt16(blockOff + 16, false);
+      if (nyqRaw > 0 && nyqRaw < 32000) nyquistMs = nyqRaw * 0.01;
+    } else if (blockType === 'D' && SUPPORTED_MOMENTS.has(blockName as SingleSiteProduct)) {
+      const moment = parseDataMomentBlock(
+        view,
+        blockBytes,
+        blockOff,
+        msgEnd,
+        blockName as SingleSiteProduct,
+      );
+      if (moment) moments.push(moment);
+    }
+  }
+
+  const validGeometry =
+    moments.length > 0 &&
+    Number.isFinite(azimuthDeg) &&
+    Number.isFinite(elevationDeg) &&
+    elevationDeg >= -5 &&
+    elevationDeg <= 90 &&
+    elevationNumber > 0;
+
+  return {
+    foundVcp,
+    radial: validGeometry
+      ? {
+          azimuthDeg: ((azimuthDeg % 360) + 360) % 360,
+          elevationNumber,
+          elevationDeg,
+          nyquistMs,
+          moments,
+        }
+      : null,
+  };
 }
 
 function parseLdmBlock(
@@ -415,132 +604,35 @@ function parseLdmBlock(
   let foundVcp: number | null = null;
 
   while (pos + 28 <= blockBytes.length) {
-    // 12-byte CTM header + 16-byte Message Header
     const msgSizeHalfwords = view.getUint16(pos + 12, false);
     const msgType = view.getUint8(pos + 15);
 
-    if (msgType === 31) {
-      const totalBytes = 12 + msgSizeHalfwords * 2;
-      if (totalBytes < 60 || pos + totalBytes > blockBytes.length) {
-        break;
-      }
-
-      const payloadBase = pos + 28;
-      const azimuthDeg = view.getFloat32(payloadBase + 12, false);
-      const elevationNumber = view.getUint8(payloadBase + 22);
-      const elevationDeg = view.getFloat32(payloadBase + 24, false);
-      const blockCount = view.getUint16(payloadBase + 30, false);
-
-      // Skip high-angle tilts early when parsing compact loop/mobile volumes
-      if (
-        maxElevationDeg !== undefined &&
-        Number.isFinite(elevationDeg) &&
-        elevationDeg > maxElevationDeg + 0.35
-      ) {
-        pos += totalBytes;
-        continue;
-      }
-
-      let nyquistMs: number | null = null;
-      const moments: RawRadialMoment[] = [];
-
-      const safeBlockCount = Math.min(blockCount, 12);
-      for (let b = 0; b < safeBlockCount; b++) {
-        const ptrPos = payloadBase + 32 + b * 4;
-        if (ptrPos + 4 > pos + totalBytes) break;
-        const relPtr = view.getUint32(ptrPos, false);
-        const blockOff = payloadBase + relPtr;
-        if (blockOff + 28 > pos + totalBytes) continue;
-
-        const blockType = String.fromCharCode(view.getUint8(blockOff));
-        const blockName = readAscii(view, blockOff + 1, 3).trim();
-
-        if (blockType === 'R' && blockName === 'VOL' && blockOff + 42 <= pos + totalBytes) {
-          const vcpVal = view.getUint16(blockOff + 40, false);
-          if (vcpVal > 0 && vcpVal < 1000) foundVcp = vcpVal;
-        } else if (blockType === 'R' && blockName === 'RAD' && blockOff + 18 <= pos + totalBytes) {
-          const nyqRaw = view.getInt16(blockOff + 16, false);
-          if (nyqRaw > 0 && nyqRaw < 32000) nyquistMs = nyqRaw * 0.01;
-        } else if (blockType === 'D' && SUPPORTED_MOMENTS.has(blockName as SingleSiteProduct)) {
-          const momentKey = blockName as SingleSiteProduct;
-          const gateCount = view.getUint16(blockOff + 8, false);
-          const firstGateM = view.getUint16(blockOff + 10, false);
-          const gateSizeM = view.getUint16(blockOff + 12, false);
-          const dataWordSize = view.getUint8(blockOff + 19);
-          const scale = view.getFloat32(blockOff + 20, false);
-          const offset = view.getFloat32(blockOff + 24, false);
-
-          if (
-            gateCount === 0 ||
-            gateCount > MAX_GATES_PER_RADIAL ||
-            gateSizeM === 0 ||
-            (dataWordSize !== 8 && dataWordSize !== 16) ||
-            !Number.isFinite(scale) ||
-            scale === 0 ||
-            !Number.isFinite(offset)
-          ) {
-            continue;
-          }
-          const bytesPerGate = dataWordSize === 16 ? 2 : 1;
-          const dataStart = blockOff + 28;
-          if (dataStart + gateCount * bytesPerGate > pos + totalBytes) continue;
-
-          let raw: Uint8Array | Uint16Array;
-          if (dataWordSize === 8) {
-            raw = blockBytes.slice(dataStart, dataStart + gateCount);
-          } else {
-            const u16 = new Uint16Array(gateCount);
-            for (let g = 0; g < gateCount; g++) {
-              u16[g] = view.getUint16(dataStart + g * 2, false);
-            }
-            raw = u16;
-          }
-
-          moments.push({
-            moment: momentKey,
-            gateCount,
-            firstGateM,
-            gateSizeM,
-            scale,
-            offset,
-            dataWordSize: dataWordSize as 8 | 16,
-            raw,
-          });
-        }
-      }
-
-      if (
-        moments.length > 0 &&
-        Number.isFinite(azimuthDeg) &&
-        Number.isFinite(elevationDeg) &&
-        elevationDeg >= -5 &&
-        elevationDeg <= 90 &&
-        elevationNumber > 0
-      ) {
-        let list = radialsByElev.get(elevationNumber);
-        if (!list) {
-          list = [];
-          radialsByElev.set(elevationNumber, list);
-        }
-        if (list.length < MAX_RADIALS_PER_ELEV) {
-          list.push({
-            azimuthDeg: ((azimuthDeg % 360) + 360) % 360,
-            elevationNumber,
-            elevationDeg,
-            nyquistMs,
-            moments,
-          });
-        }
-      }
-
-      pos += totalBytes;
-    } else if (msgType === 0 && msgSizeHalfwords === 0) {
-      // Padding frame in metadata block
+    if (msgType !== 31) {
       pos += 2432;
-    } else {
-      // Legacy fixed-size 2432-byte messages (Msg 1, 2, 3, 5, 13, 15, 18)
-      pos += 2432;
+      continue;
     }
+
+    const totalBytes = 12 + msgSizeHalfwords * 2;
+    if (totalBytes < 60 || pos + totalBytes > blockBytes.length) {
+      break;
+    }
+
+    const parsed = parseMsg31Radial(view, blockBytes, pos, totalBytes, maxElevationDeg);
+    if (parsed.foundVcp !== null && foundVcp === null) {
+      foundVcp = parsed.foundVcp;
+    }
+    if (parsed.radial) {
+      let list = radialsByElev.get(parsed.radial.elevationNumber);
+      if (!list) {
+        list = [];
+        radialsByElev.set(parsed.radial.elevationNumber, list);
+      }
+      if (list.length < MAX_RADIALS_PER_ELEV) {
+        list.push(parsed.radial);
+      }
+    }
+
+    pos += totalBytes;
   }
 
   return foundVcp;

@@ -1,0 +1,625 @@
+/* ==========================================================================
+   Baric (baric.app) — Atmospheric Observatory Design System
+   Follows modern-web-guidance: color-scheme: light dark, light-dark() with
+   prefers-color-scheme fallback, native popover & range slider styling,
+   accessible >= 4.5:1 text contrast & >= 3:1 non-text boundaries.
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  /* Raw palette tokens */
+  --bg-light: #f4f7fb;
+  --bg-dark: #060d1a;
+
+  --surface-light: rgba(255, 255, 255, 0.9);
+  --surface-dark: rgba(11, 17, 29, 0.84);
+
+  --surface-strong-light: rgba(255, 255, 255, 0.97);
+  --surface-strong-dark: rgba(11, 17, 30, 0.96);
+
+  --surface-sub-light: rgba(15, 23, 42, 0.055);
+  --surface-sub-dark: rgba(255, 255, 255, 0.065);
+
+  --surface-hover-light: rgba(15, 23, 42, 0.1);
+  --surface-hover-dark: rgba(255, 255, 255, 0.12);
+
+  --border-light: rgba(15, 23, 42, 0.22);
+  --border-dark: rgba(148, 163, 184, 0.28);
+
+  --text-light: #0f172a;
+  --text-dark: #f1f5f9;
+
+  --text-muted-light: #334155;
+  --text-muted-dark: #94a3b8;
+
+  /* Calibrated WCAG AA (>= 4.5:1 even on doubly-nested tinted glass surfaces) */
+  --accent-light: #075985;
+  --accent-dark: #38bdf8;
+
+  --accent-fg-light: #ffffff;
+  --accent-fg-dark: #04101d;
+
+  --accent-soft-light: rgba(7, 89, 133, 0.1);
+  --accent-soft-dark: rgba(56, 189, 248, 0.18);
+
+  --purple-light: #6d28d9;
+  --purple-dark: #c084fc;
+
+  --amber-text-light: #92400e;
+  --amber-text-dark: #fbbf24;
+
+  --green-text-light: #166534;
+  --green-text-dark: #4ade80;
+
+  --danger-text-light: #be123c;
+  --danger-text-dark: #fda4af;
+
+  --teal-text-light: #0f766e;
+  --teal-text-dark: #5eead4;
+
+  --shadow-light: 0 12px 34px -8px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
+  --shadow-dark: 0 16px 40px -10px rgba(0, 0, 0, 0.65), 0 1px 0 inset rgba(255, 255, 255, 0.07);
+
+  /* Fallback defaults (light) */
+  --bg: var(--bg-light);
+  --surface: var(--surface-light);
+  --surface-strong: var(--surface-strong-light);
+  --surface-sub: var(--surface-sub-light);
+  --surface-hover: var(--surface-hover-light);
+  --border: var(--border-light);
+  --text: var(--text-light);
+  --text-muted: var(--text-muted-light);
+  --accent: var(--accent-light);
+  --accent-fg: var(--accent-fg-light);
+  --accent-soft: var(--accent-soft-light);
+  --purple: var(--purple-light);
+  --amber-text: var(--amber-text-light);
+  --green-text: var(--green-text-light);
+  --danger-text: var(--danger-text-light);
+  --teal-text: var(--teal-text-light);
+  --shadow: var(--shadow-light);
+
+  @media (prefers-color-scheme: dark) {
+    --bg: var(--bg-dark);
+    --surface: var(--surface-dark);
+    --surface-strong: var(--surface-strong-dark);
+    --surface-sub: var(--surface-sub-dark);
+    --surface-hover: var(--surface-hover-dark);
+    --border: var(--border-dark);
+    --text: var(--text-dark);
+    --text-muted: var(--text-muted-dark);
+    --accent: var(--accent-dark);
+    --accent-fg: var(--accent-fg-dark);
+    --accent-soft: var(--accent-soft-dark);
+    --purple: var(--purple-dark);
+    --amber-text: var(--amber-text-dark);
+    --green-text: var(--green-text-dark);
+    --danger-text: var(--danger-text-dark);
+    --teal-text: var(--teal-text-dark);
+    --shadow: var(--shadow-dark);
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --bg: light-dark(var(--bg-light), var(--bg-dark));
+    --surface: light-dark(var(--surface-light), var(--surface-dark));
+    --surface-strong: light-dark(var(--surface-strong-light), var(--surface-strong-dark));
+    --surface-sub: light-dark(var(--surface-sub-light), var(--surface-sub-dark));
+    --surface-hover: light-dark(var(--surface-hover-light), var(--surface-hover-dark));
+    --border: light-dark(var(--border-light), var(--border-dark));
+    --text: light-dark(var(--text-light), var(--text-dark));
+    --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
+    --accent: light-dark(var(--accent-light), var(--accent-dark));
+    --accent-fg: light-dark(var(--accent-fg-light), var(--accent-fg-dark));
+    --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
+    --purple: light-dark(var(--purple-light), var(--purple-dark));
+    --amber-text: light-dark(var(--amber-text-light), var(--amber-text-dark));
+    --green-text: light-dark(var(--green-text-light), var(--green-text-dark));
+    --danger-text: light-dark(var(--danger-text-light), var(--danger-text-dark));
+    --teal-text: light-dark(var(--teal-text-light), var(--teal-text-dark));
+  }
+
+  /* Reflect <meta name="color-scheme"> manual override back to CSS */
+  &:has(> head > meta[name='color-scheme'][content='dark']) {
+    color-scheme: dark;
+    --shadow: var(--shadow-dark);
+  }
+  &:has(> head > meta[name='color-scheme'][content='light']) {
+    color-scheme: light;
+    --shadow: var(--shadow-light);
+  }
+
+  --font-sans:
+    'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono:
+    'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  accent-color: var(--accent);
+  scrollbar-color: var(--border) transparent;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.baric-shell {
+  position: relative;
+  width: 100dvw;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.baric-main {
+  display: contents;
+}
+
+.map-stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+  background: var(--bg);
+}
+
+/* Deep-space backdrop for Night, Satellite & Live Earth 3D Globe — even in Light Mode */
+.map-stage.is-space-dark {
+  background: radial-gradient(circle at 50% 45%, #071226 0%, #030712 72%, #02050d 100%);
+}
+
+.map-stage.is-split {
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  background: var(--border);
+}
+
+.split-pane-primary,
+.split-pane-secondary {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.baric-map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.mirror-crosshair {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  pointer-events: none;
+  z-index: 8;
+  color: #38bdf8;
+  filter: drop-shadow(0 0 3px rgba(6, 13, 26, 0.92));
+  opacity: 0;
+  will-change: transform, opacity;
+  transition: opacity 110ms ease;
+}
+
+.split-primary-badge {
+  position: absolute;
+  top: 72px;
+  right: 12px;
+  z-index: 16;
+  padding: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.split-pane-hud {
+  position: absolute;
+  top: 72px;
+  right: 14px;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+}
+
+.split-pane-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 5px 4px 10px;
+  max-width: 100%;
+}
+
+.split-pane-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  max-width: 100%;
+}
+
+.split-legend-lbl {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.split-legend-track {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 168px;
+}
+
+.split-legend-bar {
+  height: 6px;
+  border-radius: 999px;
+  width: 100%;
+}
+
+.split-legend-ticks {
+  position: relative;
+  height: 11px;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: var(--text-muted);
+}
+
+.split-legend-ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.split-pane-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* MapLibre attribution subtle restyle */
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background: var(--surface);
+  color: var(--text-muted);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  margin: 0 10px 10px 0;
+}
+.maplibregl-ctrl-attrib a {
+  color: var(--text-muted);
+}
+
+/* Bottom-right Canvas Utility Stack (Measure Ruler + Auto Compass / Tilt 3D) */
+.canvas-utility-stack {
+  position: fixed;
+  right: calc(10px + env(safe-area-inset-right, 0px));
+  bottom: calc(52px + env(safe-area-inset-bottom, 0px));
+  z-index: 19;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  pointer-events: none;
+}
+
+.canvas-utility-stack > * {
+  pointer-events: auto;
+}
+
+.canvas-utility-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-util-btn {
+  min-inline-size: 40px;
+  min-block-size: 36px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.map-util-btn:hover {
+  background: var(--surface-strong);
+}
+
+.map-util-btn.is-on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.map-util-btn.is-recording {
+  background: light-dark(rgba(190, 18, 60, 0.14), rgba(244, 63, 94, 0.22));
+  border-color: var(--danger-text);
+  color: var(--danger-text);
+}
+
+.compass-reset-btn {
+  min-inline-size: 40px;
+  min-block-size: 40px;
+  padding: 0 12px 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--text);
+  opacity: 0;
+  transform: scale(0.84);
+  pointer-events: none;
+  transition:
+    opacity 160ms ease,
+    transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    background 140ms ease;
+}
+
+.compass-reset-btn:not(.is-visible) {
+  display: none;
+}
+
+.compass-reset-btn.is-visible {
+  display: inline-flex;
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+/* Lightweight Alert Polygon Hover Tooltip */
+.alert-hover-tip {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  max-width: 260px;
+  white-space: nowrap;
+}
+
+.alert-hover-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.alert-hover-event {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alert-hover-sev {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+/* Dismissible First-Time 3D Gesture Tip Toast */
+.gesture-3d-toast {
+  position: fixed;
+  left: 50%;
+  top: calc(74px + env(safe-area-inset-top, 0px));
+  transform: translateX(-50%);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 13px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  max-width: calc(100vw - 28px);
+}
+
+.gesture-3d-close {
+  width: 24px;
+  height: 24px;
+}
+
+/* On-Map Active Severe Overlay Status Pills */
+.active-overlay-pills {
+  position: fixed;
+  top: calc(72px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  justify-content: center;
+  pointer-events: none;
+  max-width: calc(100vw - 32px);
+}
+
+.active-overlay-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.active-overlay-pill.is-lightning {
+  color: var(--amber-text);
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.active-overlay-pill.is-waves {
+  gap: 8px;
+  padding: 5px 6px 5px 10px;
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--text);
+}
+
+.active-overlay-pill.is-waves > svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.wave-legend-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.wave-legend-scale {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 128px;
+}
+
+.wave-legend-bar {
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  width: 100%;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.16) inset;
+}
+
+.wave-legend-ticks {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.overlay-pill-close {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.overlay-pill-close:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.compass-reset-btn:hover {
+  background: var(--surface-strong);
+}
+
+.compass-reset-btn svg {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.compass-reset-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.compass-needle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .compass-reset-btn {
+    transform: none;
+    transition: opacity 120ms ease;
+  }
+}
+
+/* Shared Glass Surfaces */
+.glass-pill,
+.glass-surface {
+  background: var(--surface);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+
+.glass-pill {
+  border-radius: 999px;
+}
+
+.glass-surface {
+  border-radius: 18px;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

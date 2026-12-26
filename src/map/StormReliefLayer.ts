@@ -1,10 +1,5 @@
 import * as maplibregl from 'maplibre-gl';
-import {
-  PRECIP_CLASS_SHIFT,
-  PRECIP_INTENSITY_MASK,
-  RADAR_PALETTES,
-  buildLut,
-} from '../data/palettes';
+import { RADAR_PALETTES, buildLut } from '../data/palettes';
 import {
   ECHO_TOP_TILE_RES,
   getCachedEchoTopTile,
@@ -13,12 +8,7 @@ import {
   tileIntersectsNoaaEchoTops,
 } from '../providers/echoTops';
 import { ECHO_TOP_MAX_M } from '../providers/echoTopsDecoder';
-import {
-  FLOW_VERTS,
-  MAX_FLOW_UV,
-  buildPaddedField,
-  type PaddedField,
-} from '../providers/opticalFlow';
+import { FLOW_VERTS, MAX_FLOW_UV } from '../providers/opticalFlow';
 import {
   getCachedFlowRgba,
   getCachedTileField,
@@ -38,55 +28,21 @@ import {
   type ProjectionUniformLocations,
 } from './projectionUniforms';
 import { computeWorldSmoothMerc, selectStableLodTiles, type LodTileCoord } from './stormReliefLod';
+import {
+  buildClampedPaddedField,
+  computeRingNeighborMask,
+  packPaddedFieldRgba,
+  prewarmPlaybackEchoTops,
+  queueMissingEchoTopNeighbors,
+  resolveEchoTopTileForFrame,
+  type DeferredEchoTopRequest,
+} from './stormReliefPrep';
 
 const GPU_PAD_PX = 16;
 const HEIGHT_PAD_PX = 8;
 const MAX_FIELD_TEXTURES = 240;
 const MAX_HEIGHT_TEXTURES = 320;
 const MAX_FLOW_TEXTURES = 140;
-
-/**
- * Stitches a 3x3 padded tile halo where verified clear-sky neighbors stay 0 while
- * uncached neighbors (e.g. across multi-zoom LOD transitions or while deferred neighbors
- * stream in) gracefully clamp-repeat the center tile edge so 3D canopies never plunge to 0 cliffs!
- */
-function buildClampedPaddedField(
-  ring: Array<Uint8Array | undefined>,
-  knownMask: number,
-  resPx: number,
-  padPx: number,
-): PaddedField {
-  const padded = buildPaddedField(ring, resPx, padPx);
-  const center = ring[4];
-  if (!center) return padded;
-
-  const size = padded.size;
-  const data = padded.data;
-  for (let dy = -1; dy <= 1; dy++) {
-    const dstY0 = dy === -1 ? 0 : dy === 0 ? padPx : padPx + resPx;
-    const dstH = dy === 0 ? resPx : padPx;
-    for (let dx = -1; dx <= 1; dx++) {
-      if (dx === 0 && dy === 0) continue;
-      const idx = (dy + 1) * 3 + (dx + 1);
-      // Skip neighbors that either provided real data OR are verified clear-sky
-      if (ring[idx] || (knownMask & (1 << idx)) !== 0) continue;
-      const dstX0 = dx === -1 ? 0 : dx === 0 ? padPx : padPx + resPx;
-      const dstW = dx === 0 ? resPx : padPx;
-      for (let row = 0; row < dstH; row++) {
-        const srcRow = dy === -1 ? 0 : dy === 1 ? resPx - 1 : row;
-        const srcRowOff = srcRow * resPx;
-        const dstRowOff = (dstY0 + row) * size + dstX0;
-        if (dx === 0) {
-          data.set(center.subarray(srcRowOff, srcRowOff + resPx), dstRowOff);
-        } else {
-          const val = center[srcRowOff + (dx === -1 ? 0 : resPx - 1)];
-          data.fill(val, dstRowOff, dstRowOff + dstW);
-        }
-      }
-    }
-  }
-  return padded;
-}
 
 const STORM_RELIEF_VERTEX_BODY = `
 in vec2 a_uv;
@@ -769,6 +725,10 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
     }
   }
 
+  private deleteTextureMap(gl: WebGL2RenderingContext, map: Map<string, TexEntry>): void {
+    for (const e of map.values()) gl.deleteTexture(e.tex);
+  }
+
   private disposeGlResources(gl: WebGL2RenderingContext): void {
     if (!gl.isContextLost()) {
       for (const b of this.programs.values()) {
@@ -779,9 +739,9 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
       if (this.precipLutTex) gl.deleteTexture(this.precipLutTex);
       if (this.neutralFlowTex) gl.deleteTexture(this.neutralFlowTex);
       if (this.zeroHeightTex) gl.deleteTexture(this.zeroHeightTex);
-      for (const e of this.fieldTextures.values()) gl.deleteTexture(e.tex);
-      for (const e of this.heightTextures.values()) gl.deleteTexture(e.tex);
-      for (const e of this.flowTextures.values()) gl.deleteTexture(e.tex);
+      this.deleteTextureMap(gl, this.fieldTextures);
+      this.deleteTextureMap(gl, this.heightTextures);
+      this.deleteTextureMap(gl, this.flowTextures);
     }
     this.programs.clear();
     this.fieldTextures.clear();
@@ -793,6 +753,57 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
     this.zeroHeightTex = null;
     this.uploadedPalette = null;
     this.filterDirty = false;
+  }
+
+  private initStaticGlBuffers(gl: WebGL2RenderingContext): void {
+    const divs = isCompactGpu() ? 64 : 80;
+    const mesh = buildUnitGridMesh(divs, divs);
+    this.meshVertCount = mesh.length / 2;
+    const meshBuf = gl.createBuffer();
+    const precipLutTex = gl.createTexture();
+    const neutralFlowTex = gl.createTexture();
+    const zeroHeightTex = gl.createTexture();
+    if (!meshBuf || !precipLutTex || !neutralFlowTex || !zeroHeightTex) {
+      if (meshBuf) gl.deleteBuffer(meshBuf);
+      if (precipLutTex) gl.deleteTexture(precipLutTex);
+      if (neutralFlowTex) gl.deleteTexture(neutralFlowTex);
+      if (zeroHeightTex) gl.deleteTexture(zeroHeightTex);
+      return;
+    }
+
+    this.meshBuf = meshBuf;
+    gl.bindBuffer(gl.ARRAY_BUFFER, meshBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW);
+
+    this.precipLutTex = precipLutTex;
+    this.neutralFlowTex = neutralFlowTex;
+    this.zeroHeightTex = zeroHeightTex;
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, neutralFlowTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      1,
+      1,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array([128, 128, 0, 255]),
+    );
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    gl.bindTexture(gl.TEXTURE_2D, zeroHeightTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
 
   onAdd(map: maplibregl.Map, gl: WebGL2RenderingContext): void {
@@ -817,64 +828,7 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
     if (gl.isContextLost()) return;
 
     withSavedSetupGlState(gl, () => {
-      const divs = isCompactGpu() ? 64 : 80;
-      const mesh = buildUnitGridMesh(divs, divs);
-      this.meshVertCount = mesh.length / 2;
-      const meshBuf = gl.createBuffer();
-      const precipLutTex = gl.createTexture();
-      const neutralFlowTex = gl.createTexture();
-      const zeroHeightTex = gl.createTexture();
-      if (!meshBuf || !precipLutTex || !neutralFlowTex || !zeroHeightTex) {
-        if (meshBuf) gl.deleteBuffer(meshBuf);
-        if (precipLutTex) gl.deleteTexture(precipLutTex);
-        if (neutralFlowTex) gl.deleteTexture(neutralFlowTex);
-        if (zeroHeightTex) gl.deleteTexture(zeroHeightTex);
-        return;
-      }
-
-      this.meshBuf = meshBuf;
-      gl.bindBuffer(gl.ARRAY_BUFFER, meshBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW);
-
-      this.precipLutTex = precipLutTex;
-      this.neutralFlowTex = neutralFlowTex;
-      this.zeroHeightTex = zeroHeightTex;
-
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, neutralFlowTex);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGBA,
-        1,
-        1,
-        0,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        new Uint8Array([128, 128, 0, 255]),
-      );
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-      gl.bindTexture(gl.TEXTURE_2D, zeroHeightTex);
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.R8,
-        1,
-        1,
-        0,
-        gl.RED,
-        gl.UNSIGNED_BYTE,
-        new Uint8Array([0]),
-      );
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.initStaticGlBuffers(gl);
     });
   }
 
@@ -999,16 +953,8 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
     canadaKnownMask = 0x1ff,
     canadaResPx?: number,
   ): TexEntry | null {
-    let nbrMask = primaryKnownMask << 9;
-    for (let i = 0; i < 9; i++) {
-      if (primaryRing[i]) nbrMask |= 1 << i;
-    }
-    let caMask = canadaRing ? canadaKnownMask << 9 : 0;
-    if (canadaRing) {
-      for (let i = 0; i < 9; i++) {
-        if (canadaRing[i]) caMask |= 1 << i;
-      }
-    }
+    const nbrMask = computeRingNeighborMask(primaryRing, primaryKnownMask);
+    const caMask = canadaRing ? computeRingNeighborMask(canadaRing, canadaKnownMask) : 0;
 
     const stableKey = `${key}|p${padPx}`;
     const existing = this.fieldTextures.get(stableKey);
@@ -1021,49 +967,21 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
 
     const padded = buildClampedPaddedField(primaryRing, primaryKnownMask, resPx, padPx);
     const size = padded.size;
-    const pixelCount = size * size;
-    const byteLen = pixelCount * 4;
+    const byteLen = size * size * 4;
     if (this.packScratch.length < byteLen) {
       this.packScratch = new Uint8Array(byteLen);
     }
     const rgba = this.packScratch.subarray(0, byteLen);
-
-    if (canadaRing && (caMask & 0x1ff) !== 0 && canadaResPx) {
-      const caPad = Math.round((padPx / resPx) * canadaResPx);
-      const caPadded = buildClampedPaddedField(canadaRing, canadaKnownMask, canadaResPx, caPad);
-      const ratio = caPadded.size / size;
-      for (let y = 0; y < size; y++) {
-        const cy = Math.min(caPadded.size - 1, Math.floor(y * ratio));
-        const pRow = y * size;
-        const cRow = cy * caPadded.size;
-        for (let x = 0; x < size; x++) {
-          const cx = Math.min(caPadded.size - 1, Math.floor(x * ratio));
-          const p0 = padded.data[pRow + x];
-          const p1 = caPadded.data[cRow + cx];
-          const packed = (p1 & PRECIP_INTENSITY_MASK) > (p0 & PRECIP_INTENSITY_MASK) ? p1 : p0;
-          const level = packed & PRECIP_INTENSITY_MASK;
-          const r = level === 0 ? 0 : Math.min(255, Math.round((level / 63) * 255));
-          const cls = (packed >> PRECIP_CLASS_SHIFT) & 3;
-          const o = (pRow + x) * 4;
-          rgba[o] = r;
-          rgba[o + 1] = cls === 1 ? r : 0;
-          rgba[o + 2] = cls === 2 ? r : 0;
-          rgba[o + 3] = cls === 3 ? r : 0;
-        }
-      }
-    } else {
-      for (let p = 0; p < pixelCount; p++) {
-        const packed = padded.data[p];
-        const level = packed & PRECIP_INTENSITY_MASK;
-        const r = level === 0 ? 0 : Math.min(255, Math.round((level / 63) * 255));
-        const cls = (packed >> PRECIP_CLASS_SHIFT) & 3;
-        const o = p * 4;
-        rgba[o] = r;
-        rgba[o + 1] = cls === 1 ? r : 0;
-        rgba[o + 2] = cls === 2 ? r : 0;
-        rgba[o + 3] = cls === 3 ? r : 0;
-      }
-    }
+    const caPadded =
+      canadaRing && (caMask & 0x1ff) !== 0 && canadaResPx
+        ? buildClampedPaddedField(
+            canadaRing,
+            canadaKnownMask,
+            canadaResPx,
+            Math.round((padPx / resPx) * canadaResPx),
+          )
+        : null;
+    packPaddedFieldRgba(padded, caPadded, rgba);
 
     const tex = existing ? existing.tex : gl.createTexture();
     if (!tex) return null;
@@ -1103,10 +1021,7 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
     heightRing: Array<Uint8Array | undefined>,
     knownMask: number,
   ): TexEntry | null {
-    let nbrMask = knownMask << 9;
-    for (let i = 0; i < 9; i++) {
-      if (heightRing[i]) nbrMask |= 1 << i;
-    }
+    const nbrMask = computeRingNeighborMask(heightRing, knownMask);
 
     const existing = this.heightTextures.get(key);
     if (existing) {
@@ -1204,6 +1119,483 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
     return entry;
   }
 
+  private resolveFrameBHeightEntry(
+    gl: WebGL2RenderingContext,
+    frameB: TimelineFrame,
+    usedHZ: number,
+    usedHX: number,
+    usedHY: number,
+  ): TexEntry | null | 'empty' {
+    const cachedHB = getCachedEchoTopTile(frameB.isoTime, usedHZ, usedHX, usedHY);
+    if (!cachedHB) {
+      requestEchoTopTileAsync(frameB.isoTime, usedHZ, usedHX, usedHY, 'high');
+      return null;
+    }
+    if (cachedHB.empty || !cachedHB.heightField) return 'empty';
+    const { ring: hRingB, knownMask: hKnownB } = getNeighborEchoTopFieldsWithKnown(
+      frameB.isoTime,
+      usedHZ,
+      usedHX,
+      usedHY,
+    );
+    const hKeyB = `h:${frameB.isoTime || 'live'}/${usedHZ}/${usedHX}/${usedHY}`;
+    return this.getOrUploadHeightTexture(gl, hKeyB, hRingB, hKnownB);
+  }
+
+  private resolveTileHeightState(
+    gl: WebGL2RenderingContext,
+    tile: LodTileCoord,
+    idxA: number,
+    frameB: TimelineFrame,
+    tileMorphing: boolean,
+    deferredNeighborRequests: DeferredEchoTopRequest[],
+  ): {
+    heightMode: number;
+    heightTexA: WebGLTexture;
+    heightTexB: WebGLTexture;
+    hPadFrac: number;
+    hTexelSize: number;
+    usedHZ: number;
+  } | null {
+    const cfg = this.config;
+    const frameA = cfg.frames[idxA];
+    const idealHZ = Math.max(1, Math.min(7, tile.srcZ));
+    const idealHX = tile.srcX >> (tile.srcZ - idealHZ);
+    const idealHY = tile.srcY >> (tile.srcZ - idealHZ);
+    const inNoaaDomain =
+      frameA.kind !== 'hrrr' && tileIntersectsNoaaEchoTops(idealHZ, idealHX, idealHY);
+
+    const zeroTex = this.zeroHeightTex!;
+    if (!inNoaaDomain) {
+      if (!cfg.estimatedOutsideConus) return null;
+      return {
+        heightMode: 2,
+        heightTexA: zeroTex,
+        heightTexB: zeroTex,
+        hPadFrac: 0,
+        hTexelSize: 1 / ECHO_TOP_TILE_RES,
+        usedHZ: idealHZ,
+      };
+    }
+
+    const res = resolveEchoTopTileForFrame(
+      tile.srcZ,
+      tile.srcX,
+      tile.srcY,
+      idealHZ,
+      idealHX,
+      idealHY,
+      cfg.frames,
+      idxA,
+      cfg.isPlaying,
+    );
+    const { cachedH, usedIsoA, usedHZ, usedHX, usedHY } = res;
+
+    let heightTexA = zeroTex;
+    let heightTexB = zeroTex;
+    let hPadFrac = 0;
+    let hTexelSize = 1 / ECHO_TOP_TILE_RES;
+
+    if (!cachedH) {
+      return {
+        heightMode: cfg.estimatedOutsideConus ? 2 : 1,
+        heightTexA,
+        heightTexB,
+        hPadFrac,
+        hTexelSize,
+        usedHZ,
+      };
+    }
+
+    if (cachedH.empty || !cachedH.heightField) {
+      const heightMode = cfg.estimatedOutsideConus ? 2 : 1;
+      if (tileMorphing && frameB.kind !== 'hrrr') {
+        const bRes = this.resolveFrameBHeightEntry(gl, frameB, usedHZ, usedHX, usedHY);
+        if (bRes && bRes !== 'empty') {
+          heightTexB = bRes.tex;
+          hPadFrac = bRes.padPx / (bRes.resPx + 2 * bRes.padPx);
+          hTexelSize = 1 / (bRes.resPx + 2 * bRes.padPx);
+        }
+      }
+      return { heightMode, heightTexA, heightTexB, hPadFrac, hTexelSize, usedHZ };
+    }
+
+    const { ring: hRingA, knownMask: hKnownA } = getNeighborEchoTopFieldsWithKnown(
+      usedIsoA,
+      usedHZ,
+      usedHX,
+      usedHY,
+    );
+    if (!this.interacting && usedIsoA === frameA.isoTime) {
+      queueMissingEchoTopNeighbors(
+        frameA.isoTime,
+        usedHZ,
+        usedHX,
+        usedHY,
+        hKnownA,
+        deferredNeighborRequests,
+      );
+    }
+    const hKeyA = `h:${usedIsoA || 'live'}/${usedHZ}/${usedHX}/${usedHY}`;
+    const hEntryA = this.getOrUploadHeightTexture(gl, hKeyA, hRingA, hKnownA);
+    if (hEntryA) {
+      heightTexA = hEntryA.tex;
+      heightTexB = hEntryA.tex;
+      hPadFrac = hEntryA.padPx / (hEntryA.resPx + 2 * hEntryA.padPx);
+      hTexelSize = 1 / (hEntryA.resPx + 2 * hEntryA.padPx);
+    }
+
+    if (tileMorphing && frameB.kind !== 'hrrr') {
+      const bRes = this.resolveFrameBHeightEntry(gl, frameB, usedHZ, usedHX, usedHY);
+      if (bRes === 'empty') {
+        heightTexB = zeroTex;
+      } else if (bRes) {
+        heightTexB = bRes.tex;
+      }
+    }
+
+    return { heightMode: 1, heightTexA, heightTexB, hPadFrac, hTexelSize, usedHZ };
+  }
+
+  private resolveTileMorphAndFlow(
+    gl: WebGL2RenderingContext,
+    frameA: TimelineFrame,
+    frameB: TimelineFrame,
+    tile: LodTileCoord,
+    resA: number,
+    ringA: Array<Uint8Array | undefined>,
+    resB: number,
+    texEntryA: TexEntry,
+    rawFrac: number,
+    tileMorphing: boolean,
+    allowOpticalFlow: boolean,
+  ): { texB: WebGLTexture; flowTex: WebGLTexture; blendT: number; hasFlow: number } {
+    let texB = texEntryA.tex;
+    let flowTex = this.neutralFlowTex!;
+    let blendT = 0;
+    let hasFlow = 0;
+    if (!tileMorphing) return { texB, flowTex, blendT, hasFlow };
+
+    const cfg = this.config;
+    const mode = cfg.compositeMode;
+    const winter = cfg.winterPrecip;
+    const wTag = winter ? 'w1' : 'w0';
+
+    const { ring: ringB, knownMask: knownB } = getNeighborTileFieldsWithKnown(
+      mode,
+      resB,
+      frameB.isoTime,
+      frameB.iemOffset,
+      tile.srcZ,
+      tile.srcX,
+      tile.srcY,
+      winter,
+    );
+    const caPairB =
+      mode === 'unified' && frameB.kind !== 'hrrr'
+        ? getNeighborTileFieldsWithKnown(
+            'canada-eccc',
+            256,
+            frameB.isoTime,
+            frameB.iemOffset,
+            tile.srcZ,
+            tile.srcX,
+            tile.srcY,
+            winter,
+          )
+        : undefined;
+    const padPxB = resB >= 512 ? 24 : GPU_PAD_PX;
+    const keyB = `${mode}/${wTag}/${resB}/${frameB.isoTime || 'live'}/${frameB.iemOffset || 'now'}/${tile.srcZ}/${tile.srcX}/${tile.srcY}`;
+    const texEntryB = this.getOrUploadFieldTexture(
+      gl,
+      keyB,
+      ringB,
+      knownB,
+      resB,
+      padPxB,
+      caPairB?.ring,
+      caPairB?.knownMask,
+      256,
+    );
+    if (!texEntryB) return { texB, flowTex, blendT, hasFlow };
+
+    texB = texEntryB.tex;
+    blendT = rawFrac;
+    if (allowOpticalFlow && resA === resB && ringA.some(Boolean) && ringB.some(Boolean)) {
+      const fKey = `gpuflow:${mode}/${wTag}/${resA}/${frameA.isoTime || 'live'}:${frameA.iemOffset}->${frameB.isoTime || 'live'}:${frameB.iemOffset}/${tile.srcZ}/${tile.srcX}/${tile.srcY}`;
+      const flowEntry = this.getOrRequestFlowTexture(gl, fKey, ringA, ringB, resA);
+      if (flowEntry) {
+        flowTex = flowEntry.tex;
+        hasFlow = 1;
+      }
+    }
+    return { texB, flowTex, blendT, hasFlow };
+  }
+
+  private prepareReliefTile(
+    gl: WebGL2RenderingContext,
+    tile: LodTileCoord,
+    idxA: number,
+    frameB: TimelineFrame,
+    rawFrac: number,
+    wantMorph: boolean,
+    allowOpticalFlow: boolean,
+    deferredNeighborRequests: DeferredEchoTopRequest[],
+  ): PreparedReliefTile | null {
+    const cfg = this.config;
+    const frameA = cfg.frames[idxA];
+    const mode = cfg.compositeMode;
+    const winter = cfg.winterPrecip;
+    const wTag = winter ? 'w1' : 'w0';
+    const { z, x, y, srcZ, srcX, srcY } = tile;
+
+    const entryA =
+      (!cfg.isPlaying
+        ? getCachedTileField(mode, 512, frameA.isoTime, frameA.iemOffset, srcZ, srcX, srcY, winter)
+        : undefined) ??
+      getCachedTileField(mode, 256, frameA.isoTime, frameA.iemOffset, srcZ, srcX, srcY, winter);
+    const caA =
+      mode === 'unified' && frameA.kind !== 'hrrr'
+        ? getCachedTileField(
+            'canada-eccc',
+            256,
+            frameA.isoTime,
+            frameA.iemOffset,
+            srcZ,
+            srcX,
+            srcY,
+            winter,
+          )
+        : undefined;
+
+    const entryB = wantMorph
+      ? getCachedTileField(mode, 256, frameB.isoTime, frameB.iemOffset, srcZ, srcX, srcY, winter)
+      : undefined;
+    const caB =
+      wantMorph && mode === 'unified' && frameB.kind !== 'hrrr'
+        ? getCachedTileField(
+            'canada-eccc',
+            256,
+            frameB.isoTime,
+            frameB.iemOffset,
+            srcZ,
+            srcX,
+            srcY,
+            winter,
+          )
+        : undefined;
+
+    const hasA = Boolean(entryA?.packedField || caA?.packedField);
+    const tileMorphing = wantMorph && Boolean(entryB?.packedField || caB?.packedField);
+    if (!hasA && !tileMorphing) return null;
+
+    const heightState = this.resolveTileHeightState(
+      gl,
+      tile,
+      idxA,
+      frameB,
+      tileMorphing,
+      deferredNeighborRequests,
+    );
+    if (!heightState) return null;
+
+    const resA = entryA?.packedField ? entryA.resPx : (caA?.resPx ?? 256);
+    const { ring: ringA, knownMask: knownA } = getNeighborTileFieldsWithKnown(
+      mode,
+      resA,
+      frameA.isoTime,
+      frameA.iemOffset,
+      srcZ,
+      srcX,
+      srcY,
+      winter,
+    );
+    const caPairA =
+      mode === 'unified' && frameA.kind !== 'hrrr'
+        ? getNeighborTileFieldsWithKnown(
+            'canada-eccc',
+            256,
+            frameA.isoTime,
+            frameA.iemOffset,
+            srcZ,
+            srcX,
+            srcY,
+            winter,
+          )
+        : undefined;
+    const padPxA = resA >= 512 ? 24 : GPU_PAD_PX;
+    const keyA = `${mode}/${wTag}/${resA}/${frameA.isoTime || 'live'}/${frameA.iemOffset || 'now'}/${srcZ}/${srcX}/${srcY}`;
+    const texEntryA = this.getOrUploadFieldTexture(
+      gl,
+      keyA,
+      ringA,
+      knownA,
+      resA,
+      padPxA,
+      caPairA?.ring,
+      caPairA?.knownMask,
+      256,
+    );
+    if (!texEntryA) return null;
+
+    const resB = entryB?.packedField ? entryB.resPx : (caB?.resPx ?? 256);
+    const morph = this.resolveTileMorphAndFlow(
+      gl,
+      frameA,
+      frameB,
+      tile,
+      resA,
+      ringA,
+      resB,
+      texEntryA,
+      rawFrac,
+      tileMorphing,
+      allowOpticalFlow,
+    );
+
+    const span = 1 / 2 ** z;
+    const fieldShift = z - srcZ;
+    const fieldSubSpan = 1 / (1 << fieldShift);
+    const usedShift = z - heightState.usedHZ;
+    const usedSubSpan = 1 / (1 << usedShift);
+
+    return {
+      x,
+      y,
+      span,
+      texA: texEntryA.tex,
+      texB: morph.texB,
+      flowTex: morph.flowTex,
+      heightTexA: heightState.heightTexA,
+      heightTexB: heightState.heightTexB,
+      blendT: morph.blendT,
+      hasFlow: morph.hasFlow,
+      texelSize: 1 / Math.max(128, texEntryA.resPx + 2 * texEntryA.padPx),
+      padFrac: texEntryA.padPx / (texEntryA.resPx + 2 * texEntryA.padPx),
+      hPadFrac: heightState.hPadFrac,
+      hTexelSize: heightState.hTexelSize,
+      fieldSubX: fieldShift > 0 ? (x & ((1 << fieldShift) - 1)) * fieldSubSpan : 0,
+      fieldSubY: fieldShift > 0 ? (y & ((1 << fieldShift) - 1)) * fieldSubSpan : 0,
+      fieldSubW: fieldSubSpan,
+      fieldSubH: fieldSubSpan,
+      heightSubX: usedShift > 0 ? (x & ((1 << usedShift) - 1)) * usedSubSpan : 0,
+      heightSubY: usedShift > 0 ? (y & ((1 << usedShift) - 1)) * usedSubSpan : 0,
+      heightSubW: usedSubSpan,
+      heightSubH: usedSubSpan,
+      heightMode: heightState.heightMode,
+    };
+  }
+
+  private drawTilePass(
+    gl: WebGL2RenderingContext,
+    bundle: ReliefProgramBundle,
+    tilesToDraw: PreparedReliefTile[],
+  ): void {
+    for (let i = 0; i < tilesToDraw.length; i++) {
+      const t = tilesToDraw[i];
+      gl.uniform4f(bundle.uTileRect, t.x * t.span, t.y * t.span, t.span, t.span);
+      gl.uniform4f(bundle.uFieldSubRect, t.fieldSubX, t.fieldSubY, t.fieldSubW, t.fieldSubH);
+      gl.uniform4f(bundle.uHeightSubRect, t.heightSubX, t.heightSubY, t.heightSubW, t.heightSubH);
+      gl.uniform1f(bundle.uBlendT, t.blendT);
+      gl.uniform1f(bundle.uHasFlow, t.hasFlow);
+      gl.uniform1f(bundle.uTexelSize, t.texelSize);
+      gl.uniform1f(bundle.uPadFrac, t.padFrac);
+      gl.uniform1f(bundle.uHPadFrac, t.hPadFrac);
+      gl.uniform1f(bundle.uHTexelSize, t.hTexelSize);
+      gl.uniform1f(bundle.uHeightMode, t.heightMode);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, t.texA);
+      gl.uniform1i(bundle.uTexA, 0);
+
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, t.texB);
+      gl.uniform1i(bundle.uTexB, 1);
+
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, t.flowTex);
+      gl.uniform1i(bundle.uFlowTex, 2);
+
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, t.heightTexA);
+      gl.uniform1i(bundle.uHeightTexA, 4);
+
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, t.heightTexB);
+      gl.uniform1i(bundle.uHeightTexB, 5);
+
+      gl.drawArrays(gl.TRIANGLES, 0, this.meshVertCount);
+    }
+  }
+
+  private uploadSharedUniformsAndDraw(
+    gl: WebGL2RenderingContext,
+    bundle: ReliefProgramBundle,
+    tilesToDraw: PreparedReliefTile[],
+    proj: maplibregl.CustomLayerProjectionData,
+    zoom: number,
+    pitch: number,
+    pitchBlend: number,
+  ): void {
+    const cfg = this.config;
+    const reliefMult = Math.max(0.65, Math.min(2.0, cfg.terrainExaggeration / 1.35));
+    const zoomExag = Math.max(
+      1.75,
+      Math.min(9.5, 1.75 + Math.pow(Math.max(0, 8.8 - zoom), 1.35) * 0.82),
+    );
+    const pitchLift = 1.0 + Math.pow(Math.max(0, (pitch - 28) / 44), 1.25) * 0.52;
+    const heightScaleM = ECHO_TOP_MAX_M * zoomExag * reliefMult * pitchLift;
+    const slopeGain = Math.max(3.4, Math.min(8.2, 3.8 + (8.0 - zoom) * 0.58)) * reliefMult;
+
+    gl.useProgram(bundle.program);
+    gl.disable(gl.STENCIL_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+
+    uploadProjectionUniforms(gl, bundle.projLocs, proj);
+    gl.uniform1f(bundle.uMaxFlowUv, MAX_FLOW_UV);
+    gl.uniform1f(bundle.uSmoothMerc, computeWorldSmoothMerc(zoom));
+    gl.uniform1f(bundle.uOpacity, Math.min(0.95, cfg.opacity * 1.04));
+    gl.uniform1f(bundle.uMinDbzNorm, Math.max(0, Math.min(0.85, cfg.minDbz / 75)));
+    gl.uniform1f(bundle.uBloom, cfg.stormBloom && cfg.theme === 'dark' ? 1.0 : 0.0);
+    gl.uniform1f(bundle.uHeightScaleM, heightScaleM);
+    gl.uniform1f(bundle.uPitchBlend, pitchBlend);
+    gl.uniform1f(bundle.uIsDark, cfg.theme === 'dark' ? 1.0 : 0.0);
+    gl.uniform1f(bundle.uSlopeGain, slopeGain);
+
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.precipLutTex);
+    gl.uniform1i(bundle.uPrecipLut, 3);
+
+    if (bundle.vao) {
+      gl.bindVertexArray(bundle.vao);
+    } else if (bundle.aUv >= 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.meshBuf);
+      gl.enableVertexAttribArray(bundle.aUv);
+      gl.vertexAttribPointer(bundle.aUv, 2, gl.FLOAT, false, 0, 0);
+    }
+
+    // Pass 1: Hardware depth pre-pass against terrain & foreground storm towers (eliminates translucent backface overdraw!)
+    gl.disable(gl.BLEND);
+    gl.colorMask(false, false, false, false);
+    gl.depthMask(true);
+    gl.uniform1f(bundle.uDepthOnly, 1.0);
+    this.drawTilePass(gl, bundle, tilesToDraw);
+
+    // Pass 2: Shaded front-most 3D storm-canopy pass blended seamlessly over terrain & ground footprint
+    gl.colorMask(true, true, true, true);
+    gl.depthMask(false);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform1f(bundle.uDepthOnly, 0.0);
+    this.drawTilePass(gl, bundle, tilesToDraw);
+
+    if (!bundle.vao && bundle.aUv >= 0) {
+      gl.disableVertexAttribArray(bundle.aUv);
+    }
+  }
+
   render(gl: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput): void {
     const cfg = this.config;
     if (
@@ -1221,7 +1613,6 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
     }
 
     const pitch = this.map.getPitch();
-    // Smoothly lift 3D storm relief as soon as user pitches off flat top-down (zero flat-view clutter)
     const pitchBlend = Math.max(0, Math.min(1, (pitch - 3) / 16));
     if (pitchBlend <= 0.01) return;
 
@@ -1242,535 +1633,55 @@ export class StormReliefLayer implements maplibregl.CustomLayerInterface {
 
     const frameA = cfg.frames[idxA];
     const frameB = cfg.frames[idxB];
-    const mode = cfg.compositeMode;
-    const winter = cfg.winterPrecip;
-    const wTag = winter ? 'w1' : 'w0';
     const wantMorph = cfg.isPlaying && cfg.liquidFlow && idxA !== idxB && rawFrac > 0.002;
     const allowOpticalFlow = wantMorph && frameA.kind !== 'hrrr' && frameB.kind !== 'hrrr';
 
     const tilesToDraw: PreparedReliefTile[] = [];
-    const deferredNeighborRequests: Array<{ iso: string; z: number; x: number; y: number }> = [];
+    const deferredNeighborRequests: DeferredEchoTopRequest[] = [];
 
     try {
       this.applyPendingFilterUpdate(gl);
       this.uploadLuts(gl, cfg.palette);
 
       for (let ti = 0; ti < lodTiles.length; ti++) {
-        const { z, x, y, srcZ, srcX, srcY } = lodTiles[ti];
-        const n = 2 ** z;
-        const span = 1 / n;
-        const fieldShift = z - srcZ;
-        const fieldSubSpan = 1 / (1 << fieldShift);
-        const fieldSubX = fieldShift > 0 ? (x & ((1 << fieldShift) - 1)) * fieldSubSpan : 0;
-        const fieldSubY = fieldShift > 0 ? (y & ((1 << fieldShift) - 1)) * fieldSubSpan : 0;
-
-        const entryA =
-          (!cfg.isPlaying
-            ? getCachedTileField(
-                mode,
-                512,
-                frameA.isoTime,
-                frameA.iemOffset,
-                srcZ,
-                srcX,
-                srcY,
-                winter,
-              )
-            : undefined) ??
-          getCachedTileField(mode, 256, frameA.isoTime, frameA.iemOffset, srcZ, srcX, srcY, winter);
-
-        const caA =
-          mode === 'unified' && frameA.kind !== 'hrrr'
-            ? getCachedTileField(
-                'canada-eccc',
-                256,
-                frameA.isoTime,
-                frameA.iemOffset,
-                srcZ,
-                srcX,
-                srcY,
-                winter,
-              )
-            : undefined;
-
-        const fieldA = entryA?.packedField;
-        const caFieldA = caA?.packedField;
-        const resA = fieldA ? entryA!.resPx : (caA?.resPx ?? 256);
-
-        const entryB = wantMorph
-          ? getCachedTileField(
-              mode,
-              256,
-              frameB.isoTime,
-              frameB.iemOffset,
-              srcZ,
-              srcX,
-              srcY,
-              winter,
-            )
-          : undefined;
-        const caB =
-          wantMorph && mode === 'unified' && frameB.kind !== 'hrrr'
-            ? getCachedTileField(
-                'canada-eccc',
-                256,
-                frameB.isoTime,
-                frameB.iemOffset,
-                srcZ,
-                srcX,
-                srcY,
-                winter,
-              )
-            : undefined;
-        const fieldB = entryB?.packedField;
-        const caFieldB = caB?.packedField;
-        const tileMorphing = wantMorph && Boolean(fieldB || caFieldB);
-
-        if (!fieldA && !caFieldA && !fieldB && !caFieldB) continue;
-
-        // Echo Tops tile zoom matches the source radar zoom clamped to <= 7 (128px @ z=7 is ~2.4 km/px).
-        // If the exact Echo Tops tile is still loading during a pitch/zoom move, immediately display
-        // an already-cached ancestor via u_heightSubRect — and if ancestors are cold inside NOAA
-        // coverage, hold the calibrated smooth stratiform deck (heightMode = 1) instead of
-        // overshooting to 48 kft estimated relief and collapsing back down 200 ms later!
-        const idealHZ = Math.max(1, Math.min(7, srcZ));
-        const idealHX = srcX >> (srcZ - idealHZ);
-        const idealHY = srcY >> (srcZ - idealHZ);
-
-        const inNoaaDomain =
-          frameA.kind !== 'hrrr' && tileIntersectsNoaaEchoTops(idealHZ, idealHX, idealHY);
-
-        let heightMode = 0;
-        let heightTexA = this.zeroHeightTex;
-        let heightTexB = this.zeroHeightTex;
-        let hPadFrac = 0;
-        let hTexelSize = 1 / ECHO_TOP_TILE_RES;
-        let usedHZ = idealHZ;
-        let usedHX = idealHX;
-        let usedHY = idealHY;
-
-        if (inNoaaDomain) {
-          let usedIsoA = frameA.isoTime;
-          let cachedH = getCachedEchoTopTile(frameA.isoTime, idealHZ, idealHX, idealHY);
-          if (!cachedH) {
-            // High-priority fetch for visible on-screen tile; check ancestors down to z=2 for instant display
-            requestEchoTopTileAsync(frameA.isoTime, idealHZ, idealHX, idealHY, 'high');
-            for (let pz = idealHZ - 1; pz >= Math.max(2, idealHZ - 4); pz--) {
-              const px = srcX >> (srcZ - pz);
-              const py = srcY >> (srcZ - pz);
-              const parentH = getCachedEchoTopTile(frameA.isoTime, pz, px, py);
-              if (parentH && ((!parentH.empty && parentH.heightField) || pz === idealHZ - 1)) {
-                cachedH = parentH;
-                usedHZ = pz;
-                usedHX = px;
-                usedHY = py;
-                break;
-              }
-            }
-            // While frameA's exact Echo Tops stream in during playback, warm-hold from an immediately
-            // adjacent observed frame (±1..2 scans) if already cached so clouds never pop flat!
-            if (!cachedH && cfg.isPlaying && cfg.frames.length > 1) {
-              const adjOffsets = [-1, 1, -2, 2];
-              for (let ai = 0; ai < adjOffsets.length; ai++) {
-                const adjIdx = idxA + adjOffsets[ai];
-                if (adjIdx < 0 || adjIdx >= cfg.frames.length) continue;
-                const adjFrame = cfg.frames[adjIdx];
-                if (!adjFrame || adjFrame.kind === 'hrrr') continue;
-                const adjH = getCachedEchoTopTile(adjFrame.isoTime, idealHZ, idealHX, idealHY);
-                if (adjH && !adjH.empty && adjH.heightField) {
-                  cachedH = adjH;
-                  usedIsoA = adjFrame.isoTime;
-                  break;
-                }
-              }
-            }
-          }
-          if (!cachedH) {
-            // Keep smooth calibrated stratiform canopy inside NOAA coverage while Echo Tops streams
-            // so newly revealed horizon tiles rise monotonically instead of overshooting & snapping!
-            heightMode = cfg.estimatedOutsideConus ? 2 : 1;
-          } else if (cachedH.empty || !cachedH.heightField) {
-            // Inside NOAA coverage, empty `neet_v18` commonly means sub-18 dBZ winter snow or
-            // stratiform rain (NOT zero clouds!). Keep heightMode=1 with zeroHeightTex so the
-            // shader's feathered CONUS stratiform deck lifts sub-18 dBZ clouds seamlessly while
-            // still tapering cleanly to 0 outside NOAA coverage (unless estimatedOutsideConus is on).
-            heightMode = cfg.estimatedOutsideConus ? 2 : 1;
-            heightTexA = this.zeroHeightTex;
-            heightTexB = this.zeroHeightTex;
-            if (tileMorphing && frameB.kind !== 'hrrr') {
-              const cachedHB = getCachedEchoTopTile(frameB.isoTime, usedHZ, usedHX, usedHY);
-              if (!cachedHB) {
-                requestEchoTopTileAsync(frameB.isoTime, usedHZ, usedHX, usedHY, 'high');
-              } else if (!cachedHB.empty && cachedHB.heightField) {
-                const { ring: hRingB, knownMask: hKnownB } = getNeighborEchoTopFieldsWithKnown(
-                  frameB.isoTime,
-                  usedHZ,
-                  usedHX,
-                  usedHY,
-                );
-                const hKeyB = `h:${frameB.isoTime || 'live'}/${usedHZ}/${usedHX}/${usedHY}`;
-                const hEntryB = this.getOrUploadHeightTexture(gl, hKeyB, hRingB, hKnownB);
-                if (hEntryB) {
-                  heightTexB = hEntryB.tex;
-                  hPadFrac = hEntryB.padPx / (hEntryB.resPx + 2 * hEntryB.padPx);
-                  hTexelSize = 1 / (hEntryB.resPx + 2 * hEntryB.padPx);
-                }
-              }
-            }
-          } else {
-            heightMode = 1;
-            const { ring: hRingA, knownMask: hKnownA } = getNeighborEchoTopFieldsWithKnown(
-              usedIsoA,
-              usedHZ,
-              usedHX,
-              usedHY,
-            );
-            if (!this.interacting && usedIsoA === frameA.isoTime) {
-              const hn = 2 ** usedHZ;
-              if (usedHX > 0 && (hKnownA & (1 << 3)) === 0) {
-                deferredNeighborRequests.push({
-                  iso: frameA.isoTime,
-                  z: usedHZ,
-                  x: usedHX - 1,
-                  y: usedHY,
-                });
-              }
-              if (usedHX < hn - 1 && (hKnownA & (1 << 5)) === 0) {
-                deferredNeighborRequests.push({
-                  iso: frameA.isoTime,
-                  z: usedHZ,
-                  x: usedHX + 1,
-                  y: usedHY,
-                });
-              }
-              if (usedHY > 0 && (hKnownA & (1 << 1)) === 0) {
-                deferredNeighborRequests.push({
-                  iso: frameA.isoTime,
-                  z: usedHZ,
-                  x: usedHX,
-                  y: usedHY - 1,
-                });
-              }
-              if (usedHY < hn - 1 && (hKnownA & (1 << 7)) === 0) {
-                deferredNeighborRequests.push({
-                  iso: frameA.isoTime,
-                  z: usedHZ,
-                  x: usedHX,
-                  y: usedHY + 1,
-                });
-              }
-            }
-            const hKeyA = `h:${usedIsoA || 'live'}/${usedHZ}/${usedHX}/${usedHY}`;
-            const hEntryA = this.getOrUploadHeightTexture(gl, hKeyA, hRingA, hKnownA);
-            if (hEntryA) {
-              heightTexA = hEntryA.tex;
-              heightTexB = hEntryA.tex;
-              hPadFrac = hEntryA.padPx / (hEntryA.resPx + 2 * hEntryA.padPx);
-              hTexelSize = 1 / (hEntryA.resPx + 2 * hEntryA.padPx);
-            }
-
-            if (tileMorphing && frameB.kind !== 'hrrr') {
-              const cachedHB = getCachedEchoTopTile(frameB.isoTime, usedHZ, usedHX, usedHY);
-              if (!cachedHB) {
-                requestEchoTopTileAsync(frameB.isoTime, usedHZ, usedHX, usedHY, 'high');
-              } else if (!cachedHB.empty && cachedHB.heightField) {
-                const { ring: hRingB, knownMask: hKnownB } = getNeighborEchoTopFieldsWithKnown(
-                  frameB.isoTime,
-                  usedHZ,
-                  usedHX,
-                  usedHY,
-                );
-                const hKeyB = `h:${frameB.isoTime || 'live'}/${usedHZ}/${usedHX}/${usedHY}`;
-                const hEntryB = this.getOrUploadHeightTexture(gl, hKeyB, hRingB, hKnownB);
-                if (hEntryB) {
-                  heightTexB = hEntryB.tex;
-                }
-              } else {
-                heightTexB = this.zeroHeightTex;
-              }
-            }
-          }
-        } else if (cfg.estimatedOutsideConus) {
-          heightMode = 2;
-        } else {
-          continue;
-        }
-
-        const usedShift = z - usedHZ;
-        const usedSubSpan = 1 / (1 << usedShift);
-        const hSubX = usedShift > 0 ? (x & ((1 << usedShift) - 1)) * usedSubSpan : 0;
-        const hSubY = usedShift > 0 ? (y & ((1 << usedShift) - 1)) * usedSubSpan : 0;
-
-        const { ring: ringA, knownMask: knownA } = getNeighborTileFieldsWithKnown(
-          mode,
-          resA,
-          frameA.isoTime,
-          frameA.iemOffset,
-          srcZ,
-          srcX,
-          srcY,
-          winter,
-        );
-        const caPairA =
-          mode === 'unified' && frameA.kind !== 'hrrr'
-            ? getNeighborTileFieldsWithKnown(
-                'canada-eccc',
-                256,
-                frameA.isoTime,
-                frameA.iemOffset,
-                srcZ,
-                srcX,
-                srcY,
-                winter,
-              )
-            : undefined;
-        const padPxA = resA >= 512 ? 24 : GPU_PAD_PX;
-        const keyA = `${mode}/${wTag}/${resA}/${frameA.isoTime || 'live'}/${frameA.iemOffset || 'now'}/${srcZ}/${srcX}/${srcY}`;
-        const texEntryA = this.getOrUploadFieldTexture(
+        const prepared = this.prepareReliefTile(
           gl,
-          keyA,
-          ringA,
-          knownA,
-          resA,
-          padPxA,
-          caPairA?.ring,
-          caPairA?.knownMask,
-          256,
+          lodTiles[ti],
+          idxA,
+          frameB,
+          rawFrac,
+          wantMorph,
+          allowOpticalFlow,
+          deferredNeighborRequests,
         );
-        if (!texEntryA) continue;
-
-        let texB = texEntryA.tex;
-        let flowTex = this.neutralFlowTex;
-        let blendT = 0;
-        let hasFlow = 0;
-
-        if (tileMorphing) {
-          const resB = fieldB ? entryB!.resPx : (caB?.resPx ?? 256);
-          const { ring: ringB, knownMask: knownB } = getNeighborTileFieldsWithKnown(
-            mode,
-            resB,
-            frameB.isoTime,
-            frameB.iemOffset,
-            srcZ,
-            srcX,
-            srcY,
-            winter,
-          );
-          const caPairB =
-            mode === 'unified' && frameB.kind !== 'hrrr'
-              ? getNeighborTileFieldsWithKnown(
-                  'canada-eccc',
-                  256,
-                  frameB.isoTime,
-                  frameB.iemOffset,
-                  srcZ,
-                  srcX,
-                  srcY,
-                  winter,
-                )
-              : undefined;
-          const padPxB = resB >= 512 ? 24 : GPU_PAD_PX;
-          const keyB = `${mode}/${wTag}/${resB}/${frameB.isoTime || 'live'}/${frameB.iemOffset || 'now'}/${srcZ}/${srcX}/${srcY}`;
-          const texEntryB = this.getOrUploadFieldTexture(
-            gl,
-            keyB,
-            ringB,
-            knownB,
-            resB,
-            padPxB,
-            caPairB?.ring,
-            caPairB?.knownMask,
-            256,
-          );
-          if (texEntryB) {
-            texB = texEntryB.tex;
-            blendT = rawFrac;
-
-            if (allowOpticalFlow && resA === resB && ringA.some(Boolean) && ringB.some(Boolean)) {
-              const fKey = `gpuflow:${mode}/${wTag}/${resA}/${frameA.isoTime || 'live'}:${frameA.iemOffset}->${frameB.isoTime || 'live'}:${frameB.iemOffset}/${srcZ}/${srcX}/${srcY}`;
-              const flowEntry = this.getOrRequestFlowTexture(gl, fKey, ringA, ringB, resA);
-              if (flowEntry) {
-                flowTex = flowEntry.tex;
-                hasFlow = 1;
-              }
-            }
-          }
-        }
-
-        tilesToDraw.push({
-          x,
-          y,
-          span,
-          texA: texEntryA.tex,
-          texB,
-          flowTex,
-          heightTexA,
-          heightTexB,
-          blendT,
-          hasFlow,
-          texelSize: 1 / Math.max(128, texEntryA.resPx + 2 * texEntryA.padPx),
-          padFrac: texEntryA.padPx / (texEntryA.resPx + 2 * texEntryA.padPx),
-          hPadFrac,
-          hTexelSize,
-          fieldSubX,
-          fieldSubY,
-          fieldSubW: fieldSubSpan,
-          fieldSubH: fieldSubSpan,
-          heightSubX: hSubX,
-          heightSubY: hSubY,
-          heightSubW: usedSubSpan,
-          heightSubH: usedSubSpan,
-          heightMode,
-        });
+        if (prepared) tilesToDraw.push(prepared);
       }
 
-      // Loop-wide Echo Tops pre-warming during playback (queued strictly BEFORE neighbor padding
-      // so historical loop frames get real measured 3D relief on loop #1 instead of lagging behind!)
       if (cfg.isPlaying && !this.interacting && cfg.frames.length > 1) {
-        const first = lodTiles[0];
-        const last = lodTiles[lodTiles.length - 1];
-        const prewarmSig = `${idxA}|${cfg.frames.length}|${lodTiles.length}|${first.srcZ}/${first.srcX}/${first.srcY}|${last.srcZ}/${last.srcX}/${last.srcY}`;
-        if (prewarmSig !== this.lastPrewarmSig) {
-          this.lastPrewarmSig = prewarmSig;
-          const uniqueHeightTiles: Array<{ z: number; x: number; y: number }> = [];
-          const seen = new Set<string>();
-          for (let ti = 0; ti < lodTiles.length; ti++) {
-            const { srcZ, srcX, srcY } = lodTiles[ti];
-            const hZ = Math.max(1, Math.min(7, srcZ));
-            const hx = srcX >> (srcZ - hZ);
-            const hy = srcY >> (srcZ - hZ);
-            const hk = `${hZ}/${hx}/${hy}`;
-            if (seen.has(hk)) continue;
-            seen.add(hk);
-            if (tileIntersectsNoaaEchoTops(hZ, hx, hy)) {
-              uniqueHeightTiles.push({ z: hZ, x: hx, y: hy });
-            }
-          }
-          const totalFrames = cfg.frames.length;
-          for (let step = 0; step < totalFrames; step++) {
-            const fi = (idxB + step) % totalFrames;
-            const targetFrame = cfg.frames[fi];
-            if (!targetFrame || targetFrame.kind === 'hrrr') continue;
-            const prio: 'high' | 'low' = step <= 1 ? 'high' : 'low';
-            for (let hi = 0; hi < uniqueHeightTiles.length; hi++) {
-              const ht = uniqueHeightTiles[hi];
-              requestEchoTopTileAsync(targetFrame.isoTime, ht.z, ht.x, ht.y, prio);
-            }
-          }
-        }
+        this.lastPrewarmSig = prewarmPlaybackEchoTops(
+          lodTiles,
+          cfg.frames,
+          idxA,
+          idxB,
+          this.lastPrewarmSig,
+        );
       }
 
-      // Queue low-priority neighbor padding strictly AFTER visible tiles & loop pre-warm
       for (let i = 0; i < deferredNeighborRequests.length; i++) {
         const r = deferredNeighborRequests[i];
         requestEchoTopTileAsync(r.iso, r.z, r.x, r.y, 'low');
       }
 
       if (tilesToDraw.length === 0) return;
-
-      // Adaptive continental-to-metro vertical exaggeration + smooth oblique pitch compensation
-      // (offsets wide-angle FOV depth foreshortening at low viewing angles so storms stay proud & dramatic!)
-      const zoom = this.map.getZoom();
-      const reliefMult = Math.max(0.65, Math.min(2.0, cfg.terrainExaggeration / 1.35));
-      const zoomExag = Math.max(
-        1.75,
-        Math.min(9.5, 1.75 + Math.pow(Math.max(0, 8.8 - zoom), 1.35) * 0.82),
+      this.uploadSharedUniformsAndDraw(
+        gl,
+        bundle,
+        tilesToDraw,
+        proj,
+        this.map.getZoom(),
+        pitch,
+        pitchBlend,
       );
-      const pitchLift = 1.0 + Math.pow(Math.max(0, (pitch - 28) / 44), 1.25) * 0.52;
-      const heightScaleM = ECHO_TOP_MAX_M * zoomExag * reliefMult * pitchLift;
-      const slopeGain = Math.max(3.4, Math.min(8.2, 3.8 + (8.0 - zoom) * 0.58)) * reliefMult;
-
-      gl.useProgram(bundle.program);
-      gl.disable(gl.STENCIL_TEST);
-      gl.disable(gl.CULL_FACE);
-      gl.enable(gl.DEPTH_TEST);
-      gl.depthFunc(gl.LEQUAL);
-
-      uploadProjectionUniforms(gl, bundle.projLocs, proj);
-      gl.uniform1f(bundle.uMaxFlowUv, MAX_FLOW_UV);
-      gl.uniform1f(bundle.uSmoothMerc, computeWorldSmoothMerc(zoom));
-      gl.uniform1f(bundle.uOpacity, Math.min(0.95, cfg.opacity * 1.04));
-      gl.uniform1f(bundle.uMinDbzNorm, Math.max(0, Math.min(0.85, cfg.minDbz / 75)));
-      gl.uniform1f(bundle.uBloom, cfg.stormBloom && cfg.theme === 'dark' ? 1.0 : 0.0);
-      gl.uniform1f(bundle.uHeightScaleM, heightScaleM);
-      gl.uniform1f(bundle.uPitchBlend, pitchBlend);
-      gl.uniform1f(bundle.uIsDark, cfg.theme === 'dark' ? 1.0 : 0.0);
-      gl.uniform1f(bundle.uSlopeGain, slopeGain);
-
-      gl.activeTexture(gl.TEXTURE3);
-      gl.bindTexture(gl.TEXTURE_2D, this.precipLutTex);
-      gl.uniform1i(bundle.uPrecipLut, 3);
-
-      if (bundle.vao) {
-        gl.bindVertexArray(bundle.vao);
-      } else if (bundle.aUv >= 0) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.meshBuf);
-        gl.enableVertexAttribArray(bundle.aUv);
-        gl.vertexAttribPointer(bundle.aUv, 2, gl.FLOAT, false, 0, 0);
-      }
-
-      const drawAllTiles = () => {
-        for (let i = 0; i < tilesToDraw.length; i++) {
-          const t = tilesToDraw[i];
-          gl.uniform4f(bundle.uTileRect, t.x * t.span, t.y * t.span, t.span, t.span);
-          gl.uniform4f(bundle.uFieldSubRect, t.fieldSubX, t.fieldSubY, t.fieldSubW, t.fieldSubH);
-          gl.uniform4f(
-            bundle.uHeightSubRect,
-            t.heightSubX,
-            t.heightSubY,
-            t.heightSubW,
-            t.heightSubH,
-          );
-          gl.uniform1f(bundle.uBlendT, t.blendT);
-          gl.uniform1f(bundle.uHasFlow, t.hasFlow);
-          gl.uniform1f(bundle.uTexelSize, t.texelSize);
-          gl.uniform1f(bundle.uPadFrac, t.padFrac);
-          gl.uniform1f(bundle.uHPadFrac, t.hPadFrac);
-          gl.uniform1f(bundle.uHTexelSize, t.hTexelSize);
-          gl.uniform1f(bundle.uHeightMode, t.heightMode);
-
-          gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, t.texA);
-          gl.uniform1i(bundle.uTexA, 0);
-
-          gl.activeTexture(gl.TEXTURE1);
-          gl.bindTexture(gl.TEXTURE_2D, t.texB);
-          gl.uniform1i(bundle.uTexB, 1);
-
-          gl.activeTexture(gl.TEXTURE2);
-          gl.bindTexture(gl.TEXTURE_2D, t.flowTex);
-          gl.uniform1i(bundle.uFlowTex, 2);
-
-          gl.activeTexture(gl.TEXTURE4);
-          gl.bindTexture(gl.TEXTURE_2D, t.heightTexA);
-          gl.uniform1i(bundle.uHeightTexA, 4);
-
-          gl.activeTexture(gl.TEXTURE5);
-          gl.bindTexture(gl.TEXTURE_2D, t.heightTexB);
-          gl.uniform1i(bundle.uHeightTexB, 5);
-
-          gl.drawArrays(gl.TRIANGLES, 0, this.meshVertCount);
-        }
-      };
-
-      // Pass 1: Hardware depth pre-pass against terrain & foreground storm towers (eliminates translucent backface overdraw!)
-      gl.disable(gl.BLEND);
-      gl.colorMask(false, false, false, false);
-      gl.depthMask(true);
-      gl.uniform1f(bundle.uDepthOnly, 1.0);
-      drawAllTiles();
-
-      // Pass 2: Shaded front-most 3D storm-canopy pass blended seamlessly over terrain & ground footprint
-      gl.colorMask(true, true, true, true);
-      gl.depthMask(false);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.uniform1f(bundle.uDepthOnly, 0.0);
-      drawAllTiles();
-
-      if (!bundle.vao && bundle.aUv >= 0) {
-        gl.disableVertexAttribArray(bundle.aUv);
-      }
     } finally {
       resetCustomLayerGlState(gl);
     }

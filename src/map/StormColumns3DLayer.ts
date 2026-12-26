@@ -197,6 +197,40 @@ function hexToRgbNorm(hex: string): [number, number, number] {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
+const TIER_RADIUS_SCALE: Record<StormCellAttribute['severityTier'], number> = {
+  tvs: 1.48,
+  meso: 1.28,
+  hail: 1.12,
+  strong: 0.88,
+  cell: 0.72,
+};
+
+const TIER_BASE_ALPHA: Record<StormCellAttribute['severityTier'], number> = {
+  tvs: 0.84,
+  meso: 0.78,
+  hail: 0.72,
+  strong: 0.62,
+  cell: 0.48,
+};
+
+interface ColumnBBox {
+  west: number;
+  east: number;
+  south: number;
+  north: number;
+}
+
+function isInColumnBBox(lat: number, lon: number, box: ColumnBBox): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    lat >= box.south &&
+    lat <= box.north &&
+    lon >= box.west &&
+    lon <= box.east
+  );
+}
+
 export interface StormColumns3DConfig {
   view3D: boolean;
   terrainExaggeration: number;
@@ -316,284 +350,247 @@ export class StormColumns3DLayer implements maplibregl.CustomLayerInterface {
     return this.scratch;
   }
 
-  render(gl: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput): void {
+  private pushVertex(
+    ptr: number,
+    mx: number,
+    my: number,
+    elevM: number,
+    r: number,
+    g: number,
+    b: number,
+    a: number,
+    vNorm: number,
+    kind: number,
+    phase: number,
+  ): number {
+    const buf = this.ensureScratch(ptr + FLOATS_PER_VERT);
+    buf[ptr] = mx;
+    buf[ptr + 1] = my;
+    buf[ptr + 2] = elevM;
+    buf[ptr + 3] = r;
+    buf[ptr + 4] = g;
+    buf[ptr + 5] = b;
+    buf[ptr + 6] = a;
+    buf[ptr + 7] = vNorm;
+    buf[ptr + 8] = kind;
+    buf[ptr + 9] = phase;
+    return ptr + FLOATS_PER_VERT;
+  }
+
+  private appendCylinder(
+    startPtr: number,
+    cx: number,
+    cy: number,
+    rBotMerc: number,
+    rTopMerc: number,
+    zBotM: number,
+    zTopM: number,
+    r: number,
+    g: number,
+    b: number,
+    a: number,
+    kind: number,
+    phase: number,
+    sides: number,
+  ): number {
+    let ptr = startPtr;
+    for (let i = 0; i < sides; i++) {
+      const a0 = (i / sides) * Math.PI * 2;
+      const a1 = ((i + 1) / sides) * Math.PI * 2;
+      const c0 = Math.cos(a0);
+      const s0 = Math.sin(a0);
+      const c1 = Math.cos(a1);
+      const s1 = Math.sin(a1);
+
+      const bx0 = cx + c0 * rBotMerc;
+      const by0 = cy + s0 * rBotMerc;
+      const bx1 = cx + c1 * rBotMerc;
+      const by1 = cy + s1 * rBotMerc;
+
+      const tx0 = cx + c0 * rTopMerc;
+      const ty0 = cy + s0 * rTopMerc;
+      const tx1 = cx + c1 * rTopMerc;
+      const ty1 = cy + s1 * rTopMerc;
+
+      ptr = this.pushVertex(ptr, bx0, by0, zBotM, r, g, b, a, 0, kind, phase);
+      ptr = this.pushVertex(ptr, bx1, by1, zBotM, r, g, b, a, 0, kind, phase);
+      ptr = this.pushVertex(ptr, tx0, ty0, zTopM, r, g, b, a, 1, kind, phase);
+
+      ptr = this.pushVertex(ptr, bx1, by1, zBotM, r, g, b, a, 0, kind, phase);
+      ptr = this.pushVertex(ptr, tx1, ty1, zTopM, r, g, b, a, 1, kind, phase);
+      ptr = this.pushVertex(ptr, tx0, ty0, zTopM, r, g, b, a, 1, kind, phase);
+    }
+    return ptr;
+  }
+
+  private appendCapDisc(
+    startPtr: number,
+    cx: number,
+    cy: number,
+    radMerc: number,
+    elevM: number,
+    r: number,
+    g: number,
+    b: number,
+    a: number,
+    kind: number,
+    phase: number,
+    sides: number,
+  ): number {
+    let ptr = startPtr;
+    for (let i = 0; i < sides; i++) {
+      const a0 = (i / sides) * Math.PI * 2;
+      const a1 = ((i + 1) / sides) * Math.PI * 2;
+      const x0 = cx + Math.cos(a0) * radMerc;
+      const y0 = cy + Math.sin(a0) * radMerc;
+      const x1 = cx + Math.cos(a1) * radMerc;
+      const y1 = cy + Math.sin(a1) * radMerc;
+      ptr = this.pushVertex(ptr, cx, cy, elevM, r, g, b, a, 0, kind, phase);
+      ptr = this.pushVertex(ptr, x0, y0, elevM, r, g, b, a, 1, kind, phase);
+      ptr = this.pushVertex(ptr, x1, y1, elevM, r, g, b, a, 1, kind, phase);
+    }
+    return ptr;
+  }
+
+  private appendStormCellColumns(
+    startPtr: number,
+    zoom: number,
+    baseRadiusM: number,
+    heightMult: number,
+    box: ColumnBBox,
+  ): { ptr: number; needsPulse: boolean } {
     const cfg = this.config;
-    if (!cfg.view3D || !this.vbo || !this.map || gl.isContextLost()) return;
-
-    const showCells = cfg.stormTracksEnabled && cfg.cells.length > 0;
-    const showFlashes = cfg.lightningEnabled && cfg.flashes.length > 0;
-    if (!showCells && !showFlashes) return;
-
-    const pitch = this.map.getPitch();
-    const pitchBlend = Math.max(0, Math.min(1, (pitch - 4) / 16));
-    if (pitchBlend <= 0.01) return;
-
-    const proj = args.defaultProjectionData;
-    if (!proj) return;
-
-    const zoom = this.map.getZoom();
-    const reliefMult = Math.max(0.65, Math.min(2.0, cfg.terrainExaggeration / 1.35));
-    // Exact same vertical scale formula as StormReliefLayer so pillars rise flush with 3D Echo Tops!
-    const zoomExag = Math.max(
-      1.65,
-      Math.min(10.5, 1.65 + Math.pow(Math.max(0, 8.8 - zoom), 1.38) * 0.85),
-    );
-    const pitchLift = 1.0 + Math.pow(Math.max(0, (pitch - 28) / 44), 1.25) * 0.52;
-    const heightMult = zoomExag * reliefMult * pitchLift;
-
-    // Physical base radius scales gently with zoom so pillars stay crisp from coast-to-coast down to metro
-    const baseRadiusM = Math.max(1600, Math.min(24000, 18000 * Math.pow(2, 4.6 - zoom)));
-
-    const bounds = this.map.getBounds();
-    const west = bounds.getWest() - 4;
-    const east = bounds.getEast() + 4;
-    const south = bounds.getSouth() - 4;
-    const north = bounds.getNorth() + 4;
-
-    let ptr = 0;
+    let ptr = startPtr;
     let needsPulse = false;
 
-    const pushVert = (
-      mx: number,
-      my: number,
-      elevM: number,
-      r: number,
-      g: number,
-      b: number,
-      a: number,
-      vNorm: number,
-      kind: number,
-      phase: number,
-    ) => {
-      const buf = this.ensureScratch(ptr + FLOATS_PER_VERT);
-      buf[ptr++] = mx;
-      buf[ptr++] = my;
-      buf[ptr++] = elevM;
-      buf[ptr++] = r;
-      buf[ptr++] = g;
-      buf[ptr++] = b;
-      buf[ptr++] = a;
-      buf[ptr++] = vNorm;
-      buf[ptr++] = kind;
-      buf[ptr++] = phase;
-    };
+    for (let i = 0; i < cfg.cells.length; i++) {
+      const cell = cfg.cells[i];
+      if (!isInColumnBBox(cell.lat, cell.lon, box)) continue;
 
-    const addCylinder = (
-      cx: number,
-      cy: number,
-      rBotMerc: number,
-      rTopMerc: number,
-      zBotM: number,
-      zTopM: number,
-      r: number,
-      g: number,
-      b: number,
-      a: number,
-      kind: number,
-      phase: number,
-      sides: number,
-    ) => {
-      for (let i = 0; i < sides; i++) {
-        const a0 = (i / sides) * Math.PI * 2;
-        const a1 = ((i + 1) / sides) * Math.PI * 2;
-        const c0 = Math.cos(a0);
-        const s0 = Math.sin(a0);
-        const c1 = Math.cos(a1);
-        const s1 = Math.sin(a1);
-
-        const bx0 = cx + c0 * rBotMerc;
-        const by0 = cy + s0 * rBotMerc;
-        const bx1 = cx + c1 * rBotMerc;
-        const by1 = cy + s1 * rBotMerc;
-
-        const tx0 = cx + c0 * rTopMerc;
-        const ty0 = cy + s0 * rTopMerc;
-        const tx1 = cx + c1 * rTopMerc;
-        const ty1 = cy + s1 * rTopMerc;
-
-        pushVert(bx0, by0, zBotM, r, g, b, a, 0, kind, phase);
-        pushVert(bx1, by1, zBotM, r, g, b, a, 0, kind, phase);
-        pushVert(tx0, ty0, zTopM, r, g, b, a, 1, kind, phase);
-
-        pushVert(bx1, by1, zBotM, r, g, b, a, 0, kind, phase);
-        pushVert(tx1, ty1, zTopM, r, g, b, a, 1, kind, phase);
-        pushVert(tx0, ty0, zTopM, r, g, b, a, 1, kind, phase);
+      const isSelected = cell.id === cfg.selectedCellId;
+      const tier = cell.severityTier;
+      if (!isSelected) {
+        if (tier === 'cell' && zoom < 6.4) continue;
+        if (tier === 'strong' && zoom < 4.2) continue;
       }
-    };
 
-    const addCapDisc = (
-      cx: number,
-      cy: number,
-      radMerc: number,
-      elevM: number,
-      r: number,
-      g: number,
-      b: number,
-      a: number,
-      kind: number,
-      phase: number,
-      sides: number,
-    ) => {
-      for (let i = 0; i < sides; i++) {
-        const a0 = (i / sides) * Math.PI * 2;
-        const a1 = ((i + 1) / sides) * Math.PI * 2;
-        const x0 = cx + Math.cos(a0) * radMerc;
-        const y0 = cy + Math.sin(a0) * radMerc;
-        const x1 = cx + Math.cos(a1) * radMerc;
-        const y1 = cy + Math.sin(a1) * radMerc;
-        pushVert(cx, cy, elevM, r, g, b, a, 0, kind, phase);
-        pushVert(x0, y0, elevM, r, g, b, a, 1, kind, phase);
-        pushVert(x1, y1, elevM, r, g, b, a, 1, kind, phase);
-      }
-    };
+      const [mx, my] = lngLatToMercator(cell.lon, cell.lat);
+      const cosLat = Math.max(0.22, Math.cos((cell.lat * Math.PI) / 180));
+      const mToMerc = 1 / (EARTH_CIRCUMFERENCE_M * cosLat);
+      const selBoost = isSelected ? 1.32 : 1.0;
+      const tierScale = TIER_RADIUS_SCALE[tier] * selBoost;
+      const rBot = baseRadiusM * tierScale * 0.78 * mToMerc;
+      const rTop = baseRadiusM * tierScale * 1.18 * mToMerc;
 
-    // 1. Severe & Strong NEXRAD Storm Pillars (TVS, Mesocyclone, Hail, Strong, Cell)
-    if (showCells) {
-      for (let i = 0; i < cfg.cells.length; i++) {
-        const cell = cfg.cells[i];
-        if (
-          !Number.isFinite(cell.lat) ||
-          !Number.isFinite(cell.lon) ||
-          cell.lat < south ||
-          cell.lat > north ||
-          cell.lon < west ||
-          cell.lon > east
-        ) {
-          continue;
-        }
-        const isSelected = cell.id === cfg.selectedCellId;
-        const tier = cell.severityTier;
+      const rawTopKft =
+        cell.topKft >= 10
+          ? cell.topKft
+          : Math.max(18, cell.maxDbzHeightKft * 1.5, cell.maxDbz >= 52 ? 32 : 22);
+      const crownMarginKft = tier === 'tvs' || tier === 'meso' ? 11 : 5;
+      const topM = Math.max(16, rawTopKft + crownMarginKft) * KFT_TO_M * heightMult;
 
-        // Clean zoom gating so continental maps highlight Severe/Strong without tiny clutter
-        if (!isSelected) {
-          if (tier === 'cell' && zoom < 6.4) continue;
-          if (tier === 'strong' && zoom < 4.2) continue;
-        }
+      const [r, g, b] = hexToRgbNorm(cell.color);
+      const alpha = Math.min(0.95, TIER_BASE_ALPHA[tier] * (isSelected ? 1.25 : 1.0));
+      const shouldPulse = isSelected || tier === 'tvs' || tier === 'meso';
+      if (shouldPulse) needsPulse = true;
+      const phase = shouldPulse ? 1.0 + (i % 19) * 0.65 : 0.0;
 
-        const [mx, my] = lngLatToMercator(cell.lon, cell.lat);
-        const cosLat = Math.max(0.22, Math.cos((cell.lat * Math.PI) / 180));
-        const mToMerc = 1 / (EARTH_CIRCUMFERENCE_M * cosLat);
-
-        const tierRadiusScale =
-          tier === 'tvs'
-            ? 1.48
-            : tier === 'meso'
-              ? 1.28
-              : tier === 'hail'
-                ? 1.12
-                : tier === 'strong'
-                  ? 0.88
-                  : 0.72;
-        const selBoost = isSelected ? 1.32 : 1.0;
-        const rBot = baseRadiusM * tierRadiusScale * selBoost * 0.78 * mToMerc;
-        const rTop = baseRadiusM * tierRadiusScale * selBoost * 1.18 * mToMerc;
-
-        // Use real NEXRAD storm top height (kft), falling back gracefully when IEM reports 0
-        const rawTopKft =
-          cell.topKft >= 10
-            ? cell.topKft
-            : Math.max(18, cell.maxDbzHeightKft * 1.5, cell.maxDbz >= 52 ? 32 : 22);
-        // Add crown margin above the sculpted Echo Top deck so TVS/Meso pillars visibly crest thick clouds
-        const crownMarginKft = tier === 'tvs' || tier === 'meso' ? 11 : 5;
-        const topM = Math.max(16, rawTopKft + crownMarginKft) * KFT_TO_M * heightMult;
-
-        const [r, g, b] = hexToRgbNorm(cell.color);
-        const baseAlpha =
-          tier === 'tvs'
-            ? 0.84
-            : tier === 'meso'
-              ? 0.78
-              : tier === 'hail'
-                ? 0.72
-                : tier === 'strong'
-                  ? 0.62
-                  : 0.48;
-        const alpha = Math.min(0.95, baseAlpha * (isSelected ? 1.25 : 1.0));
-        const shouldPulse = isSelected || tier === 'tvs' || tier === 'meso';
-        if (shouldPulse) needsPulse = true;
-        const phase = shouldPulse ? 1.0 + (i % 19) * 0.65 : 0.0;
-
-        // Vertical updraft column rising from surface to storm top
-        addCylinder(mx, my, rBot, rTop, 300, topM, r, g, b, alpha, 0, phase, CYL_SIDES);
-        // Glowing top anvil crown halo
-        addCapDisc(
-          mx,
-          my,
-          rTop * 1.65,
-          topM,
-          r,
-          g,
-          b,
-          Math.min(0.92, alpha * 1.25),
-          1,
-          phase,
-          CYL_SIDES,
-        );
-      }
+      ptr = this.appendCylinder(
+        ptr,
+        mx,
+        my,
+        rBot,
+        rTop,
+        300,
+        topM,
+        r,
+        g,
+        b,
+        alpha,
+        0,
+        phase,
+        CYL_SIDES,
+      );
+      ptr = this.appendCapDisc(
+        ptr,
+        mx,
+        my,
+        rTop * 1.65,
+        topM,
+        r,
+        g,
+        b,
+        Math.min(0.92, alpha * 1.25),
+        1,
+        phase,
+        CYL_SIDES,
+      );
     }
 
-    // 2. Elevated 3D GOES GLM Lightning Flashes (glowing charging-zone bursts + discharge filaments)
-    if (showFlashes) {
-      needsPulse = true;
-      const isDark = cfg.theme === 'dark';
-      const [lr, lg, lb] = isDark ? [1.0, 0.84, 0.24] : [0.96, 0.58, 0.06];
+    return { ptr, needsPulse };
+  }
 
-      for (let i = 0; i < cfg.flashes.length; i++) {
-        const fl = cfg.flashes[i];
-        if (
-          !Number.isFinite(fl.lat) ||
-          !Number.isFinite(fl.lon) ||
-          !Number.isFinite(fl.intensity) ||
-          fl.lat < south ||
-          fl.lat > north ||
-          fl.lon < west ||
-          fl.lon > east
-        ) {
-          continue;
-        }
-        const [mx, my] = lngLatToMercator(fl.lon, fl.lat);
-        const cosLat = Math.max(0.22, Math.cos((fl.lat * Math.PI) / 180));
-        const mToMerc = 1 / (EARTH_CIRCUMFERENCE_M * cosLat);
+  private appendGlmFlashColumns(
+    startPtr: number,
+    zoom: number,
+    baseRadiusM: number,
+    heightMult: number,
+    box: ColumnBBox,
+  ): number {
+    const cfg = this.config;
+    const isDark = cfg.theme === 'dark';
+    const [lr, lg, lb] = isDark ? [1.0, 0.84, 0.24] : [0.96, 0.58, 0.06];
+    let ptr = startPtr;
 
-        // Anchor flash inside real convective charging zone (~85% of live Echo Top, or ~26 kft default)
-        const measuredTop = sampleEchoTopAt(fl.lat, fl.lon, zoom, cfg.activeTimeIso);
-        const flashKft = measuredTop ? Math.max(18, measuredTop.kft * 0.88 + 4) : 26;
-        const flashElevM = flashKft * KFT_TO_M * heightMult;
+    for (let i = 0; i < cfg.flashes.length; i++) {
+      const fl = cfg.flashes[i];
+      if (!Number.isFinite(fl.intensity) || !isInColumnBBox(fl.lat, fl.lon, box)) continue;
 
-        const phase = 0.5 + ((i * 1.73) % 6.283);
-        const boltRad = baseRadiusM * (0.22 + fl.intensity * 0.22) * mToMerc;
-        const orbRad = baseRadiusM * (1.25 + fl.intensity * 1.15) * mToMerc;
-        const boltAlpha = (0.34 + fl.intensity * 0.36) * (isDark ? 1.0 : 0.85);
-        const orbAlpha = (0.56 + fl.intensity * 0.38) * (isDark ? 1.0 : 0.88);
+      const [mx, my] = lngLatToMercator(fl.lon, fl.lat);
+      const cosLat = Math.max(0.22, Math.cos((fl.lat * Math.PI) / 180));
+      const mToMerc = 1 / (EARTH_CIRCUMFERENCE_M * cosLat);
 
-        // Slender vertical luminous discharge filament from ground toward charging anvil
-        addCylinder(
-          mx,
-          my,
-          boltRad * 0.65,
-          boltRad * 1.15,
-          350,
-          flashElevM,
-          lr,
-          lg,
-          lb,
-          boltAlpha,
-          2,
-          phase,
-          6,
-        );
-        // Radiant elevated in-cloud lightning burst halo at anvil altitude
-        addCapDisc(mx, my, orbRad, flashElevM, lr, lg, lb, orbAlpha, 3, phase, 12);
-      }
+      const measuredTop = sampleEchoTopAt(fl.lat, fl.lon, zoom, cfg.activeTimeIso);
+      const flashKft = measuredTop ? Math.max(18, measuredTop.kft * 0.88 + 4) : 26;
+      const flashElevM = flashKft * KFT_TO_M * heightMult;
+
+      const phase = 0.5 + ((i * 1.73) % 6.283);
+      const boltRad = baseRadiusM * (0.22 + fl.intensity * 0.22) * mToMerc;
+      const orbRad = baseRadiusM * (1.25 + fl.intensity * 1.15) * mToMerc;
+      const boltAlpha = (0.34 + fl.intensity * 0.36) * (isDark ? 1.0 : 0.85);
+      const orbAlpha = (0.56 + fl.intensity * 0.38) * (isDark ? 1.0 : 0.88);
+
+      ptr = this.appendCylinder(
+        ptr,
+        mx,
+        my,
+        boltRad * 0.65,
+        boltRad * 1.15,
+        350,
+        flashElevM,
+        lr,
+        lg,
+        lb,
+        boltAlpha,
+        2,
+        phase,
+        6,
+      );
+      ptr = this.appendCapDisc(ptr, mx, my, orbRad, flashElevM, lr, lg, lb, orbAlpha, 3, phase, 12);
     }
 
-    const vertCount = ptr / FLOATS_PER_VERT;
-    if (vertCount === 0) return;
+    return ptr;
+  }
 
-    const bundle = this.getOrCompileProgram(gl, args.shaderData);
-    if (!bundle) return;
+  private drawColumnBuffer(
+    gl: WebGL2RenderingContext,
+    bundle: ColumnsProgramBundle,
+    proj: maplibregl.CustomLayerProjectionData,
+    ptr: number,
+    vertCount: number,
+    pitchBlend: number,
+  ): void {
     const elapsedSec = this.reducedMotion ? 0 : (performance.now() - this.startMs) / 1000;
-
     try {
       gl.useProgram(bundle.program);
       gl.disable(gl.STENCIL_TEST);
@@ -608,7 +605,7 @@ export class StormColumns3DLayer implements maplibregl.CustomLayerInterface {
       uploadProjectionUniforms(gl, bundle.projLocs, proj);
       gl.uniform1f(bundle.uTime, elapsedSec);
       gl.uniform1f(bundle.uPitchBlend, pitchBlend);
-      gl.uniform1f(bundle.uIsDark, cfg.theme === 'dark' ? 1.0 : 0.0);
+      gl.uniform1f(bundle.uIsDark, this.config.theme === 'dark' ? 1.0 : 0.0);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
       const slice = this.scratch.subarray(0, ptr);
@@ -646,6 +643,61 @@ export class StormColumns3DLayer implements maplibregl.CustomLayerInterface {
     } finally {
       resetCustomLayerGlState(gl);
     }
+  }
+
+  render(gl: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput): void {
+    const cfg = this.config;
+    if (!cfg.view3D || !this.vbo || !this.map || gl.isContextLost()) return;
+
+    const showCells = cfg.stormTracksEnabled && cfg.cells.length > 0;
+    const showFlashes = cfg.lightningEnabled && cfg.flashes.length > 0;
+    if (!showCells && !showFlashes) return;
+
+    const pitch = this.map.getPitch();
+    const pitchBlend = Math.max(0, Math.min(1, (pitch - 4) / 16));
+    if (pitchBlend <= 0.01) return;
+
+    const proj = args.defaultProjectionData;
+    if (!proj) return;
+
+    const zoom = this.map.getZoom();
+    const reliefMult = Math.max(0.65, Math.min(2.0, cfg.terrainExaggeration / 1.35));
+    const zoomExag = Math.max(
+      1.65,
+      Math.min(10.5, 1.65 + Math.pow(Math.max(0, 8.8 - zoom), 1.38) * 0.85),
+    );
+    const pitchLift = 1.0 + Math.pow(Math.max(0, (pitch - 28) / 44), 1.25) * 0.52;
+    const heightMult = zoomExag * reliefMult * pitchLift;
+    const baseRadiusM = Math.max(1600, Math.min(24000, 18000 * Math.pow(2, 4.6 - zoom)));
+
+    const bounds = this.map.getBounds();
+    const box: ColumnBBox = {
+      west: bounds.getWest() - 4,
+      east: bounds.getEast() + 4,
+      south: bounds.getSouth() - 4,
+      north: bounds.getNorth() + 4,
+    };
+
+    let ptr = 0;
+    let needsPulse = false;
+
+    if (showCells) {
+      const cellRes = this.appendStormCellColumns(ptr, zoom, baseRadiusM, heightMult, box);
+      ptr = cellRes.ptr;
+      if (cellRes.needsPulse) needsPulse = true;
+    }
+    if (showFlashes) {
+      needsPulse = true;
+      ptr = this.appendGlmFlashColumns(ptr, zoom, baseRadiusM, heightMult, box);
+    }
+
+    const vertCount = ptr / FLOATS_PER_VERT;
+    if (vertCount === 0) return;
+
+    const bundle = this.getOrCompileProgram(gl, args.shaderData);
+    if (!bundle) return;
+
+    this.drawColumnBuffer(gl, bundle, proj, ptr, vertCount, pitchBlend);
 
     if (needsPulse && !this.reducedMotion && !document.hidden) {
       this.map.triggerRepaint();

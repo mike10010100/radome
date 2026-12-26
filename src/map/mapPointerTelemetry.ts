@@ -1,0 +1,438 @@
+import type * as maplibregl from 'maplibre-gl';
+import { resolveRawMoment, selectSweepForMoment } from '../nexrad/level2Parser';
+import { applyStormRelativeVelocity, samplePolarTilt } from '../nexrad/polarMath';
+import {
+  estimateEchoTopKftFromDbz,
+  isPointInNoaaEchoTops,
+  sampleEchoTopAt,
+} from '../providers/echoTops';
+import { sampleMarineAt } from '../providers/marine';
+import { sampleSteeringVectorAt } from '../providers/steeringFlow';
+import { sampleCompositeAt } from '../providers/tileHarmonizer';
+import {
+  computeVectorShearKt,
+  samplePressureAt,
+  sampleUpperWindAt,
+  sampleWindAt,
+} from '../providers/wind';
+import type {
+  BuoyObservation,
+  CursorTelemetry,
+  MarineGrid,
+  SingleSiteProduct,
+  WindGrid,
+} from '../types/radar';
+import {
+  ALERTS_FILL,
+  BUOYS_DOT,
+  STATIONS_DOT,
+  STATIONS_GLOW,
+  STORM_CELLS_DOT,
+  STORM_CELLS_HALO,
+  type RadarMapProps,
+} from './radarMapConstants';
+
+export interface AlertHoverTip {
+  x: number;
+  y: number;
+  event: string;
+  severity: string;
+  color: string;
+}
+
+export interface MouseMoveContext {
+  buoysById: Map<string, BuoyObservation>;
+  windGrid: WindGrid | null;
+  marineGrid: MarineGrid | null;
+  lastMoveTsRef: { current: number };
+  setAlertHoverTip: (
+    updater: AlertHoverTip | null | ((prev: AlertHoverTip | null) => AlertHoverTip | null),
+  ) => void;
+}
+
+function queryTopFeatureId(
+  map: maplibregl.Map,
+  point: maplibregl.Point,
+  layers: string[],
+): string | undefined {
+  const hits = map.queryRenderedFeatures(point, { layers });
+  const raw = hits[0]?.properties?.id;
+  return typeof raw === 'string' ? raw : undefined;
+}
+
+function tryHandleStationOrBuoyClick(
+  map: maplibregl.Map,
+  point: maplibregl.Point,
+  cur: RadarMapProps,
+  buoysById: Map<string, BuoyObservation>,
+): boolean {
+  if (map.getLayer(STATIONS_DOT)) {
+    const hitId = queryTopFeatureId(map, point, [STATIONS_DOT, STATIONS_GLOW]);
+    const st = hitId ? cur.stations.find((s) => s.id === hitId) : undefined;
+    if (st) {
+      cur.onSelectStation(st);
+      return true;
+    }
+  }
+
+  if (cur.wavesEnabled && map.getLayer(BUOYS_DOT)) {
+    const buoyId = queryTopFeatureId(map, point, [BUOYS_DOT]);
+    const buoy = buoyId ? buoysById.get(buoyId) : undefined;
+    if (buoy) {
+      cur.onSelectStormCell(null);
+      if (cur.onSelectBuoy) {
+        cur.onSelectBuoy(buoy);
+      } else {
+        cur.onMapClick(buoy.lat, buoy.lon);
+      }
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function handleMapClickInteraction(
+  map: maplibregl.Map,
+  e: maplibregl.MapMouseEvent,
+  cur: RadarMapProps,
+  buoysById: Map<string, BuoyObservation>,
+): void {
+  if (cur.rhiMode && !cur.rhiBaseline) {
+    cur.onRhiClick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng });
+    return;
+  }
+  if (cur.measureMode) {
+    cur.onMeasureClick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng });
+    return;
+  }
+  if (cur.tripPickingSlot) {
+    cur.onTripMapPick?.(e.lngLat.lat, e.lngLat.lng);
+    return;
+  }
+
+  if (cur.overlays.stormTracks && cur.stormTracksBundle && map.getLayer(STORM_CELLS_DOT)) {
+    const cellId = queryTopFeatureId(map, e.point, [STORM_CELLS_DOT, STORM_CELLS_HALO]);
+    const found = cellId ? cur.stormTracksBundle.cellsById[cellId] : undefined;
+    if (found) {
+      cur.onSelectStormCell(found);
+      return;
+    }
+  }
+
+  if (tryHandleStationOrBuoyClick(map, e.point, cur, buoysById)) return;
+
+  if (cur.overlays.nwsAlerts && map.getLayer(ALERTS_FILL)) {
+    const alertId = queryTopFeatureId(map, e.point, [ALERTS_FILL]);
+    const found = alertId ? cur.alertsList.find((a) => a.id === alertId) : undefined;
+    if (found) {
+      cur.onSelectAlert(found);
+      return;
+    }
+  }
+
+  cur.onSelectStormCell(null);
+  cur.onMapClick(e.lngLat.lat, e.lngLat.lng);
+}
+
+function getInteractiveHoverLayers(map: maplibregl.Map, cur: RadarMapProps): string[] {
+  const layers: string[] = [];
+  if (cur.overlays.stormTracks && map.getLayer(STORM_CELLS_DOT)) {
+    layers.push(STORM_CELLS_DOT, STORM_CELLS_HALO);
+  }
+  if (map.getLayer(STATIONS_DOT)) layers.push(STATIONS_DOT);
+  if (cur.wavesEnabled && map.getLayer(BUOYS_DOT)) {
+    layers.push(BUOYS_DOT);
+  }
+  if (cur.overlays.nwsAlerts && map.getLayer(ALERTS_FILL)) {
+    layers.push(ALERTS_FILL);
+  }
+  return layers;
+}
+
+function updateHoverCursorAndAlertTip(
+  map: maplibregl.Map,
+  e: maplibregl.MapMouseEvent,
+  cur: RadarMapProps,
+  setAlertHoverTip: MouseMoveContext['setAlertHoverTip'],
+): void {
+  const clearTip = () => setAlertHoverTip((prev) => (prev ? null : prev));
+
+  if ((cur.rhiMode && !cur.rhiBaseline) || cur.measureMode) {
+    map.getCanvas().style.cursor = 'crosshair';
+    clearTip();
+    return;
+  }
+
+  const interactiveLayers = getInteractiveHoverLayers(map, cur);
+  if (interactiveLayers.length === 0) {
+    map.getCanvas().style.cursor = '';
+    clearTip();
+    return;
+  }
+
+  const hovered = map.queryRenderedFeatures(e.point, { layers: interactiveLayers });
+  map.getCanvas().style.cursor = hovered.length > 0 ? 'pointer' : '';
+
+  const topHit = hovered[0];
+  if (!topHit || topHit.layer.id !== ALERTS_FILL) {
+    clearTip();
+    return;
+  }
+
+  const aid = typeof topHit.properties?.id === 'string' ? topHit.properties.id : undefined;
+  const found = aid ? cur.alertsList.find((a) => a.id === aid) : undefined;
+  if (!found) {
+    clearTip();
+    return;
+  }
+
+  const canvas = map.getCanvas();
+  const cw = canvas.clientWidth || 800;
+  const ch = canvas.clientHeight || 600;
+  setAlertHoverTip({
+    x: Math.min(cw - 190, Math.max(12, e.point.x + 14)),
+    y: Math.min(ch - 88, Math.max(72, e.point.y - 36)),
+    event: found.event,
+    severity: found.severity,
+    color: found.categoryColor,
+  });
+}
+
+function updateMeasureAndRhiPreview(cur: RadarMapProps, lat: number, lon: number): void {
+  if (cur.rhiMode && !cur.rhiBaseline && cur.rhiPoints.length === 1) {
+    cur.onRhiPreview?.({ lat, lon });
+  }
+  if (cur.measureMode && cur.measurePoints.length === 1) {
+    cur.onMeasurePreview?.({ lat, lon });
+    const midLat = (cur.measurePoints[0].lat + lat) * 0.5;
+    const midLon = (cur.measurePoints[0].lon + lon) * 0.5;
+    const af = cur.frames[cur.activeFrameIndex];
+    const hr = Math.max(0, (af?.forecastMinutes ?? 0) / 60);
+    const steering = sampleSteeringVectorAt(midLat, midLon, { hourFloat: hr });
+    cur.onMeasureSteeringChange?.(steering);
+  }
+}
+
+function getSingleSiteUnit(momentKey: SingleSiteProduct): string {
+  if (momentKey === 'REF') return 'dBZ';
+  if (momentKey === 'VEL' || momentKey === 'SRV') return 'kt';
+  if (momentKey === 'RHO') return 'ρhv';
+  if (momentKey === 'ZDR') return 'dB';
+  if (momentKey === 'SW') return 'm/s';
+  return '°';
+}
+
+function samplePolarMomentTelemetry(
+  cur: RadarMapProps,
+  momentKey: SingleSiteProduct,
+  lat: number,
+  lon: number,
+) {
+  if (!cur.level2Volume || !cur.selectedStation) return null;
+  const rawMoment = resolveRawMoment(momentKey);
+  const tilt = selectSweepForMoment(cur.level2Volume, cur.selectedElevationDeg, momentKey);
+  const slice = tilt?.moments[rawMoment];
+  if (!tilt || !slice) return null;
+
+  const sample = samplePolarTilt(
+    cur.selectedStation.lat,
+    cur.selectedStation.lon,
+    cur.selectedStation.elevationM,
+    tilt,
+    slice,
+    lat,
+    lon,
+  );
+  if (!sample) return null;
+
+  let displayVal = sample.value;
+  if (displayVal !== null) {
+    if (momentKey === 'SRV') {
+      displayVal =
+        applyStormRelativeVelocity(displayVal, sample.azimuthDeg, cur.stormMotion) * 1.94384;
+    } else if (momentKey === 'VEL') {
+      displayVal = displayVal * 1.94384;
+    }
+  }
+
+  return {
+    sample,
+    displayVal,
+    unit: getSingleSiteUnit(momentKey),
+    elevationDeg: tilt.elevationDeg,
+  };
+}
+
+function buildSingleSiteTelemetry(
+  cur: RadarMapProps,
+  lat: number,
+  lon: number,
+): CursorTelemetry | null {
+  if (
+    !cur.proMode ||
+    !cur.selectedStation ||
+    cur.selectedStation.stationType !== 'WSR-88D' ||
+    !cur.level2Volume
+  ) {
+    return null;
+  }
+
+  const primary = samplePolarMomentTelemetry(cur, cur.selectedMoment, lat, lon);
+  if (!primary) return null;
+
+  const secondary = cur.splitView
+    ? samplePolarMomentTelemetry(cur, cur.secondaryMoment, lat, lon)
+    : null;
+
+  return {
+    lat,
+    lon,
+    stationId: cur.selectedStation.id,
+    rangeKm: primary.sample.rangeKm,
+    azimuthDeg: primary.sample.azimuthDeg,
+    beamHeightFt: primary.sample.beamHeightFt,
+    beamHeightM: primary.sample.beamHeightM,
+    value: primary.displayVal,
+    unit: primary.unit,
+    moment: cur.selectedMoment,
+    elevationDeg: primary.elevationDeg,
+    secondaryMoment: secondary ? cur.secondaryMoment : undefined,
+    secondaryValue: secondary ? secondary.displayVal : undefined,
+    secondaryUnit: secondary ? secondary.unit : undefined,
+  };
+}
+
+function resolveCursorEchoTop(
+  cur: RadarMapProps,
+  zoom: number,
+  activeIsoTime: string,
+  isHrrr: boolean,
+  compDbz: number | null,
+  lat: number,
+  lon: number,
+): { echoTopKft: number | null; echoTopSource: 'measured' | 'estimated' | null } {
+  if (!cur.view3D || !cur.stormRelief3D || compDbz === null) {
+    return { echoTopKft: null, echoTopSource: null };
+  }
+  const measured = !isHrrr ? sampleEchoTopAt(lat, lon, zoom, activeIsoTime) : null;
+  if (measured) {
+    return { echoTopKft: measured.kft, echoTopSource: 'measured' };
+  }
+  if (cur.estimatedRelief3D && (isHrrr || !isPointInNoaaEchoTops(lat, lon))) {
+    const est = estimateEchoTopKftFromDbz(compDbz);
+    if (est >= 2) {
+      return { echoTopKft: est, echoTopSource: 'estimated' };
+    }
+  }
+  return { echoTopKft: null, echoTopSource: null };
+}
+
+function sampleHoveredBuoy(
+  map: maplibregl.Map,
+  point: maplibregl.Point,
+  wavesEnabled: boolean,
+  buoysById: Map<string, BuoyObservation>,
+): BuoyObservation | null {
+  if (!wavesEnabled || !map.getLayer(BUOYS_DOT)) return null;
+  const bid = queryTopFeatureId(map, point, [BUOYS_DOT]);
+  return bid ? (buoysById.get(bid) ?? null) : null;
+}
+
+function buildCompositeTelemetry(
+  map: maplibregl.Map,
+  e: maplibregl.MapMouseEvent,
+  cur: RadarMapProps,
+  ctx: MouseMoveContext,
+  lat: number,
+  lon: number,
+): CursorTelemetry {
+  const activeFrame = cur.frames[cur.activeFrameIndex];
+  const zoom = map.getZoom();
+  const activeIsoTime = activeFrame?.isoTime ?? '';
+  const compSample = sampleCompositeAt(lat, lon, zoom, activeIsoTime, cur.winterPrecip);
+  const forecastHour = Math.max(0, (activeFrame?.forecastMinutes ?? 0) / 60);
+
+  const windSample =
+    cur.windEnabled && ctx.windGrid ? sampleWindAt(ctx.windGrid, lat, lon, forecastHour) : null;
+  const upperWindSample =
+    cur.windEnabled && cur.windAltitude === 'stacked' && ctx.windGrid
+      ? sampleUpperWindAt(ctx.windGrid, lat, lon, forecastHour)
+      : null;
+  const windShearKt =
+    windSample && upperWindSample ? computeVectorShearKt(windSample, upperWindSample) : null;
+  const pressureSample =
+    cur.isobarsEnabled && ctx.windGrid
+      ? samplePressureAt(ctx.windGrid, lat, lon, forecastHour)
+      : null;
+  const marineSample =
+    cur.wavesEnabled && ctx.marineGrid
+      ? sampleMarineAt(ctx.marineGrid, lat, lon, forecastHour)
+      : null;
+  const hoveredBuoy = sampleHoveredBuoy(map, e.point, cur.wavesEnabled, ctx.buoysById);
+
+  const { echoTopKft, echoTopSource } = resolveCursorEchoTop(
+    cur,
+    zoom,
+    activeIsoTime,
+    activeFrame?.kind === 'hrrr',
+    compSample?.dbz ?? null,
+    lat,
+    lon,
+  );
+
+  return {
+    lat,
+    lon,
+    compositeDbz: compSample?.dbz ?? null,
+    compositePrecipType: compSample?.precipType ?? null,
+    echoTopKft,
+    echoTopSource,
+    windSpeedKmh: windSample?.speedKmh ?? null,
+    windDirectionDeg: windSample?.directionFromDeg ?? null,
+    windAltitude: cur.windEnabled ? cur.windAltitude : undefined,
+    windUpperSpeedKmh: upperWindSample?.speedKmh ?? null,
+    windUpperDirectionDeg: upperWindSample?.directionFromDeg ?? null,
+    windShearKt,
+    pressureHpa: pressureSample,
+    waveHeightM: hoveredBuoy?.waveHeightM ?? marineSample?.waveHeightM ?? null,
+    wavePeriodS: hoveredBuoy?.dominantPeriodS ?? marineSample?.wavePeriodS ?? null,
+    waveDirDeg: hoveredBuoy?.meanWaveDirDeg ?? marineSample?.waveDirDeg ?? null,
+    buoyId: hoveredBuoy?.id ?? null,
+    buoyWaterTempC: hoveredBuoy?.waterTempC ?? null,
+    swellHeightM: marineSample?.swellHeightM ?? null,
+  };
+}
+
+export function handleMapMouseMoveInteraction(
+  map: maplibregl.Map,
+  e: maplibregl.MapMouseEvent,
+  cur: RadarMapProps,
+  ctx: MouseMoveContext,
+): void {
+  if (cur.splitView) {
+    cur.dualPaneSyncBus.setSecondaryMirrorCoord?.({
+      lat: e.lngLat.lat,
+      lon: e.lngLat.lng,
+    });
+  }
+
+  updateHoverCursorAndAlertTip(map, e, cur, ctx.setAlertHoverTip);
+
+  const now = performance.now();
+  if (now - ctx.lastMoveTsRef.current < 40) return;
+  ctx.lastMoveTsRef.current = now;
+
+  const lat = e.lngLat.lat;
+  const lon = e.lngLat.lng;
+
+  updateMeasureAndRhiPreview(cur, lat, lon);
+
+  const polarTelemetry = buildSingleSiteTelemetry(cur, lat, lon);
+  if (polarTelemetry) {
+    cur.onTelemetryChange(polarTelemetry);
+    return;
+  }
+
+  cur.onTelemetryChange(buildCompositeTelemetry(map, e, cur, ctx, lat, lon));
+}

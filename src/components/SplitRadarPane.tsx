@@ -119,6 +119,8 @@ function momentUnit(m: SingleSiteProduct): string {
       return 'm/s';
     case 'PHI':
       return '°';
+    default:
+      return '';
   }
 }
 
@@ -269,12 +271,14 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
   const anchorLayerRef = useRef<string | undefined>(undefined);
   const styleReadyRef = useRef(false);
   const latestRef = useRef(props);
-  latestRef.current = props;
+  useEffect(() => {
+    latestRef.current = props;
+  });
 
   // 1. Initialize secondary MapLibre viewport + bidirectional camera sync + mirrored crosshair
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container) return undefined;
 
     let map: maplibregl.Map;
     try {
@@ -302,7 +306,7 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
         attributionControl: false,
       });
     } catch {
-      return;
+      return undefined;
     }
 
     if (!view3D) {
@@ -446,7 +450,7 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
   // 2. Load OpenFreeMap vector basemap on theme change
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map) return undefined;
     let cancelled = false;
     let activeStyleListener: (() => void) | null = null;
     styleReadyRef.current = false;
@@ -620,8 +624,29 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
     const map = mapRef.current;
     const polar = polarRef.current;
     if (!map || !polar || !styleReadyRef.current) return;
-    renderSplitPolar(polar, latestRef.current, level2ActiveIndex);
-    syncSecondaryOverlays(map, latestRef.current);
+    const currentProps: SplitRadarPaneProps = {
+      ...latestRef.current,
+      station,
+      level2Volume,
+      level2Scans,
+      level2Volumes,
+      level2ActiveIndex,
+      isPlaying,
+      liquidFlow,
+      secondaryMoment,
+      selectedElevationDeg,
+      stormMotion,
+      palette,
+      radarOpacity,
+      smoothRadar,
+      showRangeRings,
+      rhiMode,
+      rhiPoints,
+      rhiBaseline,
+      rhiHoverCoord,
+    };
+    renderSplitPolar(polar, currentProps, level2ActiveIndex);
+    syncSecondaryOverlays(map, currentProps);
   }, [
     station,
     level2Volume,
@@ -740,19 +765,19 @@ export function SplitRadarPane(props: SplitRadarPaneProps) {
 function syncSecondaryOverlays(map: maplibregl.Map, props: SplitRadarPaneProps): void {
   const { station, showRangeRings, rhiMode, rhiPoints, rhiBaseline, rhiHoverCoord } = props;
 
-  const ringsSrc = map.getSource(RINGS_SOURCE) as maplibregl.GeoJSONSource | undefined;
+  const ringsSrc = map.getSource<maplibregl.GeoJSONSource>(RINGS_SOURCE);
   if (ringsSrc && map.getLayer(RINGS_LINE)) {
     if (showRangeRings) {
-      ringsSrc.setData(buildRangeRingsGeoJson(station.lat, station.lon, [50, 100, 150, 230]));
+      void ringsSrc.setData(buildRangeRingsGeoJson(station.lat, station.lon, [50, 100, 150, 230]));
       map.setLayoutProperty(RINGS_LINE, 'visibility', 'visible');
     } else {
       map.setLayoutProperty(RINGS_LINE, 'visibility', 'none');
     }
   }
 
-  const stSrc = map.getSource(STATION_SOURCE) as maplibregl.GeoJSONSource | undefined;
+  const stSrc = map.getSource<maplibregl.GeoJSONSource>(STATION_SOURCE);
   if (stSrc) {
-    stSrc.setData({
+    void stSrc.setData({
       type: 'FeatureCollection',
       features: [
         {
@@ -764,14 +789,14 @@ function syncSecondaryOverlays(map: maplibregl.Map, props: SplitRadarPaneProps):
     });
   }
 
-  const rhiLineSrc = map.getSource(RHI_LINE_SOURCE) as maplibregl.GeoJSONSource | undefined;
-  const rhiPtsSrc = map.getSource(RHI_PTS_SOURCE) as maplibregl.GeoJSONSource | undefined;
-  const rhiHoverSrc = map.getSource(RHI_HOVER_SOURCE) as maplibregl.GeoJSONSource | undefined;
+  const rhiLineSrc = map.getSource<maplibregl.GeoJSONSource>(RHI_LINE_SOURCE);
+  const rhiPtsSrc = map.getSource<maplibregl.GeoJSONSource>(RHI_PTS_SOURCE);
+  const rhiHoverSrc = map.getSource<maplibregl.GeoJSONSource>(RHI_HOVER_SOURCE);
 
   if (rhiLineSrc && rhiPtsSrc) {
     if (rhiMode && rhiBaseline) {
       const coords = buildGeodesicLine(rhiBaseline.start, rhiBaseline.end, 48);
-      rhiLineSrc.setData({
+      void rhiLineSrc.setData({
         type: 'FeatureCollection',
         features: [
           {
@@ -781,7 +806,7 @@ function syncSecondaryOverlays(map: maplibregl.Map, props: SplitRadarPaneProps):
           },
         ],
       });
-      rhiPtsSrc.setData({
+      void rhiPtsSrc.setData({
         type: 'FeatureCollection',
         features: [
           {
@@ -803,8 +828,8 @@ function syncSecondaryOverlays(map: maplibregl.Map, props: SplitRadarPaneProps):
         ],
       });
     } else if (rhiMode && rhiPoints.length === 1) {
-      rhiLineSrc.setData({ type: 'FeatureCollection', features: [] });
-      rhiPtsSrc.setData({
+      void rhiLineSrc.setData({ type: 'FeatureCollection', features: [] });
+      void rhiPtsSrc.setData({
         type: 'FeatureCollection',
         features: [
           {
@@ -818,13 +843,13 @@ function syncSecondaryOverlays(map: maplibregl.Map, props: SplitRadarPaneProps):
         ],
       });
     } else {
-      rhiLineSrc.setData({ type: 'FeatureCollection', features: [] });
-      rhiPtsSrc.setData({ type: 'FeatureCollection', features: [] });
+      void rhiLineSrc.setData({ type: 'FeatureCollection', features: [] });
+      void rhiPtsSrc.setData({ type: 'FeatureCollection', features: [] });
     }
   }
 
   if (rhiHoverSrc) {
-    rhiHoverSrc.setData(
+    void rhiHoverSrc.setData(
       rhiMode && rhiHoverCoord
         ? {
             type: 'FeatureCollection',

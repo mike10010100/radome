@@ -2,16 +2,12 @@ import * as maplibregl from 'maplibre-gl';
 import {
   PRECIP_CLASS_SHIFT,
   PRECIP_INTENSITY_MASK,
-  PRECIP_RAIN,
-  PRECIP_SNOW,
   RADAR_PALETTES,
   buildLut,
-  getAgencyDecoderLut,
-  getPackedDecoderLut,
   precipClassToType,
-  type PackedDecoderKind,
 } from '../data/palettes';
 import type { CompositeMode, PaletteId, PrecipType } from '../types/radar';
+import { buildTelemetrySampleGrid, mergeUpstreamTaskPixels } from './fieldMerger';
 import {
   PAD_RATIO,
   advectPaddedNowcastField,
@@ -161,6 +157,13 @@ export interface CachedTilePresence {
   empty: boolean;
 }
 
+function findMatchingPrefix(key: string, prefixes: string[]): string | null {
+  for (let i = 0; i < prefixes.length; i++) {
+    if (key.startsWith(prefixes[i])) return prefixes[i];
+  }
+  return null;
+}
+
 /**
  * Returns every cached (z, x, y) tile coordinate currently resident in RAM for the given
  * frame across ALL zoom levels — including verified-empty (`empty: true`) tiles — so 3D
@@ -185,13 +188,7 @@ export function getCachedTilePresenceForFrame(
   const byCoord = new Map<string, CachedTilePresence>();
   for (const [key, entry] of fieldCache.entries()) {
     if (!entry) continue;
-    let matchedPrefix: string | null = null;
-    for (let i = 0; i < prefixes.length; i++) {
-      if (key.startsWith(prefixes[i])) {
-        matchedPrefix = prefixes[i];
-        break;
-      }
-    }
+    const matchedPrefix = findMatchingPrefix(key, prefixes);
     if (!matchedPrefix) continue;
     const rest = key.slice(matchedPrefix.length);
     const hasEcho = !entry.empty && Boolean(entry.packedField);
@@ -353,7 +350,7 @@ class TileWorkerPool {
       const worker = new Worker(new URL('./tileWorker.ts', import.meta.url), {
         type: 'module',
       });
-      worker.onmessage = (ev: MessageEvent<TileWorkerResponse>) => {
+      worker.addEventListener('message', (ev: MessageEvent<TileWorkerResponse>) => {
         const msg = ev.data;
         if (!msg || typeof msg !== 'object' || typeof msg.id !== 'number') return;
         const entry = this.pending.get(msg.id);
@@ -374,12 +371,14 @@ class TileWorkerPool {
         } else {
           entry.resolve(msg);
         }
-      };
+      });
       const onFault = (reason: string) => {
         this.handleWorkerFault(idx, worker, reason);
       };
-      worker.onerror = () => onFault('Tile worker crashed');
-      worker.onmessageerror = () => onFault('Tile worker message deserialization failed');
+      worker.addEventListener('error', () => onFault('Tile worker crashed'));
+      worker.addEventListener('messageerror', () =>
+        onFault('Tile worker message deserialization failed'),
+      );
       return worker;
     } catch {
       return null;
@@ -666,6 +665,72 @@ async function recolorCachedField(
   return createImageBitmap(new ImageData(rgba, resPx, resPx));
 }
 
+async function fetchMainThreadTaskPixels(
+  task: UpstreamTileTask,
+  resPx: number,
+  signal: AbortSignal,
+): Promise<{ pixels: Uint8ClampedArray | null; ok: boolean }> {
+  try {
+    const res = await fetchWithTimeout(task.url, { mode: 'cors', signal }, 12_000);
+    if (!res.ok) return { pixels: null, ok: false };
+    const blob = await res.blob();
+    if (signal.aborted) return { pixels: null, ok: false };
+    if (blob.size < 80) return { pixels: null, ok: true };
+    const bmp = await createImageBitmap(blob);
+    try {
+      const c = document.createElement('canvas');
+      c.width = resPx;
+      c.height = resPx;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return { pixels: null, ok: false };
+      ctx.imageSmoothingEnabled = !(task.isPrecipMask || task.isMultiClass);
+      const crop = task.sourceCrop;
+      if (crop) {
+        ctx.drawImage(
+          bmp,
+          crop.sx * bmp.width,
+          crop.sy * bmp.height,
+          crop.sw * bmp.width,
+          crop.sh * bmp.height,
+          0,
+          0,
+          resPx,
+          resPx,
+        );
+      } else {
+        ctx.drawImage(bmp, 0, 0, resPx, resPx);
+      }
+      return { pixels: ctx.getImageData(0, 0, resPx, resPx).data, ok: true };
+    } finally {
+      bmp.close();
+    }
+  } catch {
+    return { pixels: null, ok: false };
+  }
+}
+
+async function renderPassthroughOnMainThread(
+  url: string,
+  signal: AbortSignal,
+): Promise<{
+  bitmap: ImageBitmap | null;
+  cacheable: boolean;
+  packedField?: Uint8Array;
+  telemetry?: Uint8Array;
+}> {
+  try {
+    const res = await fetchWithTimeout(url, { mode: 'cors', signal }, 12_000);
+    if (!res.ok) return { bitmap: null, cacheable: false };
+    const blob = await res.blob();
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (blob.size < 80) return { bitmap: null, cacheable: true };
+    return { bitmap: await createImageBitmap(blob), cacheable: true };
+  } catch (err) {
+    if (signal.aborted || isAbortError(err)) throw err;
+    return { bitmap: null, cacheable: false };
+  }
+}
+
 // Fallback main-thread renderer for rare browsers without OffscreenCanvas in Workers
 async function renderOnMainThread(
   tasks: UpstreamTileTask[],
@@ -679,186 +744,28 @@ async function renderOnMainThread(
   telemetry?: Uint8Array;
 }> {
   if (tasks.length === 1 && tasks[0].passthrough) {
-    try {
-      const res = await fetchWithTimeout(tasks[0].url, { mode: 'cors', signal }, 12_000);
-      if (!res.ok) return { bitmap: null, cacheable: false };
-      const blob = await res.blob();
-      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      if (blob.size < 80) return { bitmap: null, cacheable: true };
-      return { bitmap: await createImageBitmap(blob), cacheable: true };
-    } catch (err) {
-      if (signal.aborted || isAbortError(err)) throw err;
-      return { bitmap: null, cacheable: false };
-    }
+    return renderPassthroughOnMainThread(tasks[0].url, signal);
   }
 
-  const pixelCount = resPx * resPx;
-  const intensityField = new Uint8Array(pixelCount);
-  const classField = new Uint8Array(pixelCount);
-  const maskClassField = new Uint8Array(pixelCount);
-  const maskFloorField = new Uint8Array(pixelCount);
-  let anyData = false;
-  let anyPrimaryOk = false;
-  let anyPrimaryFailed = false;
-
   const taskResults = await Promise.all(
-    tasks.map(async (task): Promise<{ buf: Uint8ClampedArray | null; ok: boolean }> => {
-      try {
-        const res = await fetchWithTimeout(task.url, { mode: 'cors', signal }, 12_000);
-        if (!res.ok) return { buf: null, ok: false };
-        const blob = await res.blob();
-        if (signal.aborted) return { buf: null, ok: false };
-        if (blob.size < 80) return { buf: null, ok: true };
-        const bmp = await createImageBitmap(blob);
-        try {
-          const c = document.createElement('canvas');
-          c.width = resPx;
-          c.height = resPx;
-          const ctx = c.getContext('2d', { willReadFrequently: true });
-          if (!ctx) return { buf: null, ok: false };
-          ctx.imageSmoothingEnabled = !(task.isPrecipMask || task.isMultiClass);
-          const crop = task.sourceCrop;
-          if (crop) {
-            ctx.drawImage(
-              bmp,
-              crop.sx * bmp.width,
-              crop.sy * bmp.height,
-              crop.sw * bmp.width,
-              crop.sh * bmp.height,
-              0,
-              0,
-              resPx,
-              resPx,
-            );
-          } else {
-            ctx.drawImage(bmp, 0, 0, resPx, resPx);
-          }
-          return { buf: ctx.getImageData(0, 0, resPx, resPx).data, ok: true };
-        } finally {
-          bmp.close();
-        }
-      } catch {
-        return { buf: null, ok: false };
-      }
-    }),
+    tasks.map((task) => fetchMainThreadTaskPixels(task, resPx, signal)),
   );
-
   if (signal.aborted) {
     throw new DOMException('Aborted', 'AbortError');
   }
 
-  for (const activeTier of [0, 1, 2] as const) {
-    const isFillTier = activeTier > 0;
-    for (let tIdx = 0; tIdx < tasks.length; tIdx++) {
-      const task = tasks[tIdx];
-      const taskTier = task.fillTier ?? (task.isFallback ? 2 : 0);
-      if (taskTier !== activeTier) continue;
-      const entry = taskResults[tIdx];
-      if (!task.isPrecipMask && taskTier === 0) {
-        if (entry.ok) anyPrimaryOk = true;
-        else anyPrimaryFailed = true;
-      }
-      const buf = entry.buf;
-      if (!buf) continue;
-
-      if (task.isPrecipMask) {
-        const packedLut = getPackedDecoderLut(task.decoder as PackedDecoderKind);
-        const allowFloor = task.decoder === 'eccc-sfcptype-mask';
-        for (let p = 0; p < pixelCount; p++) {
-          const o = p * 4;
-          if (buf[o + 3] < 40) continue;
-          const r = buf[o];
-          const g = buf[o + 1];
-          const b = buf[o + 2];
-          if (r < 12 && g < 12 && b < 12) continue;
-          const decoded = packedLut[((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)];
-          const cls = (decoded >> PRECIP_CLASS_SHIFT) & 3;
-          if (cls > 0) {
-            maskClassField[p] = cls;
-            if (allowFloor) {
-              const fl = decoded & PRECIP_INTENSITY_MASK;
-              if (fl > maskFloorField[p]) {
-                maskFloorField[p] = fl;
-                anyData = true;
-              }
-            }
-          }
-        }
-        continue;
-      }
-
-      if (task.isMultiClass) {
-        const packedLut = getPackedDecoderLut(task.decoder as PackedDecoderKind);
-        for (let p = 0; p < pixelCount; p++) {
-          if (isFillTier && intensityField[p] > 0) continue;
-          const o = p * 4;
-          const a = buf[o + 3];
-          if (a < 18) continue;
-          const r = buf[o];
-          const g = buf[o + 1];
-          const b = buf[o + 2];
-          if (r < 12 && g < 12 && b < 12) continue;
-          const decoded = packedLut[((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)];
-          let v63 = decoded & PRECIP_INTENSITY_MASK;
-          if (v63 === 0) continue;
-          if (a < 220) v63 = Math.round((v63 * a) / 220);
-          if (v63 > intensityField[p]) {
-            intensityField[p] = v63;
-            classField[p] = (decoded >> PRECIP_CLASS_SHIFT) & 3;
-            anyData = true;
-          }
-        }
-        continue;
-      }
-
-      const lut = getAgencyDecoderLut(task.decoder);
-      const taskClass = task.isSnow ? PRECIP_SNOW : PRECIP_RAIN;
-      for (let p = 0; p < pixelCount; p++) {
-        if (isFillTier && intensityField[p] > 0) continue;
-        const o = p * 4;
-        const a = buf[o + 3];
-        if (a < 18) continue;
-        const r = buf[o];
-        const g = buf[o + 1];
-        const b = buf[o + 2];
-        if (r < 12 && g < 12 && b < 12) continue;
-        let v255 = lut[((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)];
-        if (v255 === 0) continue;
-        if (a < 220) v255 = Math.round((v255 * a) / 220);
-        const v63 = Math.min(63, Math.round((v255 / 255) * 63));
-        if (v63 > intensityField[p]) {
-          intensityField[p] = v63;
-          classField[p] = taskClass;
-          anyData = true;
-        }
-      }
-    }
+  const merged = mergeUpstreamTaskPixels(tasks, taskResults, resPx);
+  if (!merged.packedField || !merged.telemetry) {
+    return { bitmap: null, cacheable: merged.cacheable };
   }
 
-  const cacheable = !(anyPrimaryFailed && !anyPrimaryOk);
-  if (!anyData) return { bitmap: null, cacheable };
-  const packedField = new Uint8Array(pixelCount);
-  let anyPacked = false;
-  for (let p = 0; p < pixelCount; p++) {
-    let v = intensityField[p];
-    let cls = classField[p];
-    const mCls = maskClassField[p];
-    if (mCls > 0) {
-      if (v > 1) cls = mCls;
-      else if (maskFloorField[p] > 1) {
-        v = maskFloorField[p];
-        cls = mCls;
-      }
-    }
-    if (v > 1) {
-      packedField[p] = (cls << PRECIP_CLASS_SHIFT) | Math.min(63, v);
-      anyPacked = true;
-    }
-  }
-  if (!anyPacked) return { bitmap: null, cacheable };
-  const telemetry = buildTelemetryGrid(packedField, resPx);
-  const bitmap = await recolorCachedField(packedField, resPx, paletteId);
-  return { bitmap, cacheable: true, packedField, telemetry };
+  const bitmap = await recolorCachedField(merged.packedField, resPx, paletteId);
+  return {
+    bitmap,
+    cacheable: true,
+    packedField: merged.packedField,
+    telemetry: merged.telemetry,
+  };
 }
 
 function safeDecodeComponent(raw: string): string {
@@ -867,6 +774,425 @@ function safeDecodeComponent(raw: string): string {
   } catch {
     return raw;
   }
+}
+
+interface ParsedBaricTileUrl {
+  mode: CompositeMode;
+  paletteId: PaletteId;
+  resPx: number;
+  winterPrecip: boolean;
+  timeIso: string;
+  iemOffset: string;
+  z: number;
+  x: number;
+  y: number;
+}
+
+function parseBaricTileUrl(url: string): ParsedBaricTileUrl | null {
+  const stripped = url.replace(/^baric-tile:\/\//, '');
+  const parts = stripped.split('/');
+  if (parts.length < 9) return null;
+
+  const mode = parts[0] as CompositeMode;
+  const paletteId = (parts[1] as PaletteId) || 'atmospheric';
+  const resPx = Math.min(512, Math.max(128, parseInt(parts[2], 10) || 512));
+  const winterPrecip = parts[3] !== 'w0';
+  const timeIso = safeDecodeComponent(parts[4] === 'live' ? '' : parts[4]);
+  const iemOffset = safeDecodeComponent(parts[5] === 'now' ? '' : parts[5]);
+  const z = parseInt(parts[6], 10);
+  const x = parseInt(parts[7], 10);
+  const y = parseInt(parts[8], 10);
+  if (
+    !Number.isInteger(z) ||
+    !Number.isInteger(x) ||
+    !Number.isInteger(y) ||
+    z < 0 ||
+    z > 14 ||
+    x < 0 ||
+    x >= 2 ** z ||
+    y < 0 ||
+    y >= 2 ** z
+  ) {
+    return null;
+  }
+
+  return { mode, paletteId, resPx, winterPrecip, timeIso, iemOffset, z, x, y };
+}
+
+interface ParsedNowcastPayload {
+  scale: number;
+  baseIso: string;
+  prevIso: string;
+  dtSec: number;
+  hrrrCode: string;
+  hrrrWeight: number;
+}
+
+function parseNowcastPayload(timeIso: string): ParsedNowcastPayload {
+  const payload = timeIso.slice(8);
+  const [scaleStr, rawBase, rawPrev, rawDtSec, rawHrrrCode, rawHrrrWeight] = payload.split('|');
+  const scale = Math.max(0.25, Math.min(8, parseFloat(scaleStr) || 1.25));
+  const baseIso = rawBase === 'live' ? '' : rawBase || '';
+  const prevIso = rawPrev === 'live' ? '' : rawPrev || '';
+  const parsedDt = rawDtSec ? parseInt(rawDtSec, 10) : NaN;
+  const dtSec = Number.isFinite(parsedDt) && parsedDt >= 60 ? parsedDt : 720;
+  const hrrrCode = rawHrrrCode || '';
+  const parsedWeight = rawHrrrWeight ? parseFloat(rawHrrrWeight) : 0;
+  const hrrrWeight = Number.isFinite(parsedWeight) ? Math.max(0, Math.min(1, parsedWeight)) : 0;
+  return { scale, baseIso, prevIso, dtSec, hrrrCode, hrrrWeight };
+}
+
+async function loadNowcastRing(
+  mode: CompositeMode,
+  nowRes: number,
+  iso: string,
+  z: number,
+  x: number,
+  y: number,
+  paletteId: PaletteId,
+  winterPrecip: boolean,
+  fetchFullRing: boolean,
+  signal: AbortSignal,
+): Promise<Array<Uint8Array | undefined>> {
+  const n = 2 ** z;
+  const ring: Array<Uint8Array | undefined> = new Array(9);
+  const jobs: Promise<void>[] = [];
+
+  for (let dy = -1; dy <= 1; dy++) {
+    const ny = y + dy;
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx;
+      const idx = (dy + 1) * 3 + (dx + 1);
+      if (nx < 0 || nx >= n || ny < 0 || ny >= n) continue;
+      if ((dx === 0 && dy === 0) || fetchFullRing) {
+        jobs.push(
+          ensureFieldCached(
+            mode,
+            nowRes,
+            iso,
+            '',
+            z,
+            nx,
+            ny,
+            paletteId,
+            winterPrecip,
+            signal,
+            false,
+          )
+            .then((entry) => {
+              if (entry && !entry.empty && entry.packedField) {
+                ring[idx] = entry.packedField;
+              }
+            })
+            .catch((err) => {
+              if (signal.aborted || isAbortError(err)) throw err;
+            }),
+        );
+      } else {
+        const cachedNbr = fieldCache.get(
+          buildFieldCacheKey(mode, nowRes, iso, '', z, nx, ny, winterPrecip),
+        );
+        if (cachedNbr && !cachedNbr.empty && cachedNbr.packedField) {
+          ring[idx] = cachedNbr.packedField;
+        }
+      }
+    }
+  }
+
+  await Promise.all(jobs);
+  return ring;
+}
+
+function storeNowcastCacheEntry(
+  fieldKey: string,
+  wTag: string,
+  timeIso: string,
+  z: number,
+  x: number,
+  y: number,
+  nowRes: number,
+  packedField: Uint8Array | null,
+  telemetry?: Uint8Array,
+): void {
+  if (!packedField) {
+    fieldCache.set(fieldKey, { empty: true, resPx: nowRes });
+    notifyFieldListeners();
+    return;
+  }
+  fieldCache.set(fieldKey, {
+    empty: false,
+    resPx: nowRes,
+    packedField,
+    telemetry,
+  });
+  if (telemetry) {
+    telemetryByCoord.set(`${wTag}/${timeIso}/${z}/${x}/${y}`, telemetry);
+  }
+  notifyFieldListeners();
+}
+
+async function runNowcastOnMainThread(
+  parsed: ParsedBaricTileUrl,
+  nowcast: ParsedNowcastPayload,
+  currRing: Array<Uint8Array | undefined>,
+  prevRing: Array<Uint8Array | undefined>,
+  hasAnyCurr: boolean,
+  prior: OpticalFlowPrior | null,
+  echoTopInfo: ReturnType<typeof getCachedEchoTopRingForTile>,
+  hrrrField: Uint8Array | null,
+  effectiveHrrrWeight: number,
+  hrrrFadeToClear: boolean,
+  tileBounds: HrrrBlendBounds | undefined,
+  decay: number,
+  fieldKey: string,
+  reqGen: number,
+): Promise<{ data: ImageBitmap }> {
+  const { mode, paletteId, winterPrecip, timeIso, z, x, y } = parsed;
+  const wTag = winterPrecip ? 'w1' : 'w0';
+  const nowRes = 256;
+  const padPx = Math.round(nowRes * PAD_RATIO);
+  const echoTopPadded = echoTopInfo
+    ? buildPaddedField(
+        echoTopInfo.ring,
+        echoTopInfo.resPx,
+        Math.round(echoTopInfo.resPx * PAD_RATIO),
+      )
+    : null;
+
+  let advected: Uint8Array;
+  if (hasAnyCurr) {
+    const currPadded = buildPaddedField(currRing, nowRes, padPx);
+    if (prevRing.some(Boolean)) {
+      const prevPadded = buildPaddedField(prevRing, nowRes, padPx);
+      const flow = estimatePaddedOpticalFlow(prevPadded, currPadded, prior);
+      flowRgbaCache.set(
+        `padflow:${mode}/${wTag}/${nowRes}/${nowcast.prevIso || 'live'}->${nowcast.baseIso || 'live'}/${z}/${x}/${y}`,
+        { rgba: encodeFlowToRgba(flow), dim: flow.dim, hasMotion: flow.hasMotion },
+      );
+      advected = advectPaddedNowcastField(currPadded, flow, nowcast.scale, decay, {
+        echoTopPadded,
+      });
+    } else {
+      advected = currRing[4] ?? new Uint8Array(nowRes * nowRes);
+    }
+  } else {
+    advected = new Uint8Array(nowRes * nowRes);
+  }
+
+  if (effectiveHrrrWeight > 0) {
+    advected = blendNowcastWithHrrr(
+      advected,
+      hrrrField,
+      effectiveHrrrWeight,
+      hrrrFadeToClear,
+      tileBounds,
+    );
+  }
+
+  const anyEcho = advected.some((val) => val !== 0);
+  if (!anyEcho) {
+    if (reqGen === cacheGeneration) {
+      storeNowcastCacheEntry(fieldKey, wTag, timeIso, z, x, y, nowRes, null);
+    }
+    return { data: await createEmptyBitmap() };
+  }
+
+  const telemetry = buildTelemetrySampleGrid(advected, nowRes);
+  if (reqGen === cacheGeneration) {
+    storeNowcastCacheEntry(fieldKey, wTag, timeIso, z, x, y, nowRes, advected, telemetry);
+  }
+  return { data: await recolorCachedField(advected, nowRes, paletteId) };
+}
+
+async function runNowcastInWorker(
+  pool: TileWorkerPool,
+  parsed: ParsedBaricTileUrl,
+  nowcast: ParsedNowcastPayload,
+  currRing: Array<Uint8Array | undefined>,
+  prevRing: Array<Uint8Array | undefined>,
+  prior: OpticalFlowPrior | null,
+  echoTopInfo: ReturnType<typeof getCachedEchoTopRingForTile>,
+  hrrrField: Uint8Array | null,
+  effectiveHrrrWeight: number,
+  hrrrFadeToClear: boolean,
+  tileBounds: HrrrBlendBounds | undefined,
+  decay: number,
+  fieldKey: string,
+  reqGen: number,
+  signal: AbortSignal,
+): Promise<{ data: ImageBitmap } | null> {
+  const { paletteId, winterPrecip, timeIso, z, x, y } = parsed;
+  const wTag = winterPrecip ? 'w1' : 'w0';
+  const nowRes = 256;
+  let resp: TileWorkerResponse | null = null;
+  try {
+    resp = await pool.runNowcast(
+      currRing,
+      prevRing,
+      nowRes,
+      nowcast.scale,
+      decay,
+      paletteId,
+      signal,
+      prior,
+      {
+        echoTopRing: echoTopInfo?.ring,
+        echoTopResPx: echoTopInfo?.resPx,
+        hrrrField,
+        hrrrWeight: effectiveHrrrWeight,
+        hrrrFadeToClear,
+        tileBounds,
+      },
+    );
+  } catch (err) {
+    if (signal.aborted || isAbortError(err)) throw err;
+    return null;
+  }
+
+  if (resp.type !== 'done' || resp.empty) {
+    if (
+      resp.type === 'done' &&
+      resp.empty &&
+      resp.cacheable !== false &&
+      reqGen === cacheGeneration
+    ) {
+      storeNowcastCacheEntry(fieldKey, wTag, timeIso, z, x, y, nowRes, null);
+    }
+    return { data: await createEmptyBitmap() };
+  }
+  if (resp.packedField && reqGen === cacheGeneration) {
+    storeNowcastCacheEntry(
+      fieldKey,
+      wTag,
+      timeIso,
+      z,
+      x,
+      y,
+      nowRes,
+      resp.packedField,
+      resp.telemetry,
+    );
+  }
+  return { data: resp.bitmap };
+}
+
+async function handleNowcastProtocolRequest(
+  parsed: ParsedBaricTileUrl,
+  fieldKey: string,
+  reqGen: number,
+  signal: AbortSignal,
+): Promise<{ data: ImageBitmap }> {
+  const { mode, paletteId, winterPrecip, timeIso, z, x, y } = parsed;
+  const wTag = winterPrecip ? 'w1' : 'w0';
+  const nowcast = parseNowcastPayload(timeIso);
+  const wantHrrr = Boolean(
+    nowcast.hrrrCode && nowcast.hrrrWeight > 0 && tileIntersectsHrrr(z, x, y),
+  );
+  const nowRes = 256;
+  const fetchFullRing = mode === 'unified' || mode === 'us-noaa';
+  const hrrrMode: CompositeMode = mode === 'canada-eccc' ? 'unified' : mode;
+
+  const [currRing, prevRing, hrrrEntry] = await Promise.all([
+    loadNowcastRing(
+      mode,
+      nowRes,
+      nowcast.baseIso,
+      z,
+      x,
+      y,
+      paletteId,
+      winterPrecip,
+      fetchFullRing,
+      signal,
+    ),
+    loadNowcastRing(
+      mode,
+      nowRes,
+      nowcast.prevIso,
+      z,
+      x,
+      y,
+      paletteId,
+      winterPrecip,
+      fetchFullRing,
+      signal,
+    ),
+    wantHrrr
+      ? ensureFieldCached(
+          hrrrMode,
+          nowRes,
+          `hrrr:${nowcast.hrrrCode}`,
+          '',
+          z,
+          x,
+          y,
+          paletteId,
+          winterPrecip,
+          signal,
+          false,
+        ).catch((err) => {
+          if (signal.aborted || isAbortError(err)) throw err;
+          return null;
+        })
+      : Promise.resolve(null),
+  ]);
+
+  const hrrrField =
+    hrrrEntry && !hrrrEntry.empty && hrrrEntry.packedField ? hrrrEntry.packedField : null;
+  const hrrrFadeToClear = Boolean(wantHrrr && hrrrEntry?.empty);
+  const effectiveHrrrWeight = hrrrField || hrrrFadeToClear ? nowcast.hrrrWeight : 0;
+  const tileBounds = effectiveHrrrWeight > 0 ? tileToGeoBounds(z, x, y) : undefined;
+
+  const hasAnyCurr = currRing.some(Boolean);
+  if (!hasAnyCurr && !hrrrField) {
+    if (reqGen === cacheGeneration) {
+      storeNowcastCacheEntry(fieldKey, wTag, timeIso, z, x, y, nowRes, null);
+    }
+    return { data: await createEmptyBitmap() };
+  }
+
+  const decay = Math.max(0.82, 1 - nowcast.scale * 0.04);
+  const prior = hasAnyCurr ? buildTileFlowPrior(z, x, y, nowcast.dtSec, 0) : null;
+  const echoTopInfo = hasAnyCurr ? getCachedEchoTopRingForTile(nowcast.baseIso, z, x, y) : null;
+  const pool = getWorkerPool();
+
+  if (pool) {
+    const workerOut = await runNowcastInWorker(
+      pool,
+      parsed,
+      nowcast,
+      currRing,
+      prevRing,
+      prior,
+      echoTopInfo,
+      hrrrField,
+      effectiveHrrrWeight,
+      hrrrFadeToClear,
+      tileBounds,
+      decay,
+      fieldKey,
+      reqGen,
+      signal,
+    );
+    if (workerOut) return workerOut;
+  }
+
+  return runNowcastOnMainThread(
+    parsed,
+    nowcast,
+    currRing,
+    prevRing,
+    hasAnyCurr,
+    prior,
+    echoTopInfo,
+    hrrrField,
+    effectiveHrrrWeight,
+    hrrrFadeToClear,
+    tileBounds,
+    decay,
+    fieldKey,
+    reqGen,
+  );
 }
 
 let protocolRegistered = false;
@@ -884,35 +1210,12 @@ export function registerBaricTileProtocol(): void {
   maplibregl.setMaxParallelImageRequests(16);
 
   maplibregl.addProtocol('baric-tile', async (params, abortController) => {
-    const stripped = params.url.replace(/^baric-tile:\/\//, '');
-    const parts = stripped.split('/');
-    if (parts.length < 9) {
+    const parsed = parseBaricTileUrl(params.url);
+    if (!parsed) {
       return { data: await createEmptyBitmap() };
     }
 
-    const mode = parts[0] as CompositeMode;
-    const paletteId = (parts[1] as PaletteId) || 'atmospheric';
-    const resPx = Math.min(512, Math.max(128, parseInt(parts[2], 10) || 512));
-    const winterPrecip = parts[3] !== 'w0';
-    const timeIso = safeDecodeComponent(parts[4] === 'live' ? '' : parts[4]);
-    const iemOffset = safeDecodeComponent(parts[5] === 'now' ? '' : parts[5]);
-    const z = parseInt(parts[6], 10);
-    const x = parseInt(parts[7], 10);
-    const y = parseInt(parts[8], 10);
-    if (
-      !Number.isInteger(z) ||
-      !Number.isInteger(x) ||
-      !Number.isInteger(y) ||
-      z < 0 ||
-      z > 14 ||
-      x < 0 ||
-      x >= 2 ** z ||
-      y < 0 ||
-      y >= 2 ** z
-    ) {
-      return { data: await createEmptyBitmap() };
-    }
-    const wTag = winterPrecip ? 'w1' : 'w0';
+    const { mode, paletteId, resPx, winterPrecip, timeIso, iemOffset, z, x, y } = parsed;
     const reqGen = cacheGeneration;
 
     // Palette-independent cache key: switching palettes or re-looping hits RAM with 0 network!
@@ -926,243 +1229,8 @@ export function registerBaricTileProtocol(): void {
       return { data: bitmap };
     }
 
-    // Client-side Steering-Guided Optical-Flow Nowcast (+15m) & Smooth HRRR Blend (+30m / +45m / +60m)
     if (timeIso.startsWith('nowcast:')) {
-      const payload = timeIso.slice(8);
-      const [scaleStr, rawBase, rawPrev, rawDtSec, rawHrrrCode, rawHrrrWeight] = payload.split('|');
-      const scale = Math.max(0.25, Math.min(8, parseFloat(scaleStr) || 1.25));
-      const baseIso = rawBase === 'live' ? '' : rawBase || '';
-      const prevIso = rawPrev === 'live' ? '' : rawPrev || '';
-      const parsedDt = rawDtSec ? parseInt(rawDtSec, 10) : NaN;
-      const dtSec = Number.isFinite(parsedDt) && parsedDt >= 60 ? parsedDt : 720;
-      const hrrrCode = rawHrrrCode || '';
-      const parsedWeight = rawHrrrWeight ? parseFloat(rawHrrrWeight) : 0;
-      const hrrrWeight = Number.isFinite(parsedWeight) ? Math.max(0, Math.min(1, parsedWeight)) : 0;
-      const wantHrrr = Boolean(hrrrCode && hrrrWeight > 0 && tileIntersectsHrrr(z, x, y));
-      const nowRes = 256;
-      const padPx = Math.round(nowRes * PAD_RATIO); // 80 px halo
-      const n = 2 ** z;
-
-      // For fast HTTP/2 modes (NOAA OpenGeo), fetch any missing tiles in the 3×3 neighborhood
-      // (deduplicated via inflightFetches) so storms flow seamlessly across every tile edge!
-      // For HTTP/1.1 / academic servers (ECCC, IEM, EU), fetch only center tile and stitch cached neighbors.
-      const fetchFullRing = mode === 'unified' || mode === 'us-noaa';
-
-      const loadRing = async (iso: string): Promise<Array<Uint8Array | undefined>> => {
-        const ring: Array<Uint8Array | undefined> = new Array(9);
-        const jobs: Promise<void>[] = [];
-        for (let dy = -1; dy <= 1; dy++) {
-          const ny = y + dy;
-          for (let dx = -1; dx <= 1; dx++) {
-            const nx = x + dx;
-            const idx = (dy + 1) * 3 + (dx + 1);
-            if (nx < 0 || nx >= n || ny < 0 || ny >= n) continue;
-            const isCenter = dx === 0 && dy === 0;
-            if (isCenter || fetchFullRing) {
-              jobs.push(
-                ensureFieldCached(
-                  mode,
-                  nowRes,
-                  iso,
-                  '',
-                  z,
-                  nx,
-                  ny,
-                  paletteId,
-                  winterPrecip,
-                  abortController.signal,
-                  false,
-                )
-                  .then((entry) => {
-                    if (entry && !entry.empty && entry.packedField) {
-                      ring[idx] = entry.packedField;
-                    }
-                  })
-                  .catch((err) => {
-                    if (abortController.signal.aborted || isAbortError(err)) throw err;
-                  }),
-              );
-            } else {
-              const cachedNbr = fieldCache.get(
-                buildFieldCacheKey(mode, nowRes, iso, '', z, nx, ny, winterPrecip),
-              );
-              if (cachedNbr && !cachedNbr.empty && cachedNbr.packedField) {
-                ring[idx] = cachedNbr.packedField;
-              }
-            }
-          }
-        }
-        await Promise.all(jobs);
-        return ring;
-      };
-
-      const hrrrMode: CompositeMode = mode === 'canada-eccc' ? 'unified' : mode;
-      const [currRing, prevRing, hrrrEntry] = await Promise.all([
-        loadRing(baseIso),
-        loadRing(prevIso),
-        wantHrrr
-          ? ensureFieldCached(
-              hrrrMode,
-              nowRes,
-              `hrrr:${hrrrCode}`,
-              '',
-              z,
-              x,
-              y,
-              paletteId,
-              winterPrecip,
-              abortController.signal,
-              false,
-            ).catch((err) => {
-              if (abortController.signal.aborted || isAbortError(err)) throw err;
-              return null;
-            })
-          : Promise.resolve(null),
-      ]);
-
-      const hrrrField =
-        hrrrEntry && !hrrrEntry.empty && hrrrEntry.packedField ? hrrrEntry.packedField : null;
-      const hrrrFadeToClear = Boolean(wantHrrr && hrrrEntry?.empty);
-      const effectiveHrrrWeight = hrrrField || hrrrFadeToClear ? hrrrWeight : 0;
-      const tileBounds = effectiveHrrrWeight > 0 ? tileToGeoBounds(z, x, y) : undefined;
-
-      // Skip only when BOTH live radar ring AND aligned HRRR tile are completely empty
-      // (so brand-new HRRR convective initiation still fades in cleanly at +30m/+45m/+60m!)
-      const hasAnyCurr = currRing.some(Boolean);
-      if (!hasAnyCurr && !hrrrField) {
-        if (reqGen === cacheGeneration) {
-          fieldCache.set(fieldKey, { empty: true, resPx: nowRes });
-          notifyFieldListeners();
-        }
-        return { data: await createEmptyBitmap() };
-      }
-
-      const decay = Math.max(0.82, 1 - scale * 0.04);
-      const prior = hasAnyCurr ? buildTileFlowPrior(z, x, y, dtSec, 0) : null;
-      // Opportunistically read any already-cached NOAA 1 km Echo Tops ring in RAM (0 extra requests!)
-      const echoTopInfo = hasAnyCurr ? getCachedEchoTopRingForTile(baseIso, z, x, y) : null;
-      const pool = getWorkerPool();
-
-      if (pool) {
-        let resp: TileWorkerResponse | null = null;
-        try {
-          resp = await pool.runNowcast(
-            currRing,
-            prevRing,
-            nowRes,
-            scale,
-            decay,
-            paletteId,
-            abortController.signal,
-            prior,
-            {
-              echoTopRing: echoTopInfo?.ring,
-              echoTopResPx: echoTopInfo?.resPx,
-              hrrrField,
-              hrrrWeight: effectiveHrrrWeight,
-              hrrrFadeToClear,
-              tileBounds,
-            },
-          );
-        } catch (err) {
-          if (abortController.signal.aborted || isAbortError(err)) throw err;
-          resp = null;
-        }
-        if (resp) {
-          if (resp.type !== 'done' || resp.empty) {
-            if (
-              resp.type === 'done' &&
-              resp.empty &&
-              resp.cacheable !== false &&
-              reqGen === cacheGeneration
-            ) {
-              fieldCache.set(fieldKey, { empty: true, resPx: nowRes });
-              notifyFieldListeners();
-            }
-            return { data: await createEmptyBitmap() };
-          }
-          if (resp.packedField && reqGen === cacheGeneration) {
-            fieldCache.set(fieldKey, {
-              empty: false,
-              resPx: nowRes,
-              packedField: resp.packedField,
-              telemetry: resp.telemetry,
-            });
-            if (resp.telemetry) {
-              telemetryByCoord.set(`${wTag}/${timeIso}/${z}/${x}/${y}`, resp.telemetry);
-            }
-            notifyFieldListeners();
-          }
-          return { data: resp.bitmap };
-        }
-      }
-
-      // Main-thread fallback only when Workers/OffscreenCanvas are unavailable
-      const echoTopPadded = echoTopInfo
-        ? buildPaddedField(
-            echoTopInfo.ring,
-            echoTopInfo.resPx,
-            Math.round(echoTopInfo.resPx * PAD_RATIO),
-          )
-        : null;
-      let advected: Uint8Array;
-      if (hasAnyCurr) {
-        const currPadded = buildPaddedField(currRing, nowRes, padPx);
-        if (prevRing.some(Boolean)) {
-          const prevPadded = buildPaddedField(prevRing, nowRes, padPx);
-          const flow = estimatePaddedOpticalFlow(prevPadded, currPadded, prior);
-          flowRgbaCache.set(
-            `padflow:${mode}/${wTag}/${nowRes}/${prevIso || 'live'}->${baseIso || 'live'}/${z}/${x}/${y}`,
-            { rgba: encodeFlowToRgba(flow), dim: flow.dim, hasMotion: flow.hasMotion },
-          );
-          advected = advectPaddedNowcastField(currPadded, flow, scale, decay, {
-            echoTopPadded,
-          });
-        } else {
-          advected = currRing[4] ?? new Uint8Array(nowRes * nowRes);
-        }
-      } else {
-        advected = new Uint8Array(nowRes * nowRes);
-      }
-
-      if (effectiveHrrrWeight > 0) {
-        advected = blendNowcastWithHrrr(
-          advected,
-          hrrrField,
-          effectiveHrrrWeight,
-          hrrrFadeToClear,
-          tileBounds,
-        );
-      }
-
-      let anyEcho = false;
-      for (let i = 0; i < advected.length; i++) {
-        if (advected[i] !== 0) {
-          anyEcho = true;
-          break;
-        }
-      }
-      if (!anyEcho) {
-        if (reqGen === cacheGeneration) {
-          fieldCache.set(fieldKey, { empty: true, resPx: nowRes });
-          notifyFieldListeners();
-        }
-        return { data: await createEmptyBitmap() };
-      }
-
-      const telemetry = buildTelemetryGrid(advected, nowRes);
-      if (reqGen === cacheGeneration) {
-        fieldCache.set(fieldKey, {
-          empty: false,
-          resPx: nowRes,
-          packedField: advected,
-          telemetry,
-        });
-        telemetryByCoord.set(`${wTag}/${timeIso}/${z}/${x}/${y}`, telemetry);
-        notifyFieldListeners();
-      }
-      const bitmap = await recolorCachedField(advected, nowRes, paletteId);
-      return { data: bitmap };
+      return handleNowcastProtocolRequest(parsed, fieldKey, reqGen, abortController.signal);
     }
 
     const entry = await ensureFieldCached(
@@ -1189,19 +1257,6 @@ export function registerBaricTileProtocol(): void {
     const bitmap = await recolorCachedField(entry.packedField, entry.resPx, paletteId);
     return { data: bitmap };
   });
-}
-
-function buildTelemetryGrid(packedField: Uint8Array, resPx: number): Uint8Array {
-  const telemetry = new Uint8Array(SAMPLE_GRID * SAMPLE_GRID);
-  const step = resPx / SAMPLE_GRID;
-  for (let gy = 0; gy < SAMPLE_GRID; gy++) {
-    for (let gx = 0; gx < SAMPLE_GRID; gx++) {
-      const px = Math.min(resPx - 1, Math.floor(gx * step + step / 2));
-      const py = Math.min(resPx - 1, Math.floor(gy * step + step / 2));
-      telemetry[gy * SAMPLE_GRID + gx] = packedField[py * resPx + px];
-    }
-  }
-  return telemetry;
 }
 
 interface EnsuredFieldResult extends CachedField {
@@ -1264,6 +1319,113 @@ function awaitWithCallerAbort(
   });
 }
 
+function finalizeRenderedTile(
+  bitmap: ImageBitmap | null,
+  cacheable: boolean,
+  packedField: Uint8Array | undefined,
+  telemetry: Uint8Array | undefined,
+  fieldKey: string,
+  wTag: string,
+  timeIso: string,
+  z: number,
+  x: number,
+  y: number,
+  resPx: number,
+  reqGen: number,
+  entryRef: InflightFetchEntry,
+  wantDirectBitmap: boolean,
+): EnsuredFieldResult {
+  if (!bitmap) {
+    if (cacheable && reqGen === cacheGeneration) {
+      fieldCache.set(fieldKey, { empty: true, resPx });
+      notifyFieldListeners();
+    }
+    return { empty: true, resPx };
+  }
+
+  if (packedField) {
+    const entry: CachedField = { empty: false, resPx, packedField, telemetry };
+    if (reqGen === cacheGeneration) {
+      fieldCache.set(fieldKey, entry);
+      if (telemetry) {
+        telemetryByCoord.set(`${wTag}/${timeIso || 'live'}/${z}/${x}/${y}`, telemetry);
+      }
+      notifyFieldListeners();
+    }
+    if (!wantDirectBitmap || entryRef.initiatorAborted) {
+      bitmap.close();
+      return entry;
+    }
+    return { ...entry, directBitmap: bitmap };
+  }
+
+  if (!wantDirectBitmap || entryRef.initiatorAborted) {
+    bitmap.close();
+    return { empty: false, resPx };
+  }
+  return { empty: false, resPx, directBitmap: bitmap };
+}
+
+async function resolveWorkerRenderedField(
+  pool: TileWorkerPool,
+  tasks: UpstreamTileTask[],
+  bbox: [number, number, number, number],
+  resPx: number,
+  paletteId: PaletteId,
+  fieldKey: string,
+  wTag: string,
+  timeIso: string,
+  z: number,
+  x: number,
+  y: number,
+  reqGen: number,
+  sharedSignal: AbortSignal,
+  entryRef: InflightFetchEntry,
+  wantDirectBitmap: boolean,
+): Promise<EnsuredFieldResult> {
+  try {
+    const resp = await pool.runRender(tasks, bbox, resPx, paletteId, sharedSignal);
+    if (resp.type !== 'done' || resp.empty) {
+      const cacheable = resp.type === 'done' && resp.empty && resp.cacheable !== false;
+      return finalizeRenderedTile(
+        null,
+        cacheable,
+        undefined,
+        undefined,
+        fieldKey,
+        wTag,
+        timeIso,
+        z,
+        x,
+        y,
+        resPx,
+        reqGen,
+        entryRef,
+        wantDirectBitmap,
+      );
+    }
+    return finalizeRenderedTile(
+      resp.bitmap,
+      true,
+      resp.packedField,
+      resp.telemetry,
+      fieldKey,
+      wTag,
+      timeIso,
+      z,
+      x,
+      y,
+      resPx,
+      reqGen,
+      entryRef,
+      wantDirectBitmap,
+    );
+  } catch (err) {
+    if (sharedSignal.aborted || isAbortError(err)) throw err;
+    return { empty: true, resPx };
+  }
+}
+
 async function ensureFieldCached(
   mode: CompositeMode,
   resPx: number,
@@ -1320,98 +1482,63 @@ async function ensureFieldCached(
       }
       const tasks = resolveUpstreamTasks(mode, z, x, y, timeIso, iemOffset, resPx, winterPrecip);
       if (tasks.length === 0) {
-        const emptyEntry: CachedField = { empty: true, resPx };
-        if (reqGen === cacheGeneration) {
-          fieldCache.set(fieldKey, emptyEntry);
-          notifyFieldListeners();
-        }
-        return emptyEntry;
+        return finalizeRenderedTile(
+          null,
+          true,
+          undefined,
+          undefined,
+          fieldKey,
+          wTag,
+          timeIso,
+          z,
+          x,
+          y,
+          resPx,
+          reqGen,
+          entryRef,
+          wantDirectBitmap,
+        );
       }
 
       const bbox = tileToMercatorBbox(z, x, y);
       const pool = getWorkerPool();
-
       if (pool) {
-        try {
-          const resp = await pool.runRender(tasks, bbox, resPx, paletteId, sharedSignal);
-          if (resp.type !== 'done' || resp.empty) {
-            if (
-              resp.type === 'done' &&
-              resp.empty &&
-              resp.cacheable !== false &&
-              reqGen === cacheGeneration
-            ) {
-              fieldCache.set(fieldKey, { empty: true, resPx });
-              notifyFieldListeners();
-            }
-            return { empty: true, resPx };
-          }
-          if (resp.packedField) {
-            const entry: CachedField = {
-              empty: false,
-              resPx,
-              packedField: resp.packedField,
-              telemetry: resp.telemetry,
-            };
-            if (reqGen === cacheGeneration) {
-              fieldCache.set(fieldKey, entry);
-              if (resp.telemetry) {
-                telemetryByCoord.set(`${wTag}/${timeIso || 'live'}/${z}/${x}/${y}`, resp.telemetry);
-              }
-              notifyFieldListeners();
-            }
-            if (!wantDirectBitmap || entryRef.initiatorAborted) {
-              resp.bitmap.close();
-              return entry;
-            }
-            return { ...entry, directBitmap: resp.bitmap };
-          }
-          // Passthrough tile (e.g. NOAA Precip Type categorical PNG)
-          if (!wantDirectBitmap || entryRef.initiatorAborted) {
-            resp.bitmap.close();
-            return { empty: false, resPx };
-          }
-          return { empty: false, resPx, directBitmap: resp.bitmap };
-        } catch (err) {
-          if (sharedSignal.aborted || isAbortError(err)) throw err;
-          // Worker crashed or timed out -> degrade to empty uncached result cleanly
-          return { empty: true, resPx };
-        }
+        return await resolveWorkerRenderedField(
+          pool,
+          tasks,
+          bbox,
+          resPx,
+          paletteId,
+          fieldKey,
+          wTag,
+          timeIso,
+          z,
+          x,
+          y,
+          reqGen,
+          sharedSignal,
+          entryRef,
+          wantDirectBitmap,
+        );
       }
 
       const fallback = await renderOnMainThread(tasks, resPx, paletteId, sharedSignal);
-      if (!fallback.bitmap) {
-        if (fallback.cacheable && reqGen === cacheGeneration) {
-          fieldCache.set(fieldKey, { empty: true, resPx });
-          notifyFieldListeners();
-        }
-        return { empty: true, resPx };
-      }
-      if (fallback.packedField) {
-        const entry: CachedField = {
-          empty: false,
-          resPx,
-          packedField: fallback.packedField,
-          telemetry: fallback.telemetry,
-        };
-        if (reqGen === cacheGeneration) {
-          fieldCache.set(fieldKey, entry);
-          if (fallback.telemetry) {
-            telemetryByCoord.set(`${wTag}/${timeIso || 'live'}/${z}/${x}/${y}`, fallback.telemetry);
-          }
-          notifyFieldListeners();
-        }
-        if (!wantDirectBitmap || entryRef.initiatorAborted) {
-          fallback.bitmap.close();
-          return entry;
-        }
-        return { ...entry, directBitmap: fallback.bitmap };
-      }
-      if (!wantDirectBitmap || entryRef.initiatorAborted) {
-        fallback.bitmap.close();
-        return { empty: false, resPx };
-      }
-      return { empty: false, resPx, directBitmap: fallback.bitmap };
+      return finalizeRenderedTile(
+        fallback.bitmap,
+        fallback.cacheable,
+        fallback.packedField,
+        fallback.telemetry,
+        fieldKey,
+        wTag,
+        timeIso,
+        z,
+        x,
+        y,
+        resPx,
+        reqGen,
+        entryRef,
+        wantDirectBitmap,
+      );
     } finally {
       if (inflightFetches.get(fieldKey) === entryRef) {
         inflightFetches.delete(fieldKey);
@@ -1446,6 +1573,63 @@ export interface FineRadarSample {
   precipType: PrecipType;
 }
 
+const FINE_SAMPLE_MODES: CompositeMode[] = [
+  'unified',
+  'canada-eccc',
+  'us-noaa',
+  'us-iem',
+  'europe-beta',
+  'japan-jma',
+];
+const FINE_SAMPLE_RESOLUTIONS = [512, 256] as const;
+
+function sampleCachedTileAtZ(
+  z: number,
+  mercX: number,
+  mercY: number,
+  winterPrecip: boolean,
+): FineRadarSample | null {
+  const n = 2 ** z;
+  const xFloat = mercX * n;
+  const yFloat = mercY * n;
+  const x = Math.floor(xFloat);
+  const y = Math.floor(yFloat);
+  if (x < 0 || x >= n || y < 0 || y >= n) return null;
+
+  let anyCovered = false;
+  let bestDbz = 0;
+  let bestType: PrecipType = 'rain';
+
+  for (const mode of FINE_SAMPLE_MODES) {
+    for (const resPx of FINE_SAMPLE_RESOLUTIONS) {
+      const entry = fieldCache.get(buildFieldCacheKey(mode, resPx, '', '', z, x, y, winterPrecip));
+      if (!entry) continue;
+      anyCovered = true;
+      if (
+        entry.empty ||
+        !entry.packedField ||
+        entry.resPx <= 0 ||
+        entry.packedField.length < entry.resPx * entry.resPx
+      ) {
+        continue;
+      }
+      const px = Math.min(entry.resPx - 1, Math.max(0, Math.floor((xFloat - x) * entry.resPx)));
+      const py = Math.min(entry.resPx - 1, Math.max(0, Math.floor((yFloat - y) * entry.resPx)));
+      const packed = entry.packedField[py * entry.resPx + px];
+      const intensity = (packed & PRECIP_INTENSITY_MASK) / 63;
+      const dbz = intensity > 0.02 ? Math.round(intensity * 75) : 0;
+      if (dbz > bestDbz) {
+        bestDbz = dbz;
+        bestType = precipClassToType((packed >> PRECIP_CLASS_SHIFT) & 3);
+      }
+      break;
+    }
+    if (bestDbz > 0 && mode === 'unified') break;
+  }
+
+  return anyCovered ? { covered: true, dbz: bestDbz, precipType: bestType } : null;
+}
+
 /**
  * Samples the highest-resolution cached live `packedField` (256×256 or 512×512) directly in RAM
  * for crisp ~1–2 km upwind storm raycasting. Distinguishes verified clear sky (`covered: true, dbz: 0`)
@@ -1473,63 +1657,11 @@ export function sampleLiveFieldFineAt(
   const mercY = (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2;
   const mercX = ((((lon + 180) % 360) + 360) % 360) / 360;
 
-  const modes: CompositeMode[] = [
-    'unified',
-    'canada-eccc',
-    'us-noaa',
-    'us-iem',
-    'europe-beta',
-    'japan-jma',
-  ];
-  const resolutions = [512, 256];
-
   for (const z of zCandidates) {
-    const n = 2 ** z;
-    const xFloat = mercX * n;
-    const yFloat = mercY * n;
-    const x = Math.floor(xFloat);
-    const y = Math.floor(yFloat);
-    if (x < 0 || x >= n || y < 0 || y >= n) continue;
-
-    let anyCovered = false;
-    let bestDbz = 0;
-    let bestType: PrecipType = 'rain';
-
-    for (const mode of modes) {
-      for (const resPx of resolutions) {
-        const entry = fieldCache.get(
-          buildFieldCacheKey(mode, resPx, '', '', z, x, y, winterPrecip),
-        );
-        if (!entry) continue;
-        anyCovered = true;
-        if (
-          entry.empty ||
-          !entry.packedField ||
-          entry.resPx <= 0 ||
-          entry.packedField.length < entry.resPx * entry.resPx
-        ) {
-          continue;
-        }
-        const px = Math.min(entry.resPx - 1, Math.max(0, Math.floor((xFloat - x) * entry.resPx)));
-        const py = Math.min(entry.resPx - 1, Math.max(0, Math.floor((yFloat - y) * entry.resPx)));
-        const packed = entry.packedField[py * entry.resPx + px];
-        const intensity = (packed & PRECIP_INTENSITY_MASK) / 63;
-        const dbz = intensity > 0.02 ? Math.round(intensity * 75) : 0;
-        if (dbz > bestDbz) {
-          bestDbz = dbz;
-          bestType = precipClassToType((packed >> PRECIP_CLASS_SHIFT) & 3);
-        }
-        break; // Prefer 512 over 256 for this mode
-      }
-      if (bestDbz > 0 && mode === 'unified') break;
-    }
-
-    if (anyCovered) {
-      return { covered: true, dbz: bestDbz, precipType: bestType };
-    }
+    const sample = sampleCachedTileAtZ(z, mercX, mercY, winterPrecip);
+    if (sample) return sample;
   }
 
-  // Fallback to 32×32 telemetry grid if full packedField was evicted
   const coarse = sampleCompositeAt(lat, lon, zoom, '', winterPrecip);
   if (coarse) {
     return { covered: true, dbz: coarse.dbz, precipType: coarse.precipType };

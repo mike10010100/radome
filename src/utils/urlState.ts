@@ -154,55 +154,49 @@ function parseBoolParam(raw: string | null): boolean | undefined {
   return undefined;
 }
 
-/**
- * Parses Baric's shareable URL hash (`#map=6.70/40.865/-72.864&pro=1&dome=KOKX&m=VEL`).
- * Strictly validates and clamps every field so malformed URLs degrade safely.
- */
-export function parseUrlHash(hash: string): ParsedUrlState {
-  if (typeof hash !== 'string') {
-    return { hasAnyParam: false, hasCameraOverride: false };
-  }
-  const stripped = hash.startsWith('#') ? hash.slice(1) : hash;
-  const cleaned = stripped.slice(0, MAX_URL_HASH_CHARS);
-  if (!cleaned.trim()) {
-    return { hasAnyParam: false, hasCameraOverride: false };
-  }
+function parseEnumParam<T extends string>(
+  raw: string | null,
+  valid: ReadonlySet<T>,
+  transform?: 'lower' | 'upper',
+): T | undefined {
+  if (!raw) return undefined;
+  let normalized = raw;
+  if (transform === 'lower') normalized = raw.trim().toLowerCase();
+  else if (transform === 'upper') normalized = raw.trim().toUpperCase();
+  return valid.has(normalized as T) ? (normalized as T) : undefined;
+}
 
-  const params = new URLSearchParams(cleaned);
-  const out: ParsedUrlState = {
-    hasAnyParam: false,
-    hasCameraOverride: false,
-  };
+function applyBoolField(
+  params: URLSearchParams,
+  key: string,
+  out: ParsedUrlState,
+  assign: (val: boolean) => void,
+): void {
+  const val = parseBoolParam(params.get(key));
+  if (val === undefined) return;
+  assign(val);
+  out.hasAnyParam = true;
+}
 
+function parseMapCenterZoomParam(params: URLSearchParams, out: ParsedUrlState): void {
   const mapRaw = params.get('map');
-  if (mapRaw) {
-    const parts = mapRaw.split('/');
-    if (parts.length === 3) {
-      const z = parseFiniteParam(parts[0]);
-      const lat = parseFiniteParam(parts[1]);
-      const lon = parseFiniteParam(parts[2]);
-      if (z !== null && lat !== null && lon !== null) {
-        out.map = {
-          zoom: clamp(z, 2, 14),
-          center: [clamp(lon, -180, 180), clamp(lat, -85, 85)],
-        };
-        out.hasAnyParam = true;
-        out.hasCameraOverride = true;
-      }
-    }
-  }
+  if (!mapRaw) return;
+  const parts = mapRaw.split('/');
+  if (parts.length !== 3) return;
+  const z = parseFiniteParam(parts[0]);
+  const lat = parseFiniteParam(parts[1]);
+  const lon = parseFiniteParam(parts[2]);
+  if (z === null || lat === null || lon === null) return;
+  out.map = {
+    zoom: clamp(z, 2, 14),
+    center: [clamp(lon, -180, 180), clamp(lat, -85, 85)],
+  };
+  out.hasAnyParam = true;
+  out.hasCameraOverride = true;
+}
 
-  const baseRaw = params.get('base')?.trim().toLowerCase();
-  if (baseRaw && VALID_BASEMAPS.has(baseRaw as BasemapStyle)) {
-    out.basemap = baseRaw as BasemapStyle;
-    out.hasAnyParam = true;
-  }
-
-  const view3DVal = parseBoolParam(params.get('3d'));
-  if (view3DVal !== undefined) {
-    out.view3D = view3DVal;
-    out.hasAnyParam = true;
-  }
+function parseMapCameraParams(params: URLSearchParams, out: ParsedUrlState): void {
+  parseMapCenterZoomParam(params, out);
 
   const p = parseFiniteParam(params.get('p'));
   if (p !== null) {
@@ -227,6 +221,18 @@ export function parseUrlHash(hash: string): ParsedUrlState {
     }
     out.hasAnyParam = true;
   }
+}
+
+function parse3DAndBasemapParams(params: URLSearchParams, out: ParsedUrlState): void {
+  const baseVal = parseEnumParam(params.get('base'), VALID_BASEMAPS, 'lower');
+  if (baseVal) {
+    out.basemap = baseVal;
+    out.hasAnyParam = true;
+  }
+
+  applyBoolField(params, '3d', out, (v) => {
+    out.view3D = v;
+  });
 
   const ex = parseFiniteParam(params.get('exag'));
   if (ex !== null) {
@@ -234,24 +240,42 @@ export function parseUrlHash(hash: string): ParsedUrlState {
     out.hasAnyParam = true;
   }
 
-  const bldgVal = parseBoolParam(params.get('bldg'));
-  if (bldgVal !== undefined) {
-    out.buildings3D = bldgVal;
-    out.hasAnyParam = true;
-  }
+  applyBoolField(params, 'bldg', out, (v) => {
+    out.buildings3D = v;
+  });
+  applyBoolField(params, 'relief', out, (v) => {
+    out.stormRelief3D = v;
+  });
+  applyBoolField(params, 'est3d', out, (v) => {
+    out.estimatedRelief3D = v;
+  });
+}
 
-  const reliefVal = parseBoolParam(params.get('relief'));
-  if (reliefVal !== undefined) {
-    out.stormRelief3D = reliefVal;
+function parseWindParam(params: URLSearchParams, out: ParsedUrlState): void {
+  const windRaw = params.get('wind');
+  if (!windRaw) return;
+  if (windRaw === '0' || windRaw === 'false') {
+    out.windEnabled = false;
     out.hasAnyParam = true;
+    return;
   }
-
-  const est3dVal = parseBoolParam(params.get('est3d'));
-  if (est3dVal !== undefined) {
-    out.estimatedRelief3D = est3dVal;
+  if (windRaw === '1' || windRaw === 'true') {
+    out.windEnabled = true;
+    out.windAltitude = '10m';
     out.hasAnyParam = true;
+    return;
   }
+  const alt = parseEnumParam(windRaw, VALID_WIND_ALTS);
+  if (!alt) return;
+  out.windEnabled = true;
+  out.windAltitude = alt;
+  if (alt === 'stacked' && out.view3D === undefined) {
+    out.view3D = true;
+  }
+  out.hasAnyParam = true;
+}
 
+function parseOverlayParams(params: URLSearchParams, out: ParsedUrlState): void {
   // Accept both `&nerd=1` and legacy `&pro=1` so existing shared links keep working
   const nerdVal = parseBoolParam(params.get('nerd')) ?? parseBoolParam(params.get('pro'));
   if (nerdVal !== undefined) {
@@ -259,108 +283,63 @@ export function parseUrlHash(hash: string): ParsedUrlState {
     out.hasAnyParam = true;
   }
 
-  const windRaw = params.get('wind');
-  if (windRaw) {
-    if (windRaw === '0' || windRaw === 'false') {
-      out.windEnabled = false;
-      out.hasAnyParam = true;
-    } else if (windRaw === '1' || windRaw === 'true') {
-      out.windEnabled = true;
-      out.windAltitude = '10m';
-      out.hasAnyParam = true;
-    } else if (VALID_WIND_ALTS.has(windRaw as WindAltitude)) {
-      out.windEnabled = true;
-      out.windAltitude = windRaw as WindAltitude;
-      if (windRaw === 'stacked' && out.view3D === undefined) {
-        out.view3D = true;
-      }
-      out.hasAnyParam = true;
-    }
-  }
+  parseWindParam(params, out);
 
-  const isoVal = parseBoolParam(params.get('iso'));
-  if (isoVal !== undefined) {
-    out.isobarsEnabled = isoVal;
+  applyBoolField(params, 'iso', out, (v) => {
+    out.isobarsEnabled = v;
+  });
+  applyBoolField(params, 'waves', out, (v) => {
+    out.wavesEnabled = v;
+  });
+  applyBoolField(params, 'f', out, (v) => {
+    out.futureEnabled = v;
+  });
+  applyBoolField(params, 'alerts', out, (v) => {
+    out.nwsAlerts = v;
+  });
+
+  const satVal = parseEnumParam(params.get('sat'), VALID_SATS);
+  if (satVal) {
+    out.satellite = satVal;
     out.hasAnyParam = true;
   }
 
-  const wavesVal = parseBoolParam(params.get('waves'));
-  if (wavesVal !== undefined) {
-    out.wavesEnabled = wavesVal;
+  applyBoolField(params, 'spc', out, (v) => {
+    out.spcOutlook = v;
+    if (v) out.proMode = true;
+  });
+  applyBoolField(params, 'lsr', out, (v) => {
+    out.stormReports = v;
+    if (v) out.proMode = true;
+  });
+  applyBoolField(params, 'tracks', out, (v) => {
+    out.stormTracks = v;
+  });
+  applyBoolField(params, 'ltg', out, (v) => {
+    out.lightning = v;
+  });
+  applyBoolField(params, 'domes', out, (v) => {
+    out.radarDomes = v;
+  });
+  applyBoolField(params, 'rings', out, (v) => {
+    out.rangeRings = v;
+  });
+}
+
+function parseCompositeAndStyleParams(params: URLSearchParams, out: ParsedUrlState): void {
+  const modeVal = parseEnumParam(params.get('mode'), VALID_MODES);
+  if (modeVal) {
+    out.compositeMode = modeVal;
     out.hasAnyParam = true;
   }
 
-  const futureVal = parseBoolParam(params.get('f'));
-  if (futureVal !== undefined) {
-    out.futureEnabled = futureVal;
-    out.hasAnyParam = true;
-  }
+  applyBoolField(params, 'winter', out, (v) => {
+    out.winterPrecip = v;
+  });
 
-  const alertsVal = parseBoolParam(params.get('alerts'));
-  if (alertsVal !== undefined) {
-    out.nwsAlerts = alertsVal;
-    out.hasAnyParam = true;
-  }
-
-  const satRaw = params.get('sat');
-  if (satRaw && VALID_SATS.has(satRaw as SatelliteMode)) {
-    out.satellite = satRaw as SatelliteMode;
-    out.hasAnyParam = true;
-  }
-
-  const spcVal = parseBoolParam(params.get('spc'));
-  if (spcVal !== undefined) {
-    out.spcOutlook = spcVal;
-    if (spcVal) out.proMode = true;
-    out.hasAnyParam = true;
-  }
-
-  const lsrVal = parseBoolParam(params.get('lsr'));
-  if (lsrVal !== undefined) {
-    out.stormReports = lsrVal;
-    if (lsrVal) out.proMode = true;
-    out.hasAnyParam = true;
-  }
-
-  const tracksVal = parseBoolParam(params.get('tracks'));
-  if (tracksVal !== undefined) {
-    out.stormTracks = tracksVal;
-    out.hasAnyParam = true;
-  }
-
-  const ltgVal = parseBoolParam(params.get('ltg'));
-  if (ltgVal !== undefined) {
-    out.lightning = ltgVal;
-    out.hasAnyParam = true;
-  }
-
-  const domesVal = parseBoolParam(params.get('domes'));
-  if (domesVal !== undefined) {
-    out.radarDomes = domesVal;
-    out.hasAnyParam = true;
-  }
-
-  const ringsVal = parseBoolParam(params.get('rings'));
-  if (ringsVal !== undefined) {
-    out.rangeRings = ringsVal;
-    out.hasAnyParam = true;
-  }
-
-  const modeRaw = params.get('mode');
-  if (modeRaw && VALID_MODES.has(modeRaw as CompositeMode)) {
-    out.compositeMode = modeRaw as CompositeMode;
-    out.hasAnyParam = true;
-  }
-
-  const winterVal = parseBoolParam(params.get('winter'));
-  if (winterVal !== undefined) {
-    out.winterPrecip = winterVal;
-    out.hasAnyParam = true;
-  }
-
-  const palRaw = params.get('pal');
-  if (palRaw && VALID_PALETTES.has(palRaw as PaletteId)) {
-    out.palette = palRaw as PaletteId;
+  const palVal = parseEnumParam(params.get('pal'), VALID_PALETTES);
+  if (palVal) {
+    out.palette = palVal;
     out.hasAnyParam = true;
   }
 
@@ -370,18 +349,15 @@ export function parseUrlHash(hash: string): ParsedUrlState {
     out.hasAnyParam = true;
   }
 
-  const bloomVal = parseBoolParam(params.get('bloom'));
-  if (bloomVal !== undefined) {
-    out.stormBloom = bloomVal;
-    out.hasAnyParam = true;
-  }
+  applyBoolField(params, 'bloom', out, (v) => {
+    out.stormBloom = v;
+  });
+  applyBoolField(params, 'flow', out, (v) => {
+    out.liquidFlow = v;
+  });
+}
 
-  const flowVal = parseBoolParam(params.get('flow'));
-  if (flowVal !== undefined) {
-    out.liquidFlow = flowVal;
-    out.hasAnyParam = true;
-  }
-
+function parseSingleSiteParams(params: URLSearchParams, out: ParsedUrlState): void {
   const domeRaw = params.get('dome')?.trim().toUpperCase();
   if (domeRaw && /^[A-Z0-9]{3,5}$/.test(domeRaw)) {
     out.domeId = domeRaw;
@@ -390,9 +366,9 @@ export function parseUrlHash(hash: string): ParsedUrlState {
     out.hasCameraOverride = true;
   }
 
-  const momentRaw = params.get('m')?.trim().toUpperCase();
-  if (momentRaw && VALID_MOMENTS.has(momentRaw as SingleSiteProduct)) {
-    out.moment = momentRaw as SingleSiteProduct;
+  const momentVal = parseEnumParam(params.get('m'), VALID_MOMENTS, 'upper');
+  if (momentVal) {
+    out.moment = momentVal;
     out.hasAnyParam = true;
   }
 
@@ -402,28 +378,24 @@ export function parseUrlHash(hash: string): ParsedUrlState {
     out.hasAnyParam = true;
   }
 
-  const splitVal = parseBoolParam(params.get('split'));
-  if (splitVal !== undefined) {
-    out.splitView = splitVal;
-    if (splitVal) out.proMode = true;
+  applyBoolField(params, 'split', out, (v) => {
+    out.splitView = v;
+    if (v) out.proMode = true;
+  });
+
+  const moment2Val = parseEnumParam(params.get('m2'), VALID_MOMENTS, 'upper');
+  if (moment2Val) {
+    out.secondaryMoment = moment2Val;
     out.hasAnyParam = true;
   }
 
-  const moment2Raw = params.get('m2')?.trim().toUpperCase();
-  if (moment2Raw && VALID_MOMENTS.has(moment2Raw as SingleSiteProduct)) {
-    out.secondaryMoment = moment2Raw as SingleSiteProduct;
-    out.hasAnyParam = true;
-  }
-
-  const volVal = parseBoolParam(params.get('vol'));
-  if (volVal !== undefined) {
-    out.volumetric3D = volVal;
-    if (volVal) {
+  applyBoolField(params, 'vol', out, (v) => {
+    out.volumetric3D = v;
+    if (v) {
       out.proMode = true;
       out.view3D = true;
     }
-    out.hasAnyParam = true;
-  }
+  });
 
   const vDbz = parseFiniteParam(params.get('vdbz'));
   if (vDbz !== null) {
@@ -443,37 +415,60 @@ export function parseUrlHash(hash: string): ParsedUrlState {
     out.hasAnyParam = true;
   }
 
-  const tdwrRaw = params.get('tm')?.trim().toLowerCase();
-  if (tdwrRaw && VALID_TDWR.has(tdwrRaw as TdwrProduct)) {
-    out.tdwrProduct = tdwrRaw as TdwrProduct;
+  const tdwrVal = parseEnumParam(params.get('tm'), VALID_TDWR, 'lower');
+  if (tdwrVal) {
+    out.tdwrProduct = tdwrVal;
     out.hasAnyParam = true;
   }
+}
 
+function parsePinParam(params: URLSearchParams, out: ParsedUrlState): void {
   const pinRaw = params.get('pin');
-  if (pinRaw) {
-    const parts = pinRaw.split(',');
-    if (parts.length === 2) {
-      const lat = parseFiniteParam(parts[0]);
-      const lon = parseFiniteParam(parts[1]);
-      if (lat !== null && lon !== null) {
-        out.pin = {
-          lat: clamp(lat, -85, 85),
-          lon: clamp(lon, -180, 180),
-        };
-        out.hasAnyParam = true;
-        out.hasCameraOverride = true;
-      }
-    }
+  if (!pinRaw) return;
+  const parts = pinRaw.split(',');
+  if (parts.length !== 2) return;
+  const lat = parseFiniteParam(parts[0]);
+  const lon = parseFiniteParam(parts[1]);
+  if (lat === null || lon === null) return;
+  out.pin = {
+    lat: clamp(lat, -85, 85),
+    lon: clamp(lon, -180, 180),
+  };
+  out.hasAnyParam = true;
+  out.hasCameraOverride = true;
+}
+
+/**
+ * Parses Baric's shareable URL hash (`#map=6.70/40.865/-72.864&pro=1&dome=KOKX&m=VEL`).
+ * Strictly validates and clamps every field so malformed URLs degrade safely.
+ */
+export function parseUrlHash(hash: string): ParsedUrlState {
+  if (typeof hash !== 'string') {
+    return { hasAnyParam: false, hasCameraOverride: false };
   }
+  const stripped = hash.startsWith('#') ? hash.slice(1) : hash;
+  const cleaned = stripped.slice(0, MAX_URL_HASH_CHARS);
+  if (!cleaned.trim()) {
+    return { hasAnyParam: false, hasCameraOverride: false };
+  }
+
+  const params = new URLSearchParams(cleaned);
+  const out: ParsedUrlState = {
+    hasAnyParam: false,
+    hasCameraOverride: false,
+  };
+
+  parse3DAndBasemapParams(params, out);
+  parseMapCameraParams(params, out);
+  parseOverlayParams(params, out);
+  parseCompositeAndStyleParams(params, out);
+  parseSingleSiteParams(params, out);
+  parsePinParam(params, out);
 
   return out;
 }
 
-/**
- * Serializes current Baric state into a compact URL hash, omitting defaults so links stay crisp.
- */
-export function serializeUrlHash(state: ShareableAppState): string {
-  const parts: string[] = [];
+function appendCameraAnd3DParams(parts: string[], state: ShareableAppState): void {
   const z = safeClamp(state.camera.zoom, 2, 14, 3.7);
   const precision = z >= 8 ? 4 : 3;
   const lat = safeClamp(state.camera.center[1], -85, 85, 42.5).toFixed(precision);
@@ -484,17 +479,21 @@ export function serializeUrlHash(state: ShareableAppState): string {
   if (state.view3D) parts.push('3d=1');
   const pitch = Math.round(safeClamp(state.camera.pitch ?? 0, 0, 75, 0));
   if (state.view3D && pitch >= 2) parts.push(`p=${pitch}`);
-  const rawBearing = Number.isFinite(state.camera.bearing) ? state.camera.bearing! : 0;
+  const rawBearing = Number.isFinite(state.camera.bearing) ? (state.camera.bearing ?? 0) : 0;
   const bearing = Math.round(rawBearing);
   if (Math.abs(bearing) >= 2) parts.push(`b=${bearing}`);
+
+  if (!state.view3D) return;
   const exag = safeClamp(state.terrainExaggeration, 0.5, 3, 1.35);
-  if (state.view3D && Math.abs(exag - 1.35) > 0.05) {
+  if (Math.abs(exag - 1.35) > 0.05) {
     parts.push(`exag=${exag.toFixed(2)}`);
   }
-  if (state.view3D && !state.buildings3D) parts.push('bldg=0');
-  if (state.view3D && !state.stormRelief3D) parts.push('relief=0');
-  if (state.view3D && state.estimatedRelief3D) parts.push('est3d=1');
+  if (!state.buildings3D) parts.push('bldg=0');
+  if (!state.stormRelief3D) parts.push('relief=0');
+  if (state.estimatedRelief3D) parts.push('est3d=1');
+}
 
+function appendOverlayParams(parts: string[], state: ShareableAppState): void {
   if (state.proMode) parts.push('nerd=1');
   if (state.windEnabled) parts.push(`wind=${state.windAltitude}`);
   if (state.isobarsEnabled) parts.push('iso=1');
@@ -508,6 +507,9 @@ export function serializeUrlHash(state: ShareableAppState): string {
   if (state.overlays.lightning) parts.push('ltg=1');
   if (state.proMode && !state.overlays.radarDomes) parts.push('domes=0');
   if (state.proMode && !state.overlays.rangeRings) parts.push('rings=0');
+}
+
+function appendCompositeAndStyleParams(parts: string[], state: ShareableAppState): void {
   if (state.compositeMode !== 'unified') parts.push(`mode=${state.compositeMode}`);
   if (!state.winterPrecip) parts.push('winter=0');
   if (state.palette !== 'atmospheric') parts.push(`pal=${state.palette}`);
@@ -515,41 +517,47 @@ export function serializeUrlHash(state: ShareableAppState): string {
   if (minDbz > 0) parts.push(`dbz=${Math.round(minDbz)}`);
   if (state.stormBloom) parts.push('bloom=1');
   if (!state.liquidFlow) parts.push('flow=0');
+}
 
-  if (state.selectedStationId) {
-    parts.push(`dome=${encodeURIComponent(state.selectedStationId)}`);
-    if (state.selectedStationType === 'TDWR') {
-      if (state.tdwrProduct !== 'bref1') parts.push(`tm=${state.tdwrProduct}`);
-    } else {
-      if (state.selectedMoment !== 'REF') parts.push(`m=${state.selectedMoment}`);
-      const tiltRounded = Math.round(safeClamp(state.selectedElevationDeg, 0.1, 25, 0.5) * 10) / 10;
-      if (Math.abs(tiltRounded - 0.5) > 0.05) {
-        parts.push(`t=${tiltRounded.toFixed(1)}`);
-      }
-      if (state.splitView) {
-        parts.push('split=1');
-        if (state.secondaryMoment !== 'VEL') {
-          parts.push(`m2=${state.secondaryMoment}`);
-        }
-      }
-      if (state.volumetric3D) {
-        parts.push('vol=1');
-        const vDbz = safeClamp(state.volCutoffDbz, 5, 45, 15);
-        if (Math.abs(vDbz - 15) >= 1) {
-          parts.push(`vdbz=${Math.round(vDbz)}`);
-        }
-        const vExag = safeClamp(state.volExaggeration, 1, 4, 2.2);
-        if (Math.abs(vExag - 2.2) >= 0.1) {
-          parts.push(`vexag=${vExag.toFixed(1)}`);
-        }
-        const vDens = safeClamp(state.volDensity, 0.4, 1.6, 1.1);
-        if (Math.abs(vDens - 1.1) >= 0.04) {
-          parts.push(`vdens=${vDens.toFixed(2)}`);
-        }
-      }
+function appendVolumetricParams(parts: string[], state: ShareableAppState): void {
+  if (!state.volumetric3D) return;
+  parts.push('vol=1');
+  const vDbz = safeClamp(state.volCutoffDbz, 5, 45, 15);
+  if (Math.abs(vDbz - 15) >= 1) {
+    parts.push(`vdbz=${Math.round(vDbz)}`);
+  }
+  const vExag = safeClamp(state.volExaggeration, 1, 4, 2.2);
+  if (Math.abs(vExag - 2.2) >= 0.1) {
+    parts.push(`vexag=${vExag.toFixed(1)}`);
+  }
+  const vDens = safeClamp(state.volDensity, 0.4, 1.6, 1.1);
+  if (Math.abs(vDens - 1.1) >= 0.04) {
+    parts.push(`vdens=${vDens.toFixed(2)}`);
+  }
+}
+
+function appendSingleSiteParams(parts: string[], state: ShareableAppState): void {
+  if (!state.selectedStationId) return;
+  parts.push(`dome=${encodeURIComponent(state.selectedStationId)}`);
+  if (state.selectedStationType === 'TDWR') {
+    if (state.tdwrProduct !== 'bref1') parts.push(`tm=${state.tdwrProduct}`);
+    return;
+  }
+  if (state.selectedMoment !== 'REF') parts.push(`m=${state.selectedMoment}`);
+  const tiltRounded = Math.round(safeClamp(state.selectedElevationDeg, 0.1, 25, 0.5) * 10) / 10;
+  if (Math.abs(tiltRounded - 0.5) > 0.05) {
+    parts.push(`t=${tiltRounded.toFixed(1)}`);
+  }
+  if (state.splitView) {
+    parts.push('split=1');
+    if (state.secondaryMoment !== 'VEL') {
+      parts.push(`m2=${state.secondaryMoment}`);
     }
   }
+  appendVolumetricParams(parts, state);
+}
 
+function appendPinParam(parts: string[], state: ShareableAppState): void {
   if (
     state.selectedPin &&
     Number.isFinite(state.selectedPin.lat) &&
@@ -559,7 +567,18 @@ export function serializeUrlHash(state: ShareableAppState): string {
       `pin=${clamp(state.selectedPin.lat, -85, 85).toFixed(4)},${clamp(state.selectedPin.lon, -180, 180).toFixed(4)}`,
     );
   }
+}
 
+/**
+ * Serializes current Baric state into a compact URL hash, omitting defaults so links stay crisp.
+ */
+export function serializeUrlHash(state: ShareableAppState): string {
+  const parts: string[] = [];
+  appendCameraAnd3DParams(parts, state);
+  appendOverlayParams(parts, state);
+  appendCompositeAndStyleParams(parts, state);
+  appendSingleSiteParams(parts, state);
+  appendPinParam(parts, state);
   return `#${parts.join('&')}`;
 }
 

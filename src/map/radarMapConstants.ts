@@ -1,0 +1,285 @@
+import type { MutableRefObject } from 'react';
+import type { DualPaneSyncBus } from '../components/SplitRadarPane';
+import type { Level2ScanRef } from '../nexrad/s3Client';
+import type { SteeringVector } from '../providers/steeringFlow';
+import type {
+  BasemapStyle,
+  BuoyObservation,
+  CompositeMode,
+  CrossSectionBaseline,
+  CursorTelemetry,
+  Level2Volume,
+  MeasurePoint,
+  OverlayState,
+  PaletteId,
+  RadarQualityState,
+  RadarStation,
+  ResolvedTheme,
+  SingleSiteProduct,
+  StormCellAttribute,
+  StormMotionVector,
+  StormTracksBundle,
+  TdwrProduct,
+  TimelineFrame,
+  TripCorridorEvaluation,
+  TripEndpoint,
+  UnitPreferences,
+  WeatherAlertFeature,
+  WindAltitude,
+} from '../types/radar';
+import type { MapCaptureHandle } from '../utils/stormClipExporter';
+
+export interface CameraCommand {
+  center: [number, number];
+  zoom: number;
+  nonce: number;
+  /** Offset center into visible upper window when mobile bottom sheet opens. */
+  bottomSheetPadding?: boolean;
+}
+
+export interface RadarMapProps {
+  theme: ResolvedTheme;
+  basemap: BasemapStyle;
+  initialCenter: [number, number];
+  initialZoom: number;
+  initialBearing?: number;
+  initialPitch?: number;
+  view3D: boolean;
+  terrainExaggeration: number;
+  buildings3D: boolean;
+  stormRelief3D: boolean;
+  estimatedRelief3D: boolean;
+  compositeMode: CompositeMode;
+  winterPrecip: boolean;
+  palette: PaletteId;
+  radarOpacity: number;
+  cloudOpacity?: number;
+  smoothRadar: boolean;
+  frames: TimelineFrame[];
+  activeFrameIndex: number;
+  liveFrameIndex: number;
+  isPlaying: boolean;
+  speed: number;
+  loopPrimed: boolean;
+  canadaLoopPrimed: boolean;
+  futureEnabled: boolean;
+  windEnabled: boolean;
+  windAltitude: WindAltitude;
+  isobarsEnabled: boolean;
+  wavesEnabled: boolean;
+  units: UnitPreferences;
+  liquidFlow: boolean;
+  minDbz: number;
+  stormBloom: boolean;
+  proMode: boolean;
+  overlays: OverlayState;
+  stations: RadarStation[];
+  selectedStation: RadarStation | null;
+  level2Volume: Level2Volume | null;
+  level2Scans: Level2ScanRef[];
+  level2Volumes: Record<string, Level2Volume>;
+  level2ActiveIndex: number;
+  onLevel2FrameChange: (index: number) => void;
+  selectedMoment: SingleSiteProduct;
+  selectedElevationDeg: number;
+  stormMotion: StormMotionVector;
+  splitView: boolean;
+  secondaryMoment: SingleSiteProduct;
+  volumetric3D: boolean;
+  volCutoffDbz: number;
+  volExaggeration: number;
+  volDensity: number;
+  dualPaneSyncBus: DualPaneSyncBus;
+  rhiMode: boolean;
+  rhiPoints: MeasurePoint[];
+  rhiPreview: MeasurePoint | null;
+  rhiBaseline: CrossSectionBaseline | null;
+  rhiHoverCoord: MeasurePoint | null;
+  onRhiClick?: (pt: MeasurePoint) => void;
+  onRhiPreview?: (pt: MeasurePoint | null) => void;
+  tdwrProduct: TdwrProduct;
+  alertsGeoJson: GeoJSON.FeatureCollection | null;
+  alertsList: WeatherAlertFeature[];
+  spcGeoJson: GeoJSON.FeatureCollection | null;
+  lsrGeoJson: GeoJSON.FeatureCollection | null;
+  stormTracksBundle: StormTracksBundle | null;
+  selectedStormCellId: string | null;
+  lightningBucket: number;
+  satelliteBucket: number;
+  selectedPin: { lat: number; lon: number } | null;
+  userLocation: { lat: number; lon: number } | null;
+  measureMode: boolean;
+  onToggleMeasureMode?: () => void;
+  measurePoints: MeasurePoint[];
+  measurePreview: MeasurePoint | null;
+  onMeasureClick?: (pt: MeasurePoint) => void;
+  onMeasurePreview?: (pt: MeasurePoint | null) => void;
+  onMeasureSteeringChange?: (steering: SteeringVector | null) => void;
+  tripOpen?: boolean;
+  tripPickingSlot?: 'origin' | 'destination' | null;
+  tripOrigin?: TripEndpoint | null;
+  tripDestination?: TripEndpoint | null;
+  tripEvaluation?: TripCorridorEvaluation | null;
+  tripActiveWaypointIdx?: number | null;
+  onToggleTripOpen?: () => void;
+  onTripMapPick?: (lat: number, lon: number) => void;
+  clipOpen?: boolean;
+  clipRecording?: boolean;
+  onToggleClipOpen?: () => void;
+  mapCaptureRef?: MutableRefObject<MapCaptureHandle | null>;
+  cameraCommand: CameraCommand | null;
+  onMapClick: (lat: number, lon: number) => void;
+  onSelectBuoy?: (buoy: BuoyObservation) => void;
+  onSelectStation: (station: RadarStation) => void;
+  onSelectAlert: (alert: WeatherAlertFeature) => void;
+  onSelectStormCell: (cell: StormCellAttribute | null) => void;
+  onTelemetryChange: (telemetry: CursorTelemetry | null) => void;
+  onFrameReadinessChange: (readyIndices: number[]) => void;
+  onPlaybackFrameChange: (index: number) => void;
+  onQualityChange: (quality: RadarQualityState) => void;
+  onBasemapLoadingChange?: (loading: boolean) => void;
+  onCameraChange?: (view: {
+    center: [number, number];
+    zoom: number;
+    bearing: number;
+    pitch: number;
+    userInitiated: boolean;
+  }) => void;
+}
+
+export interface LoopRange {
+  start: number;
+  end: number;
+  count: number;
+}
+
+export interface CompositeRefs {
+  frameUrlsRef: { current: string[] };
+  caUrlsRef: { current: string[] };
+  hiresUrlRef: { current: string };
+  hiresLoadedRef: { current: boolean };
+  lastOpacityRef: { current: Map<string, number> };
+}
+
+export const COMP_PREFIX = 'baric-comp-frame-';
+export const CA_PREFIX = 'baric-ca-frame-';
+export const HIRES_ACTIVE = 'baric-comp-hires';
+export const GLM_SOURCE = 'baric-glm-lightning-src';
+export const GLM_LAYER = 'baric-glm-lightning-layer';
+export const STORM_CONES_SOURCE = 'baric-storm-cones-src';
+export const STORM_CONES_FILL = 'baric-storm-cones-fill';
+export const STORM_CONES_LINE = 'baric-storm-cones-line';
+export const STORM_TRACKS_SOURCE = 'baric-storm-tracks-src';
+export const STORM_TRACKS_CASING = 'baric-storm-tracks-casing';
+export const STORM_TRACKS_LINE = 'baric-storm-tracks-line';
+export const STORM_WAYPOINTS_SOURCE = 'baric-storm-waypoints-src';
+export const STORM_WAYPOINTS_DOT = 'baric-storm-waypoints-dot';
+export const STORM_WAYPOINTS_LABEL = 'baric-storm-waypoints-label';
+export const STORM_CELLS_SOURCE = 'baric-storm-cells-src';
+export const STORM_CELLS_HALO = 'baric-storm-cells-halo';
+export const STORM_CELLS_DOT = 'baric-storm-cells-dot';
+export const STORM_CELLS_LABEL = 'baric-storm-cells-label';
+export const ISOBARS_SOURCE = 'baric-isobars-src';
+export const ISOBARS_LINE = 'baric-isobars-line';
+export const ISOBARS_LABEL = 'baric-isobars-label';
+export const CENTERS_SOURCE = 'baric-centers-src';
+export const CENTERS_BADGE = 'baric-centers-badge';
+export const SWELL_ARROWS_SOURCE = 'baric-swell-arrows-src';
+export const SWELL_ARROWS_LAYER = 'baric-swell-arrows-layer';
+export const SWELL_ARROW_IMG_DARK = 'baric-swell-arrow-dark';
+export const SWELL_ARROW_IMG_LIGHT = 'baric-swell-arrow-light';
+export const BUOYS_SOURCE = 'baric-buoys-src';
+export const BUOYS_DOT = 'baric-buoys-dot';
+export const BUOYS_LABEL = 'baric-buoys-label';
+export const TDWR_SOURCE = 'baric-tdwr-src';
+export const TDWR_LAYER = 'baric-tdwr-layer';
+export const SPC_SOURCE = 'baric-spc-src';
+export const SPC_FILL = 'baric-spc-fill';
+export const SPC_LINE = 'baric-spc-line';
+export const ALERTS_SOURCE = 'baric-alerts-src';
+export const ALERTS_FILL = 'baric-alerts-fill';
+export const ALERTS_LINE = 'baric-alerts-line';
+export const RINGS_SOURCE = 'baric-rings-src';
+export const RINGS_LINE = 'baric-rings-line';
+export const LSR_SOURCE = 'baric-lsr-src';
+export const LSR_LAYER = 'baric-lsr-layer';
+export const STATIONS_SOURCE = 'baric-stations-src';
+export const STATIONS_GLOW = 'baric-stations-glow';
+export const STATIONS_DOT = 'baric-stations-dot';
+export const STATIONS_LABEL = 'baric-stations-label';
+export const USER_LOC_SOURCE = 'baric-user-loc-src';
+export const USER_LOC_PULSE = 'baric-user-loc-pulse';
+export const USER_LOC_DOT = 'baric-user-loc-dot';
+export const PIN_SOURCE = 'baric-pin-src';
+export const PIN_RING = 'baric-pin-ring';
+export const PIN_DOT = 'baric-pin-dot';
+export const MEASURE_LINE_SOURCE = 'baric-measure-line-src';
+export const MEASURE_LINE_CASING = 'baric-measure-line-casing';
+export const MEASURE_LINE_LAYER = 'baric-measure-line';
+export const MEASURE_PTS_SOURCE = 'baric-measure-pts-src';
+export const MEASURE_PTS_LAYER = 'baric-measure-pts';
+export const MEASURE_PTS_LABEL = 'baric-measure-pts-label';
+export const TRIP_LINE_SOURCE = 'baric-trip-line-src';
+export const TRIP_LINE_CASING = 'baric-trip-line-casing';
+export const TRIP_LINE_LAYER = 'baric-trip-line';
+export const TRIP_PTS_SOURCE = 'baric-trip-pts-src';
+export const TRIP_PTS_LAYER = 'baric-trip-pts';
+export const TRIP_PTS_LABEL = 'baric-trip-pts-label';
+export const RHI_LINE_SOURCE = 'baric-rhi-line-src';
+export const RHI_LINE_CASING = 'baric-rhi-line-casing';
+export const RHI_LINE_LAYER = 'baric-rhi-line';
+export const RHI_PTS_SOURCE = 'baric-rhi-pts-src';
+export const RHI_PTS_LAYER = 'baric-rhi-pts';
+export const RHI_PTS_LABEL = 'baric-rhi-pts-label';
+export const RHI_HOVER_SOURCE = 'baric-rhi-hover-src';
+export const RHI_HOVER_LAYER = 'baric-rhi-hover';
+
+function findReadyAnchor(ready: Set<number>, totalFrames: number, liveIdx: number): number {
+  const clampedLive = Math.max(0, Math.min(totalFrames - 1, liveIdx));
+  if (ready.has(clampedLive)) return clampedLive;
+
+  for (let i = clampedLive - 1; i >= 0; i--) {
+    if (ready.has(i)) return i;
+  }
+  for (let i = totalFrames - 1; i >= 0; i--) {
+    if (ready.has(i)) return i;
+  }
+  return -1;
+}
+
+export function computeContiguousLoopRange(
+  ready: Set<number>,
+  totalFrames: number,
+  liveIdx: number,
+): LoopRange {
+  if (totalFrames <= 0 || ready.size === 0) {
+    return { start: 0, end: 0, count: 0 };
+  }
+  const anchor = findReadyAnchor(ready, totalFrames, liveIdx);
+  if (anchor === -1) return { start: 0, end: 0, count: 0 };
+
+  let start = anchor;
+  while (start > 0 && ready.has(start - 1)) start--;
+  let end = anchor;
+  while (end < totalFrames - 1 && ready.has(end + 1)) end++;
+  return { start, end, count: end - start + 1 };
+}
+
+export function buildStationsGeoJson(
+  stations: RadarStation[],
+  selectedId: string | null,
+): GeoJSON.FeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: stations.map((s) => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+      properties: {
+        id: s.id,
+        name: s.name,
+        stationType: s.stationType,
+        selected: s.id === selectedId ? 1 : 0,
+      },
+    })),
+  };
+}

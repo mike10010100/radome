@@ -237,6 +237,23 @@ function ringToSvgPath(
   return d ? `${d}Z` : '';
 }
 
+function projectGeoCoord(
+  lat: number,
+  lon: number,
+  centerWx: number,
+  centerWy: number,
+  slippyZ: number,
+  halfW: number,
+  halfH: number,
+): { x: number; y: number } {
+  const world = TILE_SIZE * Math.pow(2, slippyZ);
+  let dx = lonToWorldX(lon, slippyZ) - centerWx;
+  if (dx > world / 2) dx -= world;
+  if (dx < -world / 2) dx += world;
+  const dy = latToWorldY(lat, slippyZ) - centerWy;
+  return { x: halfW + dx, y: halfH + dy };
+}
+
 function geometryToSvgPath(
   geom: GeoJSON.Geometry,
   centerWx: number,
@@ -328,11 +345,13 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
   } | null>(null);
 
   const centerRef = useRef(center);
-  centerRef.current = center;
   const zoomRef = useRef(zoom);
-  zoomRef.current = zoom;
   const activeIdxRef = useRef(activeFrameIndex);
-  activeIdxRef.current = activeFrameIndex;
+  useEffect(() => {
+    centerRef.current = center;
+    zoomRef.current = zoom;
+    activeIdxRef.current = activeFrameIndex;
+  });
 
   const dragRef = useRef<{
     pointerId: number;
@@ -346,7 +365,7 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
   // Measure viewport cleanly with ResizeObserver
   useEffect(() => {
     const el = stageRef.current;
-    if (!el) return;
+    if (!el) return undefined;
     const update = () => {
       const r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) {
@@ -374,7 +393,7 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
 
   // Simple rock-solid timer-based timeline playback loop
   useEffect(() => {
-    if (!isPlaying || frames.length <= 1) return;
+    if (!isPlaying || frames.length <= 1) return undefined;
     const stepMs = Math.max(180, Math.round(620 / Math.max(0.25, speed)));
     const id = window.setInterval(() => {
       if (document.hidden) return;
@@ -487,14 +506,8 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
   const halfW = size.width / 2;
   const halfH = size.height / 2;
 
-  const projectCoord = (lat: number, lon: number): { x: number; y: number } => {
-    const world = TILE_SIZE * Math.pow(2, slippyZ);
-    let dx = lonToWorldX(lon, slippyZ) - centerWx;
-    if (dx > world / 2) dx -= world;
-    if (dx < -world / 2) dx += world;
-    const dy = latToWorldY(lat, slippyZ) - centerWy;
-    return { x: halfW + dx, y: halfH + dy };
-  };
+  const projectCoord = (lat: number, lon: number): { x: number; y: number } =>
+    projectGeoCoord(lat, lon, centerWx, centerWy, slippyZ, halfW, halfH);
 
   const unprojectPixel = (px: number, py: number): { lat: number; lon: number } => {
     const wx = centerWx + (px - halfW);
@@ -513,13 +526,17 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
 
   const alertSvgPaths = useMemo(() => {
     if (!overlays.nwsAlerts || !alertsGeoJson) return [];
+    const cWx = lonToWorldX(center[0], slippyZ);
+    const cWy = latToWorldY(center[1], slippyZ);
+    const hw = size.width / 2;
+    const hh = size.height / 2;
     const out: Array<{ id: string; d: string; color: string; strokeWidth: number }> = [];
     for (const f of alertsGeoJson.features) {
       if (!f.geometry) continue;
       const id = String(f.properties?.id ?? '');
       const color = String(f.properties?.color ?? '#f59e0b');
       const sev = String(f.properties?.severity ?? 'Moderate');
-      const d = geometryToSvgPath(f.geometry, centerWx, centerWy, slippyZ, halfW, halfH);
+      const d = geometryToSvgPath(f.geometry, cWx, cWy, slippyZ, hw, hh);
       if (!d) continue;
       out.push({
         id,
@@ -529,7 +546,7 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
       });
     }
     return out;
-  }, [overlays.nwsAlerts, alertsGeoJson, centerWx, centerWy, slippyZ, halfW, halfH]);
+  }, [overlays.nwsAlerts, alertsGeoJson, center, slippyZ, size.width, size.height]);
 
   const emitCamera = (nextCenter: [number, number], nextZoom: number) => {
     onCameraChange?.({
@@ -660,13 +677,17 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
   const measureEnd = measureMode ? (measurePoints[1] ?? measurePreview ?? undefined) : undefined;
   const measurePolylinePts = useMemo(() => {
     if (!measureStart || !measureEnd) return '';
+    const cWx = lonToWorldX(center[0], slippyZ);
+    const cWy = latToWorldY(center[1], slippyZ);
+    const hw = size.width / 2;
+    const hh = size.height / 2;
     return buildGeodesicLine(measureStart, measureEnd, 32)
       .map(([lon, lat]) => {
-        const p = projectCoord(lat, lon);
+        const p = projectGeoCoord(lat, lon, cWx, cWy, slippyZ, hw, hh);
         return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
       })
       .join(' ');
-  }, [measureStart, measureEnd, centerWx, centerWy, slippyZ, halfW, halfH]);
+  }, [measureStart, measureEnd, center, slippyZ, size.width, size.height]);
 
   const pinPx = selectedPin ? projectCoord(selectedPin.lat, selectedPin.lon) : null;
   const userPx = userLocation ? projectCoord(userLocation.lat, userLocation.lon) : null;
@@ -761,7 +782,7 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
                 height: `${tile.size.toFixed(1)}px`,
               }}
               onError={(e) => {
-                (e.currentTarget as HTMLImageElement).style.display = 'none';
+                e.currentTarget.style.display = 'none';
               }}
             />
           ))}
@@ -784,7 +805,7 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
                 height: `${t.size.toFixed(1)}px`,
               }}
               onError={(e) => {
-                (e.currentTarget as HTMLImageElement).style.display = 'none';
+                e.currentTarget.style.display = 'none';
               }}
             />
           ))}
@@ -899,7 +920,10 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
 
           {tripOpen && tripEvaluation && (
             <g pointerEvents="none">
-              {tripEvaluation.segments.map((seg, idx) => {
+              {tripEvaluation.segments.map((seg) => {
+                const firstCoord = seg.coordinates[0];
+                const lastCoord = seg.coordinates[seg.coordinates.length - 1];
+                const segKey = `${seg.tier}-${seg.coordinates.length}-${firstCoord?.[0] ?? 0}-${firstCoord?.[1] ?? 0}-${lastCoord?.[0] ?? 0}-${lastCoord?.[1] ?? 0}`;
                 const pts = seg.coordinates
                   .map(([lon, lat]) => {
                     const p = projectCoord(lat, lon);
@@ -907,7 +931,7 @@ export default function FallbackRadarMap(props: FallbackRadarMapProps) {
                   })
                   .join(' ');
                 return (
-                  <g key={`trip-seg-${idx}`}>
+                  <g key={segKey}>
                     <polyline
                       points={pts}
                       fill="none"
