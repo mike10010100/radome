@@ -79,7 +79,10 @@ interface HuffmanTable {
   perm: Int32Array;
 }
 
-function buildHuffmanTable(lengths: Uint8Array, alphaSize: number): HuffmanTable {
+function findLengthBounds(
+  lengths: Uint8Array,
+  alphaSize: number,
+): { minLen: number; maxLen: number } {
   let minLen = 23;
   let maxLen = 0;
   for (let i = 0; i < alphaSize; i++) {
@@ -93,6 +96,11 @@ function buildHuffmanTable(lengths: Uint8Array, alphaSize: number): HuffmanTable
   if (minLen > maxLen || minLen < 1 || maxLen > 20) {
     throw new Error('Invalid bzip2 Huffman table bounds');
   }
+  return { minLen, maxLen };
+}
+
+function buildHuffmanTable(lengths: Uint8Array, alphaSize: number): HuffmanTable {
+  const { minLen, maxLen } = findLengthBounds(lengths, alphaSize);
 
   const perm = new Int32Array(alphaSize);
   let pp = 0;
@@ -130,6 +138,310 @@ function buildHuffmanTable(lengths: Uint8Array, alphaSize: number): HuffmanTable
 const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024 * 1024; // 64 MB safety cap against corrupt streams
 const MAX_BZIP2_SELECTORS = 32767;
 
+function readInUseSymbols(reader: BitReader): { seqToUnseq: Uint8Array; nInUse: number } {
+  const inUse16 = reader.readBits(16);
+  const seqToUnseq = new Uint8Array(256);
+  let nInUse = 0;
+  for (let i = 0; i < 16; i++) {
+    if ((inUse16 & (1 << (15 - i))) === 0) continue;
+    const sub = reader.readBits(16);
+    for (let j = 0; j < 16; j++) {
+      if ((sub & (1 << (15 - j))) !== 0) {
+        seqToUnseq[nInUse++] = i * 16 + j;
+      }
+    }
+  }
+  if (nInUse < 1 || nInUse > 256) {
+    throw new Error(`Invalid bzip2 symbol count: ${nInUse}`);
+  }
+  return { seqToUnseq, nInUse };
+}
+
+function readSelectorTable(reader: BitReader, nGroups: number, nSelectors: number): Uint8Array {
+  const selectorMtf = new Uint8Array(nSelectors);
+  for (let i = 0; i < nSelectors; i++) {
+    let j = 0;
+    while (reader.readBit() === 1) {
+      j++;
+      if (j >= nGroups) {
+        throw new Error('Invalid bzip2 selector MTF index');
+      }
+    }
+    selectorMtf[i] = j;
+  }
+
+  const pos = new Uint8Array(nGroups);
+  for (let v = 0; v < nGroups; v++) pos[v] = v;
+  const selector = new Uint8Array(nSelectors);
+  for (let i = 0; i < nSelectors; i++) {
+    let v = selectorMtf[i];
+    const tmp = pos[v];
+    while (v > 0) {
+      pos[v] = pos[v - 1];
+      v--;
+    }
+    pos[0] = tmp;
+    selector[i] = tmp;
+  }
+  return selector;
+}
+
+function readHuffmanTables(reader: BitReader, nGroups: number, alphaSize: number): HuffmanTable[] {
+  const tables: HuffmanTable[] = [];
+  for (let t = 0; t < nGroups; t++) {
+    const len = new Uint8Array(alphaSize);
+    let curr = reader.readBits(5);
+    if (curr < 1 || curr > 20) {
+      throw new Error(`Invalid bzip2 initial Huffman length: ${curr}`);
+    }
+    for (let i = 0; i < alphaSize; i++) {
+      while (reader.readBit() === 1) {
+        curr += reader.readBit() === 0 ? 1 : -1;
+        if (curr < 1 || curr > 20) {
+          throw new Error(`Invalid bzip2 Huffman length delta: ${curr}`);
+        }
+      }
+      len[i] = curr;
+    }
+    tables.push(buildHuffmanTable(len, alphaSize));
+  }
+  return tables;
+}
+
+function decodeHuffmanCodeword(reader: BitReader, table: HuffmanTable): number {
+  let zn = table.minLen;
+  let zvec = reader.readBits(zn);
+  while (zvec > table.limit[zn]) {
+    zn++;
+    if (zn > table.maxLen) {
+      throw new Error('Invalid bzip2 Huffman codeword');
+    }
+    zvec = (zvec << 1) | reader.readBit();
+  }
+  const permIdx = zvec - table.base[zn];
+  if (permIdx < 0 || permIdx >= table.perm.length) {
+    throw new Error('Out-of-range bzip2 Huffman symbol');
+  }
+  return table.perm[permIdx];
+}
+
+function decodeMtfRle2Block(
+  reader: BitReader,
+  tt: Uint32Array,
+  nInUse: number,
+  seqToUnseq: Uint8Array,
+  selector: Uint8Array,
+  tables: HuffmanTable[],
+  maxBlockBytes: number,
+): { nblock: number; unzftab: Int32Array } {
+  const eob = nInUse + 1;
+  const nSelectors = selector.length;
+  const mtf = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) mtf[i] = i;
+
+  const unzftab = new Int32Array(256);
+  let groupNo = -1;
+  let groupPos = 0;
+  let curTable = tables[0];
+
+  const nextSymbol = (): number => {
+    if (groupPos === 0) {
+      groupNo++;
+      if (groupNo >= nSelectors) {
+        throw new Error('Exceeded bzip2 selector count');
+      }
+      groupPos = 50;
+      curTable = tables[selector[groupNo]];
+    }
+    groupPos--;
+    return decodeHuffmanCodeword(reader, curTable);
+  };
+
+  let nblock = 0;
+  let nextSym = nextSymbol();
+
+  while (nextSym !== eob) {
+    if (nextSym === 0 || nextSym === 1) {
+      let runLen = 0;
+      let power = 1;
+      while (nextSym === 0 || nextSym === 1) {
+        const add = (nextSym + 1) * power;
+        if (!Number.isFinite(add) || runLen + add > maxBlockBytes - nblock) {
+          throw new Error('BZip2 RLE2 run exceeds block capacity');
+        }
+        runLen += add;
+        power *= 2;
+        nextSym = nextSymbol();
+      }
+      const uc = seqToUnseq[mtf[0]];
+      unzftab[uc] += runLen;
+      while (runLen-- > 0) {
+        tt[nblock++] = uc;
+      }
+    } else {
+      const idx = nextSym - 1;
+      if (idx < 1 || idx >= nInUse || nblock >= maxBlockBytes) {
+        throw new Error('BZip2 MTF symbol or block overflow');
+      }
+      const mtfVal = mtf[idx];
+      for (let k = idx; k > 0; k--) {
+        mtf[k] = mtf[k - 1];
+      }
+      mtf[0] = mtfVal;
+      const uc = seqToUnseq[mtfVal];
+      unzftab[uc]++;
+      tt[nblock++] = uc;
+      nextSym = nextSymbol();
+    }
+  }
+
+  return { nblock, unzftab };
+}
+
+function buildInverseBwtVector(
+  tt: Uint32Array,
+  cftab: Int32Array,
+  unzftab: Int32Array,
+  nblock: number,
+): void {
+  cftab[0] = 0;
+  for (let i = 1; i <= 256; i++) {
+    cftab[i] = cftab[i - 1] + unzftab[i - 1];
+  }
+  if (cftab[256] !== nblock) {
+    throw new Error('Corrupt bzip2 frequency table');
+  }
+  for (let i = 0; i < nblock; i++) {
+    const uc = tt[i] & 0xff;
+    tt[cftab[uc]] |= i << 8;
+    cftab[uc]++;
+  }
+}
+
+function emitRle1BlockOutput(
+  tt: Uint32Array,
+  origPtr: number,
+  nblock: number,
+  randomized: boolean,
+  totalOutBytes: number,
+  safeMaxOutput: number,
+): Uint8Array {
+  let outCap = Math.min(safeMaxOutput - totalOutBytes, Math.max(nblock + 1024, 4096));
+  if (outCap < 1) {
+    throw new Error('BZip2 output exceeds safety limit');
+  }
+  let outBuf = new Uint8Array(outCap);
+  let outLen = 0;
+
+  const pushByte = (b: number) => {
+    if (totalOutBytes + outLen >= safeMaxOutput) {
+      throw new Error('BZip2 output exceeds safety limit');
+    }
+    if (outLen >= outCap) {
+      const nextCap = Math.min(safeMaxOutput - totalOutBytes, outCap * 2);
+      const next = new Uint8Array(nextCap);
+      next.set(outBuf);
+      outBuf = next;
+      outCap = nextCap;
+    }
+    outBuf[outLen++] = b;
+  };
+
+  let tPos = tt[origPtr];
+  let rNToGo = 0;
+  let rTPos = 0;
+  let remaining = nblock;
+  let prevByte = -1;
+  let runCount = 0;
+
+  while (remaining > 0) {
+    tPos = tt[tPos >>> 8];
+    let b = tPos & 0xff;
+    if (randomized) {
+      if (rNToGo === 0) {
+        rNToGo = RNUMS[rTPos];
+        rTPos = (rTPos + 1) & 511;
+      }
+      rNToGo--;
+      if (rNToGo === 1) b ^= 1;
+    }
+    remaining--;
+
+    if (runCount === 4) {
+      for (let r = 0; r < b; r++) pushByte(prevByte);
+      runCount = 0;
+      prevByte = -1;
+    } else {
+      pushByte(b);
+      if (b === prevByte) {
+        runCount++;
+      } else {
+        prevByte = b;
+        runCount = 1;
+      }
+    }
+  }
+
+  return outBuf.subarray(0, outLen);
+}
+
+function decompressNextBlock(
+  reader: BitReader,
+  tt: Uint32Array,
+  cftab: Int32Array,
+  maxBlockBytes: number,
+  totalOutBytes: number,
+  safeMaxOutput: number,
+): Uint8Array | null {
+  const hi = reader.readBits(24);
+  const lo = reader.readBits(24);
+
+  if (hi === 0x177245 && lo === 0x385090) {
+    reader.readBits(16);
+    reader.readBits(16);
+    return null;
+  }
+  if (hi !== 0x314159 || lo !== 0x265359) {
+    throw new Error(`Invalid bzip2 block magic: 0x${hi.toString(16)}${lo.toString(16)}`);
+  }
+
+  reader.readBits(16);
+  reader.readBits(16);
+
+  const randomized = reader.readBit() === 1;
+  const origPtr = reader.readBits(24);
+  const { seqToUnseq, nInUse } = readInUseSymbols(reader);
+
+  const alphaSize = nInUse + 2;
+  const nGroups = reader.readBits(3);
+  if (nGroups < 2 || nGroups > 6) {
+    throw new Error(`Invalid bzip2 Huffman group count: ${nGroups}`);
+  }
+  const nSelectors = reader.readBits(15);
+  if (nSelectors < 1 || nSelectors > MAX_BZIP2_SELECTORS) {
+    throw new Error(`Invalid bzip2 selector count: ${nSelectors}`);
+  }
+
+  const selector = readSelectorTable(reader, nGroups, nSelectors);
+  const tables = readHuffmanTables(reader, nGroups, alphaSize);
+  const { nblock, unzftab } = decodeMtfRle2Block(
+    reader,
+    tt,
+    nInUse,
+    seqToUnseq,
+    selector,
+    tables,
+    maxBlockBytes,
+  );
+
+  if (origPtr < 0 || origPtr >= nblock) {
+    throw new Error('Corrupt bzip2 origPtr');
+  }
+
+  buildInverseBwtVector(tt, cftab, unzftab, nblock);
+  return emitRle1BlockOutput(tt, origPtr, nblock, randomized, totalOutBytes, safeMaxOutput);
+}
+
 export function decompressBzip2(
   input: Uint8Array,
   maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES,
@@ -148,275 +460,21 @@ export function decompressBzip2(
   const chunks: Uint8Array[] = [];
   let totalOutBytes = 0;
 
-  // Reusable per-stream buffers
   const tt = new Uint32Array(maxBlockBytes);
   const cftab = new Int32Array(257);
 
   while (true) {
-    // Read 48-bit block/end magic
-    const hi = reader.readBits(24);
-    const lo = reader.readBits(24);
-
-    // End of stream magic: 0x177245385090
-    if (hi === 0x177245 && lo === 0x385090) {
-      // Skip 32-bit combined CRC
-      reader.readBits(16);
-      reader.readBits(16);
-      break;
-    }
-
-    // Block header magic: 0x314159265359 (pi)
-    if (hi !== 0x314159 || lo !== 0x265359) {
-      throw new Error(`Invalid bzip2 block magic: 0x${hi.toString(16)}${lo.toString(16)}`);
-    }
-
-    // Skip 32-bit block CRC
-    reader.readBits(16);
-    reader.readBits(16);
-
-    const randomized = reader.readBit() === 1;
-    const origPtr = reader.readBits(24);
-
-    // Read symbol bitmap (16 groups of 16)
-    const inUse16 = reader.readBits(16);
-    const seqToUnseq = new Uint8Array(256);
-    let nInUse = 0;
-    for (let i = 0; i < 16; i++) {
-      if ((inUse16 & (1 << (15 - i))) !== 0) {
-        const sub = reader.readBits(16);
-        for (let j = 0; j < 16; j++) {
-          if ((sub & (1 << (15 - j))) !== 0) {
-            seqToUnseq[nInUse++] = i * 16 + j;
-          }
-        }
-      }
-    }
-
-    if (nInUse < 1 || nInUse > 256) {
-      throw new Error(`Invalid bzip2 symbol count: ${nInUse}`);
-    }
-
-    const alphaSize = nInUse + 2;
-    const eob = nInUse + 1;
-    const nGroups = reader.readBits(3);
-    if (nGroups < 2 || nGroups > 6) {
-      throw new Error(`Invalid bzip2 Huffman group count: ${nGroups}`);
-    }
-    const nSelectors = reader.readBits(15);
-    if (nSelectors < 1 || nSelectors > MAX_BZIP2_SELECTORS) {
-      throw new Error(`Invalid bzip2 selector count: ${nSelectors}`);
-    }
-
-    // Selector MTF values
-    const selectorMtf = new Uint8Array(nSelectors);
-    for (let i = 0; i < nSelectors; i++) {
-      let j = 0;
-      while (reader.readBit() === 1) {
-        j++;
-        if (j >= nGroups) {
-          throw new Error('Invalid bzip2 selector MTF index');
-        }
-      }
-      selectorMtf[i] = j;
-    }
-
-    // Undo MTF for selectors
-    const pos = new Uint8Array(nGroups);
-    for (let v = 0; v < nGroups; v++) pos[v] = v;
-    const selector = new Uint8Array(nSelectors);
-    for (let i = 0; i < nSelectors; i++) {
-      let v = selectorMtf[i];
-      const tmp = pos[v];
-      while (v > 0) {
-        pos[v] = pos[v - 1];
-        v--;
-      }
-      pos[0] = tmp;
-      selector[i] = tmp;
-    }
-
-    // Read Huffman code lengths for each group
-    const tables: HuffmanTable[] = [];
-    for (let t = 0; t < nGroups; t++) {
-      const len = new Uint8Array(alphaSize);
-      let curr = reader.readBits(5);
-      if (curr < 1 || curr > 20) {
-        throw new Error(`Invalid bzip2 initial Huffman length: ${curr}`);
-      }
-      for (let i = 0; i < alphaSize; i++) {
-        while (reader.readBit() === 1) {
-          curr += reader.readBit() === 0 ? 1 : -1;
-          if (curr < 1 || curr > 20) {
-            throw new Error(`Invalid bzip2 Huffman length delta: ${curr}`);
-          }
-        }
-        len[i] = curr;
-      }
-      tables.push(buildHuffmanTable(len, alphaSize));
-    }
-
-    // Decode MTF + RLE2 symbols into BWT block
-    const mtf = new Uint8Array(256);
-    for (let i = 0; i < 256; i++) mtf[i] = i;
-
-    const unzftab = new Int32Array(256);
-    let groupNo = -1;
-    let groupPos = 0;
-    let curTable = tables[0];
-
-    const decodeSymbol = (): number => {
-      if (groupPos === 0) {
-        groupNo++;
-        if (groupNo >= nSelectors) {
-          throw new Error('Exceeded bzip2 selector count');
-        }
-        groupPos = 50;
-        curTable = tables[selector[groupNo]];
-      }
-      groupPos--;
-      let zn = curTable.minLen;
-      let zvec = reader.readBits(zn);
-      while (zvec > curTable.limit[zn]) {
-        zn++;
-        if (zn > curTable.maxLen) {
-          throw new Error('Invalid bzip2 Huffman codeword');
-        }
-        zvec = (zvec << 1) | reader.readBit();
-      }
-      const permIdx = zvec - curTable.base[zn];
-      if (permIdx < 0 || permIdx >= curTable.perm.length) {
-        throw new Error('Out-of-range bzip2 Huffman symbol');
-      }
-      return curTable.perm[permIdx];
-    };
-
-    let nblock = 0;
-    let nextSym = decodeSymbol();
-
-    while (nextSym !== eob) {
-      if (nextSym === 0 || nextSym === 1) {
-        // RUNA (0) / RUNB (1) bijective base-2 run length
-        let runLen = 0;
-        let power = 1;
-        while (nextSym === 0 || nextSym === 1) {
-          const add = (nextSym + 1) * power;
-          if (!Number.isFinite(add) || runLen + add > maxBlockBytes - nblock) {
-            throw new Error('BZip2 RLE2 run exceeds block capacity');
-          }
-          runLen += add;
-          power *= 2;
-          nextSym = decodeSymbol();
-        }
-        const uc = seqToUnseq[mtf[0]];
-        unzftab[uc] += runLen;
-        while (runLen-- > 0) {
-          tt[nblock++] = uc;
-        }
-      } else {
-        const idx = nextSym - 1;
-        if (idx < 1 || idx >= nInUse || nblock >= maxBlockBytes) {
-          throw new Error('BZip2 MTF symbol or block overflow');
-        }
-        const mtfVal = mtf[idx];
-        // Move to front
-        for (let k = idx; k > 0; k--) {
-          mtf[k] = mtf[k - 1];
-        }
-        mtf[0] = mtfVal;
-        const uc = seqToUnseq[mtfVal];
-        unzftab[uc]++;
-        tt[nblock++] = uc;
-        nextSym = decodeSymbol();
-      }
-    }
-
-    if (origPtr < 0 || origPtr >= nblock) {
-      throw new Error('Corrupt bzip2 origPtr');
-    }
-
-    // Build cumulative frequency table & inverse BWT link vector
-    cftab[0] = 0;
-    for (let i = 1; i <= 256; i++) {
-      cftab[i] = cftab[i - 1] + unzftab[i - 1];
-    }
-    if (cftab[256] !== nblock) {
-      throw new Error('Corrupt bzip2 frequency table');
-    }
-
-    for (let i = 0; i < nblock; i++) {
-      const uc = tt[i] & 0xff;
-      tt[cftab[uc]] |= i << 8;
-      cftab[uc]++;
-    }
-
-    // Walk inverse BWT + undo RLE1 (runs of 4 identical bytes followed by count byte)
-    let outCap = Math.min(safeMaxOutput - totalOutBytes, Math.max(nblock + 1024, 4096));
-    if (outCap < 1) {
-      throw new Error('BZip2 output exceeds safety limit');
-    }
-    let outBuf = new Uint8Array(outCap);
-    let outLen = 0;
-
-    const pushByte = (b: number) => {
-      if (totalOutBytes + outLen >= safeMaxOutput) {
-        throw new Error('BZip2 output exceeds safety limit');
-      }
-      if (outLen >= outCap) {
-        const nextCap = Math.min(safeMaxOutput - totalOutBytes, outCap * 2);
-        const next = new Uint8Array(nextCap);
-        next.set(outBuf);
-        outBuf = next;
-        outCap = nextCap;
-      }
-      outBuf[outLen++] = b;
-    };
-
-    let tPos = tt[origPtr];
-    let rNToGo = 0;
-    let rTPos = 0;
-
-    const nextBwtByte = (): number => {
-      tPos = tt[tPos >>> 8];
-      let b = tPos & 0xff;
-      if (randomized) {
-        if (rNToGo === 0) {
-          rNToGo = RNUMS[rTPos];
-          rTPos = (rTPos + 1) & 511;
-        }
-        rNToGo--;
-        if (rNToGo === 1) b ^= 1;
-      }
-      return b;
-    };
-
-    let remaining = nblock;
-    let prevByte = -1;
-    let runCount = 0;
-
-    while (remaining > 0) {
-      const b = nextBwtByte();
-      remaining--;
-
-      if (runCount === 4) {
-        // b is repeat count (0..255) of prevByte
-        for (let r = 0; r < b; r++) {
-          pushByte(prevByte);
-        }
-        runCount = 0;
-        prevByte = -1;
-      } else {
-        pushByte(b);
-        if (b === prevByte) {
-          runCount++;
-        } else {
-          prevByte = b;
-          runCount = 1;
-        }
-      }
-    }
-
-    chunks.push(outBuf.subarray(0, outLen));
-    totalOutBytes += outLen;
+    const chunk = decompressNextBlock(
+      reader,
+      tt,
+      cftab,
+      maxBlockBytes,
+      totalOutBytes,
+      safeMaxOutput,
+    );
+    if (!chunk) break;
+    chunks.push(chunk);
+    totalOutBytes += chunk.length;
   }
 
   if (chunks.length === 1) return chunks[0];

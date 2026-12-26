@@ -1,7 +1,7 @@
 import { sampleSteeringVectorAt, type SteeringVector } from './steeringFlow';
 import { destinationPoint } from './stormTracks';
 import { sampleCompositeAt, sampleLiveFieldFineAt, type FineRadarSample } from './tileHarmonizer';
-import type { PointWeather, PrecipType, TimelineFrame } from '../types/radar';
+import type { Minutely15Point, PointWeather, PrecipType, TimelineFrame } from '../types/radar';
 
 export interface PrecipEtaBar {
   offsetMin: number;
@@ -85,6 +85,42 @@ function precipMm15ToLevel01(mm15: number, snowCm15: number): number {
   return Math.max(0.14, Math.min(1, Math.sqrt(effective / 2.2)));
 }
 
+function sampleCrossTrackRaySlot(
+  cLat: number,
+  cLon: number,
+  offsetMin: number,
+  perpLeft: number,
+  perpRight: number,
+  mapZoom: number,
+  winterPrecip: boolean,
+  sampleFn: (lat: number, lon: number, zoom: number, winterPrecip?: boolean) => FineRadarSample,
+): { covered: boolean; bestDbz: number; bestType: PrecipType } {
+  const center = sampleFn(cLat, cLon, mapZoom, winterPrecip);
+  let covered = center.covered;
+  let bestDbz = center.dbz;
+  let bestType = center.precipType;
+
+  // For lead times > 0, check ±1.5..4 km cross-track so narrow squall bands aren't missed
+  if (offsetMin > 0) {
+    const spreadKm = Math.min(4.0, 1.5 + offsetMin * 0.045);
+    const [lLon, lLat] = destinationPoint(cLat, cLon, perpLeft, spreadKm);
+    const [rLon, rLat] = destinationPoint(cLat, cLon, perpRight, spreadKm);
+    const left = sampleFn(lLat, lLon, mapZoom, winterPrecip);
+    const right = sampleFn(rLat, rLon, mapZoom, winterPrecip);
+    covered = covered || left.covered || right.covered;
+    if (left.dbz > bestDbz) {
+      bestDbz = left.dbz;
+      bestType = left.precipType;
+    }
+    if (right.dbz > bestDbz) {
+      bestDbz = right.dbz;
+      bestType = right.precipType;
+    }
+  }
+
+  return { covered, bestDbz, bestType };
+}
+
 /**
  * Marches a 1D upwind ray across 0..60 min in 5-minute steps through already-cached
  * high-resolution live radar tiles along the physical storm steering vector
@@ -123,28 +159,16 @@ function traceUpwindRadarRay(
     const [cLon, cLat] =
       distKm > 0.05 ? destinationPoint(lat, lon, steering.fromDeg, distKm) : [lon, lat];
 
-    const center = sampleFn(cLat, cLon, mapZoom, winterPrecip);
-    let covered = center.covered;
-    let bestDbz = center.dbz;
-    let bestType = center.precipType;
-
-    // For lead times > 0, check ±1.5..4 km cross-track so narrow squall bands aren't missed
-    if (i > 0) {
-      const spreadKm = Math.min(4.0, 1.5 + offsetMin * 0.045);
-      const [lLon, lLat] = destinationPoint(cLat, cLon, perpLeft, spreadKm);
-      const [rLon, rLat] = destinationPoint(cLat, cLon, perpRight, spreadKm);
-      const left = sampleFn(lLat, lLon, mapZoom, winterPrecip);
-      const right = sampleFn(rLat, rLon, mapZoom, winterPrecip);
-      covered = covered || left.covered || right.covered;
-      if (left.dbz > bestDbz) {
-        bestDbz = left.dbz;
-        bestType = left.precipType;
-      }
-      if (right.dbz > bestDbz) {
-        bestDbz = right.dbz;
-        bestType = right.precipType;
-      }
-    }
+    const { covered, bestDbz, bestType } = sampleCrossTrackRaySlot(
+      cLat,
+      cLon,
+      offsetMin,
+      perpLeft,
+      perpRight,
+      mapZoom,
+      winterPrecip,
+      sampleFn,
+    );
 
     if (covered) anyCovered = true;
     const cleanDbz = bestDbz >= RAY_MIN_DBZ ? bestDbz : 0;
@@ -158,6 +182,481 @@ function traceUpwindRadarRay(
   }
 
   return anyCovered ? slots : null;
+}
+
+interface RadarSlotHit {
+  dbz: number;
+  precipType: PrecipType;
+  kind: string;
+}
+
+function resolveSteeringVector(
+  weather: PointWeather,
+  hasValidCoord: boolean,
+  options?: PrecipEtaOptions,
+): SteeringVector | null {
+  if (options?.steeringOverride !== undefined) {
+    return options.steeringOverride;
+  }
+  if (!hasValidCoord) return null;
+  const fallbackPointWind =
+    weather.steeringWindKmh != null && weather.steeringWindFromDeg != null
+      ? {
+          speedKmh: weather.steeringWindKmh,
+          fromDeg: weather.steeringWindFromDeg,
+        }
+      : null;
+  return sampleSteeringVectorAt(weather.lat, weather.lon, {
+    hourFloat: 0,
+    fallbackPointWind,
+  });
+}
+
+function buildRadarSlotMap(
+  weather: PointWeather,
+  frames: TimelineFrame[],
+  mapZoom: number,
+  winterPrecip: boolean,
+  hasValidCoord: boolean,
+  sampleFine: (lat: number, lon: number, zoom: number, winterPrecip?: boolean) => FineRadarSample,
+  slots: number,
+): Map<number, RadarSlotHit> {
+  const radarBySlot = new Map<number, RadarSlotHit>();
+  if (!hasValidCoord) return radarBySlot;
+
+  const liveFine0 = sampleFine(weather.lat, weather.lon, mapZoom, winterPrecip);
+  if (liveFine0.covered && Number.isFinite(liveFine0.dbz) && liveFine0.dbz >= RAY_MIN_DBZ) {
+    radarBySlot.set(0, { dbz: liveFine0.dbz, precipType: liveFine0.precipType, kind: 'live' });
+  } else {
+    const liveSample = sampleCompositeAt(weather.lat, weather.lon, mapZoom, '', winterPrecip);
+    if (liveSample) {
+      radarBySlot.set(0, { ...liveSample, kind: 'live' });
+    }
+  }
+
+  for (const f of frames) {
+    if (
+      f.kind === 'observed' ||
+      typeof f.forecastMinutes !== 'number' ||
+      !Number.isFinite(f.forecastMinutes) ||
+      f.forecastMinutes <= 0
+    ) {
+      continue;
+    }
+    const slotIdx = Math.round(f.forecastMinutes / 15);
+    if (slotIdx < 1 || slotIdx >= slots) continue;
+    const sample = sampleCompositeAt(weather.lat, weather.lon, mapZoom, f.isoTime, winterPrecip);
+    if (sample) {
+      radarBySlot.set(slotIdx, { ...sample, kind: f.kind });
+    }
+  }
+
+  return radarBySlot;
+}
+
+function aggregateUpwindRaySlot(
+  upwindRay: FineRaySlot[] | null,
+  slotIdx: number,
+  fallbackType: PrecipType,
+): { rayMaxLevel: number; rayType: PrecipType; rayCoveredAll: boolean } {
+  if (!upwindRay || slotIdx > 4) {
+    return { rayMaxLevel: 0, rayType: fallbackType, rayCoveredAll: false };
+  }
+  const s0 = slotIdx === 0 ? 0 : (slotIdx - 1) * 3 + 1;
+  const sEnd = slotIdx === 0 ? 0 : Math.min(upwindRay.length - 1, s0 + 2);
+  let rayMaxLevel = 0;
+  let rayType = fallbackType;
+  let rayCoveredAll = true;
+  for (let s = s0; s <= sEnd; s++) {
+    const rs = upwindRay[s];
+    if (!rs.covered) rayCoveredAll = false;
+    if (rs.level01 > rayMaxLevel) {
+      rayMaxLevel = rs.level01;
+      rayType = rs.precipType;
+    }
+  }
+  return { rayMaxLevel, rayType, rayCoveredAll };
+}
+
+function computeSlotEntry(
+  i: number,
+  m: Minutely15Point | undefined,
+  upwindRay: FineRaySlot[] | null,
+  rHit: RadarSlotHit | undefined,
+  currentPrecipMm: number,
+  currentWeatherCode: number,
+  winterPrecip: boolean,
+): {
+  active: boolean;
+  level: number;
+  precipType: PrecipType;
+  fromRadar: boolean;
+  usedRadarFlow: boolean;
+  usedUpwindRay: boolean;
+} {
+  const mPrecip = m && Number.isFinite(m.precipMm) ? m.precipMm : 0;
+  const mSnow = m && Number.isFinite(m.snowCm) ? m.snowCm : 0;
+  const mRain = m && Number.isFinite(m.rainMm) ? m.rainMm : 0;
+  const mCode =
+    m && Number.isFinite(m.weatherCode) ? m.weatherCode : i === 0 ? currentWeatherCode : 0;
+
+  const mLevel = precipMm15ToLevel01(mPrecip, mSnow);
+  const mType = precipTypeFromWmo(mCode, mSnow, mRain);
+
+  const { rayMaxLevel, rayType, rayCoveredAll } = aggregateUpwindRaySlot(upwindRay, i, mType);
+  const usedUpwindRay = rayMaxLevel > 0 && i > 0;
+  const rLevel = rHit ? dbzToLevel01(rHit.dbz) : 0;
+  const bestRadarLevel = Math.max(rayMaxLevel, rLevel);
+  const bestRadarType =
+    rayMaxLevel >= rLevel && rayMaxLevel > 0 ? rayType : (rHit?.precipType ?? mType);
+
+  if (bestRadarLevel > 0) {
+    return {
+      active: true,
+      level: Math.max(bestRadarLevel, mLevel),
+      precipType: winterPrecip ? bestRadarType : mType,
+      fromRadar: true,
+      usedRadarFlow: i > 0 && rLevel > 0,
+      usedUpwindRay,
+    };
+  }
+  if (mLevel > 0) {
+    const suppressGhostDrizzle =
+      rayCoveredAll && i === 0 && currentPrecipMm < 0.05 && mLevel < 0.25;
+    return {
+      active: !suppressGhostDrizzle,
+      level: suppressGhostDrizzle ? 0 : mLevel,
+      precipType: mType,
+      fromRadar: false,
+      usedRadarFlow: false,
+      usedUpwindRay,
+    };
+  }
+  if (i === 0 && currentPrecipMm > 0.05) {
+    return {
+      active: true,
+      level: precipMm15ToLevel01(currentPrecipMm * 0.25, 0),
+      precipType: precipTypeFromWmo(currentWeatherCode, 0, currentPrecipMm),
+      fromRadar: false,
+      usedRadarFlow: false,
+      usedUpwindRay,
+    };
+  }
+  return {
+    active: false,
+    level: 0,
+    precipType: 'rain',
+    fromRadar: false,
+    usedRadarFlow: false,
+    usedUpwindRay,
+  };
+}
+
+function applyMinutelyAndRadarSlots(
+  slots: number,
+  minutely: PointWeather['minutely15'],
+  upwindRay: FineRaySlot[] | null,
+  radarBySlot: Map<number, RadarSlotHit>,
+  currentPrecipMm: number,
+  currentWeatherCode: number,
+  winterPrecip: boolean,
+): {
+  activeFlags: boolean[];
+  levels: number[];
+  types: PrecipType[];
+  fromRadar: boolean[];
+  usedRadarFlow: boolean;
+  usedUpwindRay: boolean;
+} {
+  const activeFlags = new Array<boolean>(slots).fill(false);
+  const levels = new Array<number>(slots).fill(0);
+  const types = new Array<PrecipType>(slots).fill('rain');
+  const fromRadar = new Array<boolean>(slots).fill(false);
+  let usedRadarFlow = false;
+  let usedUpwindRay = false;
+  const minutelyList = Array.isArray(minutely) ? minutely : [];
+
+  for (let i = 0; i < slots; i++) {
+    const entry = computeSlotEntry(
+      i,
+      minutelyList[i],
+      upwindRay,
+      radarBySlot.get(i),
+      currentPrecipMm,
+      currentWeatherCode,
+      winterPrecip,
+    );
+    activeFlags[i] = entry.active;
+    levels[i] = entry.level;
+    types[i] = entry.precipType;
+    fromRadar[i] = entry.fromRadar;
+    if (entry.usedRadarFlow) usedRadarFlow = true;
+    if (entry.usedUpwindRay) usedUpwindRay = true;
+  }
+
+  return { activeFlags, levels, types, fromRadar, usedRadarFlow, usedUpwindRay };
+}
+
+function applyHourlyFallback(
+  hourlyList: PointWeather['hourly'],
+  slots: number,
+  activeFlags: boolean[],
+  levels: number[],
+): void {
+  const list = Array.isArray(hourlyList) ? hourlyList : [];
+  for (let h = 0; h < Math.min(6, list.length); h++) {
+    const hr = list[h];
+    const hrPrecip = hr && Number.isFinite(hr.precipMm) ? hr.precipMm : 0;
+    const hrProb = hr && Number.isFinite(hr.precipProb) ? hr.precipProb : 0;
+    if (hrPrecip <= 0.1 && hrProb < 65) continue;
+
+    const lvl = hrPrecip > 0.1 ? precipMm15ToLevel01(hrPrecip * 0.25, 0) : 0.22;
+    for (let q = 0; q < 4; q++) {
+      const idx = h * 4 + q;
+      if (idx < slots && !activeFlags[idx]) {
+        levels[idx] = lvl;
+        activeFlags[idx] = true;
+      }
+    }
+  }
+}
+
+function buildEtaBars(levels: number[], types: PrecipType[], fromRadar: boolean[]): PrecipEtaBar[] {
+  const bars: PrecipEtaBar[] = [];
+  for (let i = 0; i < 8; i++) {
+    const mins = i * 15;
+    bars.push({
+      offsetMin: mins,
+      label:
+        mins === 0 ? 'Now' : mins === 30 ? '30m' : mins === 60 ? '1h' : mins === 90 ? '90m' : '',
+      level01: levels[i],
+      precipType: types[i],
+      fromRadar: fromRadar[i],
+    });
+  }
+  return bars;
+}
+
+interface UpwindTimingResult {
+  fineEndMin: number | null;
+  fineStartMin: number | null;
+  fineStartDurMin: number | null;
+  fineStartType: PrecipType | null;
+  fineStartHeavy: boolean;
+  usedRay: boolean;
+}
+
+const EMPTY_UPWIND_TIMING: UpwindTimingResult = {
+  fineEndMin: null,
+  fineStartMin: null,
+  fineStartDurMin: null,
+  fineStartType: null,
+  fineStartHeavy: false,
+  usedRay: false,
+};
+
+function findUpwindClearBreakMin(upwindRay: FineRaySlot[]): number | null {
+  for (let i = 1; i < upwindRay.length - 1; i++) {
+    const cur = upwindRay[i];
+    const next = upwindRay[i + 1];
+    if (cur.covered && next.covered && cur.dbz === 0 && next.dbz === 0) {
+      return cur.offsetMin;
+    }
+  }
+  return null;
+}
+
+function findUpwindIncomingStart(
+  upwindRay: FineRaySlot[],
+  types: PrecipType[],
+  currentTempC: number,
+  winterPrecip: boolean,
+): UpwindTimingResult {
+  for (let i = 1; i < upwindRay.length; i++) {
+    const cur = upwindRay[i];
+    const next = upwindRay[i + 1];
+    const confirmed =
+      cur.dbz >= RAY_SOLID_DBZ ||
+      (cur.dbz >= RAY_MIN_DBZ && next !== undefined && next.dbz >= RAY_MIN_DBZ);
+    if (!confirmed) continue;
+
+    const bucketIdx = Math.min(4, Math.ceil(i / 3));
+    const fallbackType: PrecipType =
+      types[bucketIdx] !== 'rain' ? types[bucketIdx] : currentTempC <= 0.5 ? 'snow' : 'rain';
+    let peakDbz = cur.dbz;
+    let count = 0;
+    for (let j = i; j < upwindRay.length && upwindRay[j].dbz >= RAY_MIN_DBZ; j++) {
+      count++;
+      if (upwindRay[j].dbz > peakDbz) peakDbz = upwindRay[j].dbz;
+    }
+    return {
+      fineEndMin: null,
+      fineStartMin: cur.offsetMin,
+      fineStartDurMin: Math.max(10, count * RAY_STEP_MIN),
+      fineStartType: winterPrecip ? cur.precipType : fallbackType,
+      fineStartHeavy: peakDbz >= 40,
+      usedRay: true,
+    };
+  }
+  return EMPTY_UPWIND_TIMING;
+}
+
+function detectUpwindOnsetOrEnd(
+  upwindRay: FineRaySlot[] | null,
+  activeFlags: boolean[],
+  types: PrecipType[],
+  currentTempC: number,
+  winterPrecip: boolean,
+): UpwindTimingResult {
+  if (!upwindRay) return EMPTY_UPWIND_TIMING;
+
+  if (activeFlags[0] && upwindRay[0].dbz >= RAY_MIN_DBZ) {
+    const fineEndMin = findUpwindClearBreakMin(upwindRay);
+    return fineEndMin !== null
+      ? { ...EMPTY_UPWIND_TIMING, fineEndMin, usedRay: true }
+      : EMPTY_UPWIND_TIMING;
+  }
+
+  if (!activeFlags[0]) {
+    return findUpwindIncomingStart(upwindRay, types, currentTempC, winterPrecip);
+  }
+
+  return EMPTY_UPWIND_TIMING;
+}
+
+function findNextActiveSlotMin(
+  activeFlags: boolean[],
+  startSlot: number,
+  slots: number,
+): number | null {
+  for (let j = Math.max(1, startSlot); j < slots; j++) {
+    if (activeFlags[j]) return j * 15;
+  }
+  return null;
+}
+
+function buildActivePrecipSummary(
+  slots: number,
+  activeFlags: boolean[],
+  levels: number[],
+  types: PrecipType[],
+  fineEndMin: number | null,
+  sourceLabel: string,
+  bars: PrecipEtaBar[],
+): PrecipEtaSummary {
+  const nowType = types[0];
+  const isHeavy = levels[0] >= 0.62;
+  const prefix = isHeavy
+    ? `Heavy ${precipTypeWord(nowType, false)}`
+    : precipTypeWord(nowType, true);
+
+  let resolvedEndMin = fineEndMin;
+  if (resolvedEndMin === null) {
+    for (let i = 1; i < slots; i++) {
+      if (!activeFlags[i] && (i + 1 >= slots || !activeFlags[i + 1])) {
+        resolvedEndMin = i * 15;
+        break;
+      }
+    }
+  }
+
+  if (resolvedEndMin !== null) {
+    const resumeMin = findNextActiveSlotMin(
+      activeFlags,
+      Math.ceil((resolvedEndMin + 20) / 15),
+      slots,
+    );
+    const subline =
+      resumeMin !== null
+        ? `Dry break near ${formatClockFromOffset(resolvedEndMin)} · another wave ~${formatClockFromOffset(resumeMin)}`
+        : `Expected to taper off around ${formatClockFromOffset(resolvedEndMin)}`;
+    return {
+      status: 'active',
+      headline: `${prefix} ending in ~${formatDurationShort(resolvedEndMin)}`,
+      subline,
+      precipType: nowType,
+      sourceLabel,
+      bars,
+    };
+  }
+
+  return {
+    status: 'active',
+    headline: `${prefix} continuing for 6+ hrs`,
+    subline: 'Steady precipitation expected through the next 6 hours',
+    precipType: nowType,
+    sourceLabel,
+    bars,
+  };
+}
+
+function buildIncomingPrecipSummary(
+  slots: number,
+  activeFlags: boolean[],
+  types: PrecipType[],
+  upwindRay: FineRaySlot[] | null,
+  timing: UpwindTimingResult,
+  sourceLabel: string,
+  bars: PrecipEtaBar[],
+): PrecipEtaSummary | null {
+  if (timing.fineStartMin !== null) {
+    const inType = timing.fineStartType ?? 'rain';
+    const word = timing.fineStartHeavy
+      ? `Heavy ${precipTypeWord(inType, false)}`
+      : precipTypeWord(inType, true);
+    const durMins = timing.fineStartDurMin ?? 15;
+    const stillActiveAt60 = upwindRay != null && upwindRay[upwindRay.length - 1].dbz >= RAY_MIN_DBZ;
+    let totalDurMins = durMins;
+    if (stillActiveAt60) {
+      let extraSlots = 0;
+      for (let j = 4; j < slots && activeFlags[j]; j++) extraSlots++;
+      totalDurMins = Math.max(durMins, 60 - timing.fineStartMin + extraSlots * 15);
+    }
+    const subline =
+      totalDurMins >= 240
+        ? `Arriving around ${formatClockFromOffset(timing.fineStartMin)} · lasting several hours`
+        : `Arriving near ${formatClockFromOffset(timing.fineStartMin)} · lasts ~${formatDurationShort(totalDurMins)}`;
+    return {
+      status: 'incoming',
+      headline: `${word} starting in ~${formatDurationShort(timing.fineStartMin)}`,
+      subline,
+      precipType: inType,
+      sourceLabel,
+      bars,
+    };
+  }
+
+  const startMin = findNextActiveSlotMin(activeFlags, 1, slots);
+  if (startMin === null) return null;
+  const startIdx = startMin / 15;
+  const inType = types[startIdx];
+  let durSlots = 0;
+  for (let j = startIdx; j < slots && activeFlags[j]; j++) durSlots++;
+  const durMins = Math.max(15, durSlots * 15);
+  const subline =
+    startIdx + durSlots >= slots
+      ? `Arriving around ${formatClockFromOffset(startMin)} · lasting into evening`
+      : `Arriving near ${formatClockFromOffset(startMin)} · lasts ~${formatDurationShort(durMins)}`;
+  return {
+    status: 'incoming',
+    headline: `${precipTypeWord(inType, true)} starting in ~${formatDurationShort(startMin)}`,
+    subline,
+    precipType: inType,
+    sourceLabel,
+    bars,
+  };
+}
+
+function selectSourceLabel(
+  usedUpwindRay: boolean,
+  steering: SteeringVector | null,
+  usedRadarFlow: boolean,
+  liveFromRadar: boolean,
+): string {
+  if (usedUpwindRay) return `Upwind · ${steering?.sourceLabel ?? 'Radar'}`;
+  if (usedRadarFlow) return 'Radar Flow + 15m HRRR';
+  if (liveFromRadar) return 'Live Radar + 15m';
+  return '15m Forecast';
 }
 
 /**
@@ -175,11 +674,6 @@ export function computePrecipEta(
   options?: PrecipEtaOptions,
 ): PrecipEtaSummary {
   const slots = 24; // 0m .. +345m in 15-min steps (6 hours)
-  const activeFlags = new Array<boolean>(slots).fill(false);
-  const levels = new Array<number>(slots).fill(0);
-  const types = new Array<PrecipType>(slots).fill('rain');
-  const fromRadar = new Array<boolean>(slots).fill(false);
-
   const minutely = Array.isArray(weather.minutely15) ? weather.minutely15 : [];
   const hourlyList = Array.isArray(weather.hourly) ? weather.hourly : [];
   const safeZoom = Number.isFinite(mapZoom) ? mapZoom : 6;
@@ -189,354 +683,78 @@ export function computePrecipEta(
   const currentWeatherCode = Number.isFinite(weather.weatherCode) ? weather.weatherCode : 0;
   const currentTempC = Number.isFinite(weather.temperatureC) ? weather.temperatureC : 10;
 
-  let usedRadarFlow = false;
-  let usedUpwindRay = false;
-
   const sampleFine = options?.sampleLiveFine ?? sampleLiveFieldFineAt;
-  const steering =
-    options?.steeringOverride !== undefined
-      ? options.steeringOverride
-      : hasValidCoord
-        ? sampleSteeringVectorAt(weather.lat, weather.lon, {
-            hourFloat: 0,
-            fallbackPointWind:
-              weather.steeringWindKmh != null && weather.steeringWindFromDeg != null
-                ? {
-                    speedKmh: weather.steeringWindKmh,
-                    fromDeg: weather.steeringWindFromDeg,
-                  }
-                : null,
-          })
-        : null;
-
+  const steering = resolveSteeringVector(weather, hasValidCoord, options);
   const upwindRay = hasValidCoord
     ? traceUpwindRadarRay(weather.lat, weather.lon, safeZoom, winterPrecip, steering, sampleFine)
     : null;
+  const radarBySlot = buildRadarSlotMap(
+    weather,
+    frames,
+    safeZoom,
+    winterPrecip,
+    hasValidCoord,
+    sampleFine,
+    slots,
+  );
 
-  // Map cached radar/nowcast/HRRR frames by nearest 15-minute slot
-  const radarBySlot = new Map<number, { dbz: number; precipType: PrecipType; kind: string }>();
-  if (hasValidCoord) {
-    const liveFine0 = sampleFine(weather.lat, weather.lon, safeZoom, winterPrecip);
-    if (liveFine0.covered && Number.isFinite(liveFine0.dbz) && liveFine0.dbz >= RAY_MIN_DBZ) {
-      radarBySlot.set(0, { dbz: liveFine0.dbz, precipType: liveFine0.precipType, kind: 'live' });
-    } else {
-      const liveSample = sampleCompositeAt(weather.lat, weather.lon, safeZoom, '', winterPrecip);
-      if (liveSample) {
-        radarBySlot.set(0, { ...liveSample, kind: 'live' });
-      }
-    }
-    for (const f of frames) {
-      if (
-        f.kind === 'observed' ||
-        typeof f.forecastMinutes !== 'number' ||
-        !Number.isFinite(f.forecastMinutes) ||
-        f.forecastMinutes <= 0
-      ) {
-        continue;
-      }
-      const slotIdx = Math.round(f.forecastMinutes / 15);
-      if (slotIdx < 1 || slotIdx >= slots) continue;
-      const sample = sampleCompositeAt(weather.lat, weather.lon, safeZoom, f.isoTime, winterPrecip);
-      if (sample) {
-        radarBySlot.set(slotIdx, { ...sample, kind: f.kind });
-      }
-    }
-  }
+  const slotState = applyMinutelyAndRadarSlots(
+    slots,
+    minutely,
+    upwindRay,
+    radarBySlot,
+    currentPrecipMm,
+    currentWeatherCode,
+    winterPrecip,
+  );
 
-  for (let i = 0; i < slots; i++) {
-    const m = minutely[i];
-    const mPrecip = m && Number.isFinite(m.precipMm) ? m.precipMm : 0;
-    const mSnow = m && Number.isFinite(m.snowCm) ? m.snowCm : 0;
-    const mRain = m && Number.isFinite(m.rainMm) ? m.rainMm : 0;
-    const mCode =
-      m && Number.isFinite(m.weatherCode) ? m.weatherCode : i === 0 ? currentWeatherCode : 0;
-
-    const mLevel = precipMm15ToLevel01(mPrecip, mSnow);
-    const mType = precipTypeFromWmo(mCode, mSnow, mRain);
-
-    // Aggregate 5-min upwind ray sub-slots inside each 15-min bucket:
-    // bucket 0 (Now) uses ONLY offset 0m so rain arriving in 5–10m never marks "Now" as wet;
-    // buckets 1..4 (15m..60m) cover (5..15m), (20..30m), (35..45m), (50..60m).
-    let rayMaxLevel = 0;
-    let rayType: PrecipType = mType;
-    let rayCoveredAll = false;
-    if (upwindRay && i <= 4) {
-      const s0 = i === 0 ? 0 : (i - 1) * 3 + 1;
-      const sEnd = i === 0 ? 0 : Math.min(upwindRay.length - 1, s0 + 2);
-      rayCoveredAll = true;
-      for (let s = s0; s <= sEnd; s++) {
-        const rs = upwindRay[s];
-        if (!rs.covered) rayCoveredAll = false;
-        if (rs.level01 > rayMaxLevel) {
-          rayMaxLevel = rs.level01;
-          rayType = rs.precipType;
-        }
-      }
-      if (rayMaxLevel > 0 && i > 0) usedUpwindRay = true;
-    }
-
-    const rHit = radarBySlot.get(i);
-    const rLevel = rHit ? dbzToLevel01(rHit.dbz) : 0;
-    const bestRadarLevel = Math.max(rayMaxLevel, rLevel);
-    const bestRadarType =
-      rayMaxLevel >= rLevel && rayMaxLevel > 0 ? rayType : (rHit?.precipType ?? mType);
-
-    if (bestRadarLevel > 0) {
-      if (i > 0 && rLevel > 0) usedRadarFlow = true;
-      levels[i] = Math.max(bestRadarLevel, mLevel);
-      types[i] = winterPrecip ? bestRadarType : mType;
-      activeFlags[i] = true;
-      fromRadar[i] = true;
-    } else if (mLevel > 0) {
-      // If high-res upwind radar covers this near-term slot completely and sees clear sky,
-      // dampen ghost NWP drizzle slightly in bars while still honoring strong NWP signals
-      if (rayCoveredAll && i === 0 && currentPrecipMm < 0.05 && mLevel < 0.25) {
-        levels[i] = 0;
-      } else {
-        levels[i] = mLevel;
-        types[i] = mType;
-        activeFlags[i] = true;
-      }
-    } else if (i === 0 && currentPrecipMm > 0.05) {
-      levels[0] = precipMm15ToLevel01(currentPrecipMm * 0.25, 0);
-      types[0] = precipTypeFromWmo(currentWeatherCode, 0, currentPrecipMm);
-      activeFlags[0] = true;
-    }
-  }
-
-  // Fallback to hourly precip if minutely_15 was unavailable for an extreme remote coordinate
   if (minutely.length === 0 && hourlyList.length > 0) {
-    for (let h = 0; h < Math.min(6, hourlyList.length); h++) {
-      const hr = hourlyList[h];
-      const hrPrecip = hr && Number.isFinite(hr.precipMm) ? hr.precipMm : 0;
-      const hrProb = hr && Number.isFinite(hr.precipProb) ? hr.precipProb : 0;
-      if (hrPrecip > 0.1 || hrProb >= 65) {
-        const lvl = hrPrecip > 0.1 ? precipMm15ToLevel01(hrPrecip * 0.25, 0) : 0.22;
-        for (let q = 0; q < 4; q++) {
-          const idx = h * 4 + q;
-          if (idx < slots && !activeFlags[idx]) {
-            levels[idx] = lvl;
-            activeFlags[idx] = true;
-          }
-        }
-      }
-    }
+    applyHourlyFallback(hourlyList, slots, slotState.activeFlags, slotState.levels);
   }
 
-  // Build crisp 8-bar 2-hour sparkbar (Now .. +1h45m)
-  const bars: PrecipEtaBar[] = [];
-  for (let i = 0; i < 8; i++) {
-    const mins = i * 15;
-    bars.push({
-      offsetMin: mins,
-      label:
-        mins === 0 ? 'Now' : mins === 30 ? '30m' : mins === 60 ? '1h' : mins === 90 ? '90m' : '',
-      level01: levels[i],
-      precipType: types[i],
-      fromRadar: fromRadar[i],
-    });
-  }
+  const bars = buildEtaBars(slotState.levels, slotState.types, slotState.fromRadar);
+  const timing = detectUpwindOnsetOrEnd(
+    upwindRay,
+    slotState.activeFlags,
+    slotState.types,
+    currentTempC,
+    winterPrecip,
+  );
+  const sourceLabel = selectSourceLabel(
+    slotState.usedUpwindRay || timing.usedRay,
+    steering,
+    slotState.usedRadarFlow,
+    slotState.fromRadar[0],
+  );
 
-  // Check if fine 5-minute upwind ray gives sharper onset / ending timing inside 0..60 min
-  let fineEndMin: number | null = null;
-  let fineStartMin: number | null = null;
-  let fineStartDurMin: number | null = null;
-  let fineStartType: PrecipType | null = null;
-  let fineStartHeavy = false;
-
-  if (upwindRay) {
-    const rayNowWet = upwindRay[0].dbz >= RAY_MIN_DBZ;
-    if (activeFlags[0] && rayNowWet) {
-      // Require 2 consecutive verified-dry 5-min upwind slots (10-min clear break)
-      for (let i = 1; i < upwindRay.length - 1; i++) {
-        if (
-          upwindRay[i].covered &&
-          upwindRay[i + 1].covered &&
-          upwindRay[i].dbz === 0 &&
-          upwindRay[i + 1].dbz === 0
-        ) {
-          fineEndMin = upwindRay[i].offsetMin;
-          usedUpwindRay = true;
-          break;
-        }
-      }
-    } else if (!activeFlags[0]) {
-      // Scan 5..60 min for incoming upwind echo (solid >= 20 dBZ or 2 adjacent >= 14 dBZ slots)
-      for (let i = 1; i < upwindRay.length; i++) {
-        const cur = upwindRay[i];
-        const next = upwindRay[i + 1];
-        const confirmed =
-          cur.dbz >= RAY_SOLID_DBZ ||
-          (cur.dbz >= RAY_MIN_DBZ && Boolean(next && next.dbz >= RAY_MIN_DBZ));
-        if (confirmed) {
-          fineStartMin = cur.offsetMin;
-          const bucketIdx = Math.min(4, Math.ceil(i / 3));
-          const fallbackType: PrecipType =
-            types[bucketIdx] !== 'rain' ? types[bucketIdx] : currentTempC <= 0.5 ? 'snow' : 'rain';
-          fineStartType = winterPrecip ? cur.precipType : fallbackType;
-          let peakDbz = cur.dbz;
-          let count = 0;
-          for (let j = i; j < upwindRay.length && upwindRay[j].dbz >= RAY_MIN_DBZ; j++) {
-            count++;
-            if (upwindRay[j].dbz > peakDbz) peakDbz = upwindRay[j].dbz;
-          }
-          fineStartHeavy = peakDbz >= 40;
-          fineStartDurMin = Math.max(10, count * RAY_STEP_MIN);
-          usedUpwindRay = true;
-          break;
-        }
-      }
-    }
-  }
-
-  const sourceLabel = usedUpwindRay
-    ? `Upwind · ${steering?.sourceLabel ?? 'Radar'}`
-    : usedRadarFlow
-      ? 'Radar Flow + 15m HRRR'
-      : fromRadar[0]
-        ? 'Live Radar + 15m'
-        : '15m Forecast';
-
-  // Case 1: Active precipitation right now
-  if (activeFlags[0]) {
-    const nowType = types[0];
-    const isHeavy = levels[0] >= 0.62;
-    const prefix = isHeavy
-      ? `Heavy ${precipTypeWord(nowType, false)}`
-      : precipTypeWord(nowType, true);
-
-    if (fineEndMin !== null) {
-      // Check if another wave arrives later within 6h
-      let resumeMin: number | null = null;
-      const resumeSlotStart = Math.ceil((fineEndMin + 20) / 15);
-      for (let j = Math.max(1, resumeSlotStart); j < slots; j++) {
-        if (activeFlags[j]) {
-          resumeMin = j * 15;
-          break;
-        }
-      }
-      const subline =
-        resumeMin !== null
-          ? `Dry break near ${formatClockFromOffset(fineEndMin)} · another wave ~${formatClockFromOffset(resumeMin)}`
-          : `Expected to taper off around ${formatClockFromOffset(fineEndMin)}`;
-      return {
-        status: 'active',
-        headline: `${prefix} ending in ~${formatDurationShort(fineEndMin)}`,
-        subline,
-        precipType: nowType,
-        sourceLabel,
-        bars,
-      };
-    }
-
-    // Require 2 consecutive dry 15-min slots (30 min break) to declare precipitation ending
-    let endIdx = -1;
-    for (let i = 1; i < slots; i++) {
-      const nextDry = i + 1 >= slots || !activeFlags[i + 1];
-      if (!activeFlags[i] && nextDry) {
-        endIdx = i;
-        break;
-      }
-    }
-
-    if (endIdx !== -1) {
-      const endMins = endIdx * 15;
-      let resumeIdx = -1;
-      for (let j = endIdx + 2; j < slots; j++) {
-        if (activeFlags[j]) {
-          resumeIdx = j;
-          break;
-        }
-      }
-      const subline =
-        resumeIdx !== -1
-          ? `Dry break near ${formatClockFromOffset(endMins)} · another wave ~${formatClockFromOffset(resumeIdx * 15)}`
-          : `Expected to taper off around ${formatClockFromOffset(endMins)}`;
-      return {
-        status: 'active',
-        headline: `${prefix} ending in ~${formatDurationShort(endMins)}`,
-        subline,
-        precipType: nowType,
-        sourceLabel,
-        bars,
-      };
-    }
-
-    return {
-      status: 'active',
-      headline: `${prefix} continuing for 6+ hrs`,
-      subline: 'Steady precipitation expected through the next 6 hours',
-      precipType: nowType,
+  if (slotState.activeFlags[0]) {
+    return buildActivePrecipSummary(
+      slots,
+      slotState.activeFlags,
+      slotState.levels,
+      slotState.types,
+      timing.fineEndMin,
       sourceLabel,
       bars,
-    };
+    );
   }
 
-  // Case 2: Dry right now — prefer fine 5-min upwind radar arrival if detected inside 60 min
-  if (fineStartMin !== null) {
-    const inType = fineStartType ?? 'rain';
-    const word = fineStartHeavy
-      ? `Heavy ${precipTypeWord(inType, false)}`
-      : precipTypeWord(inType, true);
-    const durMins = fineStartDurMin ?? 15;
-    const stillActiveAt60 = upwindRay != null && upwindRay[upwindRay.length - 1].dbz >= RAY_MIN_DBZ;
-    let totalDurMins = durMins;
-    if (stillActiveAt60) {
-      // Extend duration through 15-min forecast slots past +60 min
-      let extraSlots = 0;
-      for (let j = 4; j < slots && activeFlags[j]; j++) extraSlots++;
-      totalDurMins = Math.max(durMins, 60 - fineStartMin + extraSlots * 15);
-    }
-    const subline =
-      totalDurMins >= 240
-        ? `Arriving around ${formatClockFromOffset(fineStartMin)} · lasting several hours`
-        : `Arriving near ${formatClockFromOffset(fineStartMin)} · lasts ~${formatDurationShort(totalDurMins)}`;
-    return {
-      status: 'incoming',
-      headline: `${word} starting in ~${formatDurationShort(fineStartMin)}`,
-      subline,
-      precipType: inType,
+  return (
+    buildIncomingPrecipSummary(
+      slots,
+      slotState.activeFlags,
+      slotState.types,
+      upwindRay,
+      timing,
       sourceLabel,
       bars,
-    };
-  }
-
-  // Fallback to 15-minute model scan for +15m..+6h incoming precipitation
-  let startIdx = -1;
-  for (let i = 1; i < slots; i++) {
-    if (activeFlags[i]) {
-      startIdx = i;
-      break;
-    }
-  }
-
-  if (startIdx !== -1) {
-    const startMins = startIdx * 15;
-    const inType = types[startIdx];
-    let durSlots = 0;
-    for (let j = startIdx; j < slots && activeFlags[j]; j++) durSlots++;
-    const durMins = Math.max(15, durSlots * 15);
-    const subline =
-      startIdx + durSlots >= slots
-        ? `Arriving around ${formatClockFromOffset(startMins)} · lasting into evening`
-        : `Arriving near ${formatClockFromOffset(startMins)} · lasts ~${formatDurationShort(durMins)}`;
-    return {
-      status: 'incoming',
-      headline: `${precipTypeWord(inType, true)} starting in ~${formatDurationShort(startMins)}`,
-      subline,
-      precipType: inType,
+    ) ?? {
+      status: 'dry',
+      headline: 'Dry for the next 6 hours',
+      subline: 'No measurable precipitation on radar or 15-min forecast',
+      precipType: 'rain',
       sourceLabel,
       bars,
-    };
-  }
-
-  // Case 3: Dry for the next 6 hours
-  return {
-    status: 'dry',
-    headline: 'Dry for the next 6 hours',
-    subline: 'No measurable precipitation on radar or 15-min forecast',
-    precipType: 'rain',
-    sourceLabel,
-    bars,
-  };
+    }
+  );
 }

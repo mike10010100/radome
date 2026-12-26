@@ -44,6 +44,32 @@ export interface PaddedField {
   padPx: number;
 }
 
+function copyNeighborTileRegion(
+  tile: Uint8Array | undefined,
+  minTileLen: number,
+  safeRes: number,
+  safePad: number,
+  size: number,
+  dy: number,
+  dx: number,
+  out: Uint8Array,
+): void {
+  const dstW = dx === 0 ? safeRes : safePad;
+  const dstH = dy === 0 ? safeRes : safePad;
+  if (!tile || tile.length < minTileLen || dstW <= 0 || dstH <= 0) return;
+
+  const dstY0 = dy === -1 ? 0 : dy === 0 ? safePad : safePad + safeRes;
+  const srcY0 = dy === -1 ? safeRes - safePad : 0;
+  const dstX0 = dx === -1 ? 0 : dx === 0 ? safePad : safePad + safeRes;
+  const srcX0 = dx === -1 ? safeRes - safePad : 0;
+
+  for (let row = 0; row < dstH; row++) {
+    const srcOff = (srcY0 + row) * safeRes + srcX0;
+    const dstOff = (dstY0 + row) * size + dstX0;
+    out.set(tile.subarray(srcOff, srcOff + dstW), dstOff);
+  }
+}
+
 /**
  * Stitches a center tile `packedField` (`resPx × resPx`) with a `padPx` border halo copied from
  * its 3×3 neighborhood (`neighbors[dy + 1][dx + 1]` where `(0,0)` is center).
@@ -64,24 +90,17 @@ export function buildPaddedField(
   const minTileLen = safeRes * safeRes;
 
   for (let dy = -1; dy <= 1; dy++) {
-    const dstY0 = dy === -1 ? 0 : dy === 0 ? safePad : safePad + safeRes;
-    const dstH = dy === 0 ? safeRes : safePad;
-    const srcY0 = dy === -1 ? safeRes - safePad : 0;
-
     for (let dx = -1; dx <= 1; dx++) {
-      const dstX0 = dx === -1 ? 0 : dx === 0 ? safePad : safePad + safeRes;
-      const dstW = dx === 0 ? safeRes : safePad;
-      const srcX0 = dx === -1 ? safeRes - safePad : 0;
-
-      const tile = neighbors[(dy + 1) * 3 + (dx + 1)];
-      if (tile && tile.length >= minTileLen && dstW > 0 && dstH > 0) {
-        for (let row = 0; row < dstH; row++) {
-          const srcOff = (srcY0 + row) * safeRes + srcX0;
-          const dstOff = (dstY0 + row) * size + dstX0;
-          out.set(tile.subarray(srcOff, srcOff + dstW), dstOff);
-        }
-      }
-      // Clear-sky or off-world neighbor stays 0 (transparent) so edges never smear rain into clear sky.
+      copyNeighborTileRegion(
+        neighbors[(dy + 1) * 3 + (dx + 1)],
+        minTileLen,
+        safeRes,
+        safePad,
+        size,
+        dy,
+        dx,
+        out,
+      );
     }
   }
 
@@ -91,6 +110,9 @@ export function buildPaddedField(
 const WORK_CENTER = 64;
 const WORK_PAD = 20; // matches PAD_RATIO = 20 / 64 -> zero clipping across all 11x11 ring vertices!
 const WORK_SIZE = WORK_CENTER + WORK_PAD * 2; // 104
+const MAX_SHIFT = 6;
+const BLIND_MAX_SHIFT = 5;
+const HALF_PATCH = 5;
 
 function downsamplePaddedIntensity(padded: PaddedField): Uint8Array {
   const out = new Uint8Array(WORK_SIZE * WORK_SIZE);
@@ -120,6 +142,289 @@ function downsamplePaddedIntensity(padded: PaddedField): Uint8Array {
   return out;
 }
 
+function countActiveWorkPixels(b: Uint8Array): number {
+  let active = 0;
+  for (let i = 0; i < b.length; i++) {
+    if (b[i] > 7) active++;
+  }
+  return active;
+}
+
+function buildPriorDisplacementArrays(prior: OpticalFlowPrior | null | undefined): {
+  priorDxArr: Float32Array;
+  priorDyArr: Float32Array;
+  priorValidMask: Uint8Array;
+} {
+  const ringN = FLOW_RING_VERTS;
+  const priorDxArr = new Float32Array(ringN * ringN);
+  const priorDyArr = new Float32Array(ringN * ringN);
+  const priorValidMask = new Uint8Array(ringN * ringN);
+
+  if (
+    !prior ||
+    (prior.dim !== ringN && prior.dim !== FLOW_VERTS) ||
+    prior.du.length < prior.dim * prior.dim ||
+    prior.dv.length < prior.dim * prior.dim
+  ) {
+    return { priorDxArr, priorDyArr, priorValidMask };
+  }
+
+  for (let ry = 0; ry < ringN; ry++) {
+    const py = prior.dim === ringN ? ry : Math.max(0, Math.min(FLOW_VERTS - 1, ry - 1));
+    for (let rx = 0; rx < ringN; rx++) {
+      const px = prior.dim === ringN ? rx : Math.max(0, Math.min(FLOW_VERTS - 1, rx - 1));
+      const pIdx = py * prior.dim + px;
+      const pu = prior.du[pIdx];
+      const pv = prior.dv[pIdx];
+      if (Number.isFinite(pu) && Number.isFinite(pv)) {
+        const rIdx = ry * ringN + rx;
+        priorDxArr[rIdx] = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, pu * WORK_CENTER));
+        priorDyArr[rIdx] = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, pv * WORK_CENTER));
+        priorValidMask[rIdx] = 1;
+      }
+    }
+  }
+  return { priorDxArr, priorDyArr, priorValidMask };
+}
+
+function evalGlobalShiftScore(a: Uint8Array, b: Uint8Array, dx: number, dy: number): number {
+  let sad = 0;
+  let samples = 0;
+  for (let y = WORK_PAD; y < WORK_PAD + WORK_CENTER; y += 2) {
+    const rA = y * WORK_SIZE;
+    const rB = (y + dy) * WORK_SIZE;
+    for (let x = WORK_PAD; x < WORK_PAD + WORK_CENTER; x += 2) {
+      const va = a[rA + x];
+      const vb = b[rB + x + dx];
+      if (va < 6 && vb < 6) continue;
+      sad += Math.abs(va - vb);
+      samples++;
+    }
+  }
+  if (samples < 8) return Infinity;
+  return sad / samples + (dx * dx + dy * dy) * 0.2;
+}
+
+function findBlindFallbackVelocity(a: Uint8Array, b: Uint8Array): [number, number] {
+  let bestFallback = Infinity;
+  let fallbackDx = 0;
+  let fallbackDy = 0;
+  for (let dy = -BLIND_MAX_SHIFT; dy <= BLIND_MAX_SHIFT; dy++) {
+    for (let dx = -BLIND_MAX_SHIFT; dx <= BLIND_MAX_SHIFT; dx++) {
+      const score = evalGlobalShiftScore(a, b, dx, dy);
+      if (score < bestFallback) {
+        bestFallback = score;
+        fallbackDx = dx;
+        fallbackDy = dy;
+      }
+    }
+  }
+  return [fallbackDx, fallbackDy];
+}
+
+function hasLocalPatchEnergy(a: Uint8Array, b: Uint8Array, cx: number, cy: number): boolean {
+  let energy = 0;
+  for (let py = -HALF_PATCH; py <= HALF_PATCH; py += 2) {
+    const yy = cy + py;
+    if (yy < 0 || yy >= WORK_SIZE) continue;
+    const row = yy * WORK_SIZE;
+    for (let px = -HALF_PATCH; px <= HALF_PATCH; px += 2) {
+      const xx = cx + px;
+      if (xx < 0 || xx >= WORK_SIZE) continue;
+      if (a[row + xx] > 7 || b[row + xx] > 7) energy++;
+    }
+  }
+  return energy >= 4;
+}
+
+function evalPatchSadMean(
+  a: Uint8Array,
+  b: Uint8Array,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+): number {
+  let sad = 0;
+  let cnt = 0;
+  for (let py = -HALF_PATCH; py <= HALF_PATCH; py += 2) {
+    const ay = cy + py;
+    const by = ay + dy;
+    if (ay < 0 || ay >= WORK_SIZE || by < 0 || by >= WORK_SIZE) continue;
+    const rA = ay * WORK_SIZE;
+    const rB = by * WORK_SIZE;
+    for (let px = -HALF_PATCH; px <= HALF_PATCH; px += 2) {
+      const ax = cx + px;
+      const bx = ax + dx;
+      if (ax < 0 || ax >= WORK_SIZE || bx < 0 || bx >= WORK_SIZE) continue;
+      sad += Math.abs(a[rA + ax] - b[rB + bx]);
+      cnt++;
+    }
+  }
+  return cnt < 10 ? Infinity : sad / cnt;
+}
+
+function refineWithSteeringPrior(
+  a: Uint8Array,
+  b: Uint8Array,
+  cx: number,
+  cy: number,
+  pDx: number,
+  pDy: number,
+): [number, number] {
+  const cDx = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, Math.round(pDx)));
+  const cDy = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, Math.round(pDy)));
+  const priorSad = evalPatchSadMean(a, b, cx, cy, cDx, cDy);
+  let bestSad = priorSad;
+  let bestScore = priorSad + ((cDx - pDx) * (cDx - pDx) + (cDy - pDy) * (cDy - pDy)) * 0.45;
+  let coarseDx = cDx;
+  let coarseDy = cDy;
+
+  for (let oy = -2; oy <= 2; oy += 2) {
+    for (let ox = -2; ox <= 2; ox += 2) {
+      if (ox === 0 && oy === 0) continue;
+      const dx = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, cDx + ox));
+      const dy = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, cDy + oy));
+      const sadMean = evalPatchSadMean(a, b, cx, cy, dx, dy);
+      const score = sadMean + ((dx - pDx) * (dx - pDx) + (dy - pDy) * (dy - pDy)) * 0.45;
+      if (score < bestScore) {
+        bestScore = score;
+        bestSad = sadMean;
+        coarseDx = dx;
+        coarseDy = dy;
+      }
+    }
+  }
+
+  let bestDx = coarseDx;
+  let bestDy = coarseDy;
+  for (let oy = -1; oy <= 1; oy++) {
+    for (let ox = -1; ox <= 1; ox++) {
+      if (ox === 0 && oy === 0) continue;
+      const dx = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, coarseDx + ox));
+      const dy = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, coarseDy + oy));
+      const sadMean = evalPatchSadMean(a, b, cx, cy, dx, dy);
+      const score = sadMean + ((dx - pDx) * (dx - pDx) + (dy - pDy) * (dy - pDy)) * 0.45;
+      if (score < bestScore) {
+        bestScore = score;
+        bestSad = sadMean;
+        bestDx = dx;
+        bestDy = dy;
+      }
+    }
+  }
+
+  if (!Number.isFinite(bestSad) || priorSad - bestSad < 0.6) {
+    return [pDx, pDy];
+  }
+  return [bestDx, bestDy];
+}
+
+function searchBlindFlow(a: Uint8Array, b: Uint8Array, cx: number, cy: number): [number, number] {
+  let bestScore = Infinity;
+  let coarseDx = 0;
+  let coarseDy = 0;
+
+  for (let dy = -4; dy <= 4; dy += 2) {
+    for (let dx = -4; dx <= 4; dx += 2) {
+      const score = evalPatchSadMean(a, b, cx, cy, dx, dy) + (dx * dx + dy * dy) * 0.28;
+      if (score < bestScore) {
+        bestScore = score;
+        coarseDx = dx;
+        coarseDy = dy;
+      }
+    }
+  }
+
+  let bestDx = coarseDx;
+  let bestDy = coarseDy;
+  for (let oy = -1; oy <= 1; oy++) {
+    for (let ox = -1; ox <= 1; ox++) {
+      if (ox === 0 && oy === 0) continue;
+      const dx = Math.max(-BLIND_MAX_SHIFT, Math.min(BLIND_MAX_SHIFT, coarseDx + ox));
+      const dy = Math.max(-BLIND_MAX_SHIFT, Math.min(BLIND_MAX_SHIFT, coarseDy + oy));
+      const score = evalPatchSadMean(a, b, cx, cy, dx, dy) + (dx * dx + dy * dy) * 0.28;
+      if (score < bestScore) {
+        bestScore = score;
+        bestDx = dx;
+        bestDy = dy;
+      }
+    }
+  }
+  return [bestDx, bestDy];
+}
+
+function smoothVertexVelocity(
+  ry: number,
+  rx: number,
+  rawDx: Float32Array,
+  rawDy: Float32Array,
+  validMask: Uint8Array,
+): { vx: number; vy: number } | null {
+  const ringN = FLOW_RING_VERTS;
+  let sx = 0;
+  let sy = 0;
+  let w = 0;
+  for (let oy = -1; oy <= 1; oy++) {
+    for (let ox = -1; ox <= 1; ox++) {
+      const nIdx = (ry + oy) * ringN + (rx + ox);
+      if (!validMask[nIdx]) continue;
+      const k = ox === 0 && oy === 0 ? 4 : ox === 0 || oy === 0 ? 2 : 1;
+      sx += rawDx[nIdx] * k;
+      sy += rawDy[nIdx] * k;
+      w += k;
+    }
+  }
+  return w > 0 ? { vx: sx / w, vy: sy / w } : null;
+}
+
+function smoothInnerFlowField(
+  rawDx: Float32Array,
+  rawDy: Float32Array,
+  validMask: Uint8Array,
+  priorDxArr: Float32Array,
+  priorDyArr: Float32Array,
+  priorValidMask: Uint8Array,
+  a: Uint8Array,
+  b: Uint8Array,
+): { du: Float32Array; dv: Float32Array; maxMag: number } {
+  const ringN = FLOW_RING_VERTS;
+  const du = new Float32Array(FLOW_VERTS * FLOW_VERTS);
+  const dv = new Float32Array(FLOW_VERTS * FLOW_VERTS);
+  let fallback: [number, number] | null = null;
+  let maxMag = 0;
+
+  for (let gy = 0; gy < FLOW_VERTS; gy++) {
+    const ry = gy + 1;
+    for (let gx = 0; gx < FLOW_VERTS; gx++) {
+      const rx = gx + 1;
+      const centerRingIdx = ry * ringN + rx;
+      const smoothed = smoothVertexVelocity(ry, rx, rawDx, rawDy, validMask);
+      let vx: number;
+      let vy: number;
+      if (smoothed) {
+        vx = smoothed.vx;
+        vy = smoothed.vy;
+      } else if (priorValidMask[centerRingIdx]) {
+        vx = priorDxArr[centerRingIdx];
+        vy = priorDyArr[centerRingIdx];
+      } else {
+        if (!fallback) fallback = findBlindFallbackVelocity(a, b);
+        vx = fallback[0];
+        vy = fallback[1];
+      }
+      const uVal = Math.max(-MAX_FLOW_UV, Math.min(MAX_FLOW_UV, vx / WORK_CENTER));
+      const vVal = Math.max(-MAX_FLOW_UV, Math.min(MAX_FLOW_UV, vy / WORK_CENTER));
+      const idx = gy * FLOW_VERTS + gx;
+      du[idx] = uVal;
+      dv[idx] = vVal;
+      const mag = Math.hypot(uVal, vVal);
+      if (mag > maxMag) maxMag = mag;
+    }
+  }
+  return { du, dv, maxMag };
+}
+
 /**
  * Estimates a world-aligned, C⁰-continuous 9×9 optical flow field from `prevPadded` to `currPadded`.
  *
@@ -136,292 +441,51 @@ export function estimatePaddedOpticalFlow(
   currPadded: PaddedField,
   prior?: OpticalFlowPrior | null,
 ): OpticalFlowField {
-  const du = new Float32Array(FLOW_VERTS * FLOW_VERTS);
-  const dv = new Float32Array(FLOW_VERTS * FLOW_VERTS);
-
   const a = downsamplePaddedIntensity(prevPadded);
   const b = downsamplePaddedIntensity(currPadded);
 
-  // Quick energy check over padded scene
-  let active = 0;
-  for (let i = 0; i < b.length; i++) {
-    if (b[i] > 7) active++;
-  }
-  if (active < 10) {
-    return { dim: FLOW_VERTS, du, dv, hasMotion: false };
-  }
-
-  // Evaluate symmetric block match at a padded 11×11 vertex ring (-1..9) so that one pass of
-  // 3×3 spatial smoothing over the inner 9×9 vertices is ALSO bit-for-bit identical across seams!
-  const RING_N = FLOW_RING_VERTS; // 11 vertices: offsets -1..9 (gx = -1 is at 20-8=12, gx = 9 is at 20+72=92)
-  const rawDx = new Float32Array(RING_N * RING_N);
-  const rawDy = new Float32Array(RING_N * RING_N);
-  const validMask = new Uint8Array(RING_N * RING_N);
-
-  // 11×11 symmetric patch (HALF_PATCH = 5) inside 104×104 work grid:
-  // At cy = 12: 12 - 5 - 6 = 1 >= 0; at cy = 92: 92 + 5 + 6 = 103 < 104 -> ZERO edge clipping!
-  const MAX_SHIFT = 6;
-  const BLIND_MAX_SHIFT = 5;
-  const HALF_PATCH = 5;
-
-  const priorDxArr = new Float32Array(RING_N * RING_N);
-  const priorDyArr = new Float32Array(RING_N * RING_N);
-  const priorValidMask = new Uint8Array(RING_N * RING_N);
-
-  if (
-    prior &&
-    (prior.dim === RING_N || prior.dim === FLOW_VERTS) &&
-    prior.du.length >= prior.dim * prior.dim &&
-    prior.dv.length >= prior.dim * prior.dim
-  ) {
-    for (let ry = 0; ry < RING_N; ry++) {
-      const py = prior.dim === RING_N ? ry : Math.max(0, Math.min(FLOW_VERTS - 1, ry - 1));
-      for (let rx = 0; rx < RING_N; rx++) {
-        const px = prior.dim === RING_N ? rx : Math.max(0, Math.min(FLOW_VERTS - 1, rx - 1));
-        const pIdx = py * prior.dim + px;
-        const pu = prior.du[pIdx];
-        const pv = prior.dv[pIdx];
-        if (Number.isFinite(pu) && Number.isFinite(pv)) {
-          const rIdx = ry * RING_N + rx;
-          priorDxArr[rIdx] = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, pu * WORK_CENTER));
-          priorDyArr[rIdx] = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, pv * WORK_CENTER));
-          priorValidMask[rIdx] = 1;
-        }
-      }
-    }
+  if (countActiveWorkPixels(b) < 10) {
+    return {
+      dim: FLOW_VERTS,
+      du: new Float32Array(FLOW_VERTS * FLOW_VERTS),
+      dv: new Float32Array(FLOW_VERTS * FLOW_VERTS),
+      hasMotion: false,
+    };
   }
 
-  // Lazy dominant-velocity fallback — skipped completely whenever steering prior covers the tile!
-  let fallbackComputed = false;
-  let fallbackDx = 0;
-  let fallbackDy = 0;
-  const ensureBlindFallback = () => {
-    if (fallbackComputed) return;
-    fallbackComputed = true;
-    let bestFallback = Infinity;
-    for (let dy = -BLIND_MAX_SHIFT; dy <= BLIND_MAX_SHIFT; dy++) {
-      for (let dx = -BLIND_MAX_SHIFT; dx <= BLIND_MAX_SHIFT; dx++) {
-        let sad = 0;
-        let samples = 0;
-        for (let y = WORK_PAD; y < WORK_PAD + WORK_CENTER; y += 2) {
-          const rA = y * WORK_SIZE;
-          const rB = (y + dy) * WORK_SIZE;
-          for (let x = WORK_PAD; x < WORK_PAD + WORK_CENTER; x += 2) {
-            const va = a[rA + x];
-            const vb = b[rB + x + dx];
-            if (va < 6 && vb < 6) continue;
-            sad += Math.abs(va - vb);
-            samples++;
-          }
-        }
-        if (samples < 8) continue;
-        const score = sad / samples + (dx * dx + dy * dy) * 0.2;
-        if (score < bestFallback) {
-          bestFallback = score;
-          fallbackDx = dx;
-          fallbackDy = dy;
-        }
-      }
-    }
-  };
+  const ringN = FLOW_RING_VERTS;
+  const rawDx = new Float32Array(ringN * ringN);
+  const rawDy = new Float32Array(ringN * ringN);
+  const validMask = new Uint8Array(ringN * ringN);
+  const { priorDxArr, priorDyArr, priorValidMask } = buildPriorDisplacementArrays(prior);
 
   const step = WORK_CENTER / FLOW_GRID_STEPS; // 8px in 104×104 space
+  for (let ry = 0; ry < ringN; ry++) {
+    const cy = WORK_PAD + (ry - 1) * step; // 12..92
+    for (let rx = 0; rx < ringN; rx++) {
+      const cx = WORK_PAD + (rx - 1) * step; // 12..92
+      if (!hasLocalPatchEnergy(a, b, cx, cy)) continue;
 
-  for (let ry = 0; ry < RING_N; ry++) {
-    const gy = ry - 1; // -1..9
-    const cy = WORK_PAD + gy * step; // 12..92
-    for (let rx = 0; rx < RING_N; rx++) {
-      const gx = rx - 1; // -1..9
-      const cx = WORK_PAD + gx * step; // 12..92
-      const rIdx = ry * RING_N + rx;
-
-      // Check local patch signal energy (purely local to this world vertex!)
-      let energy = 0;
-      for (let py = -HALF_PATCH; py <= HALF_PATCH; py += 2) {
-        const yy = cy + py;
-        if (yy < 0 || yy >= WORK_SIZE) continue;
-        const row = yy * WORK_SIZE;
-        for (let px = -HALF_PATCH; px <= HALF_PATCH; px += 2) {
-          const xx = cx + px;
-          if (xx < 0 || xx >= WORK_SIZE) continue;
-          if (a[row + xx] > 7 || b[row + xx] > 7) energy++;
-        }
-      }
-
-      if (energy < 4) {
-        continue;
-      }
-
-      const evalSadMean = (dx: number, dy: number): number => {
-        let sad = 0;
-        let cnt = 0;
-        for (let py = -HALF_PATCH; py <= HALF_PATCH; py += 2) {
-          const ay = cy + py;
-          const by = ay + dy;
-          if (ay < 0 || ay >= WORK_SIZE || by < 0 || by >= WORK_SIZE) continue;
-          const rA = ay * WORK_SIZE;
-          const rB = by * WORK_SIZE;
-          for (let px = -HALF_PATCH; px <= HALF_PATCH; px += 2) {
-            const ax = cx + px;
-            const bx = ax + dx;
-            if (ax < 0 || ax >= WORK_SIZE || bx < 0 || bx >= WORK_SIZE) continue;
-            sad += Math.abs(a[rA + ax] - b[rB + bx]);
-            cnt++;
-          }
-        }
-        return cnt < 10 ? Infinity : sad / cnt;
-      };
-
-      if (priorValidMask[rIdx]) {
-        // Steering-guided local refinement around (round(pDx), round(pDy)) covering ±3 px in 17 checks
-        const pDx = priorDxArr[rIdx];
-        const pDy = priorDyArr[rIdx];
-        const cDx = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, Math.round(pDx)));
-        const cDy = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, Math.round(pDy)));
-
-        const priorSad = evalSadMean(cDx, cDy);
-        let bestDx = cDx;
-        let bestDy = cDy;
-        let bestSad = priorSad;
-        let bestScore = priorSad + ((cDx - pDx) * (cDx - pDx) + (cDy - pDy) * (cDy - pDy)) * 0.45;
-
-        let coarseDx = cDx;
-        let coarseDy = cDy;
-        for (let oy = -2; oy <= 2; oy += 2) {
-          for (let ox = -2; ox <= 2; ox += 2) {
-            if (ox === 0 && oy === 0) continue;
-            const dx = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, cDx + ox));
-            const dy = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, cDy + oy));
-            const sadMean = evalSadMean(dx, dy);
-            const score = sadMean + ((dx - pDx) * (dx - pDx) + (dy - pDy) * (dy - pDy)) * 0.45;
-            if (score < bestScore) {
-              bestScore = score;
-              bestSad = sadMean;
-              coarseDx = dx;
-              coarseDy = dy;
-            }
-          }
-        }
-        bestDx = coarseDx;
-        bestDy = coarseDy;
-
-        for (let oy = -1; oy <= 1; oy++) {
-          for (let ox = -1; ox <= 1; ox++) {
-            if (ox === 0 && oy === 0) continue;
-            const dx = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, coarseDx + ox));
-            const dy = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, coarseDy + oy));
-            const sadMean = evalSadMean(dx, dy);
-            const score = sadMean + ((dx - pDx) * (dx - pDx) + (dy - pDy) * (dy - pDy)) * 0.45;
-            if (score < bestScore) {
-              bestScore = score;
-              bestSad = sadMean;
-              bestDx = dx;
-              bestDy = dy;
-            }
-          }
-        }
-
-        // Low-texture stratiform safeguard: if brightness contrast doesn't meaningfully beat the
-        // steering prior, retain the smooth sub-pixel physical vector instead of stalling or jittering.
-        if (!Number.isFinite(bestSad) || priorSad - bestSad < 0.6) {
-          rawDx[rIdx] = pDx;
-          rawDy[rIdx] = pDy;
-        } else {
-          rawDx[rIdx] = bestDx;
-          rawDy[rIdx] = bestDy;
-        }
-        validMask[rIdx] = 1;
-        continue;
-      }
-
-      // Blind coarse-to-fine symmetric search when no steering prior is available at this vertex
-      let bestDx = 0;
-      let bestDy = 0;
-      let bestScore = Infinity;
-
-      const evalBlind = (dx: number, dy: number): number => {
-        const sadMean = evalSadMean(dx, dy);
-        return sadMean + (dx * dx + dy * dy) * 0.28;
-      };
-
-      let coarseDx = 0;
-      let coarseDy = 0;
-      for (let dy = -4; dy <= 4; dy += 2) {
-        for (let dx = -4; dx <= 4; dx += 2) {
-          const score = evalBlind(dx, dy);
-          if (score < bestScore) {
-            bestScore = score;
-            coarseDx = dx;
-            coarseDy = dy;
-          }
-        }
-      }
-      bestDx = coarseDx;
-      bestDy = coarseDy;
-      for (let oy = -1; oy <= 1; oy++) {
-        for (let ox = -1; ox <= 1; ox++) {
-          if (ox === 0 && oy === 0) continue;
-          const dx = Math.max(-BLIND_MAX_SHIFT, Math.min(BLIND_MAX_SHIFT, coarseDx + ox));
-          const dy = Math.max(-BLIND_MAX_SHIFT, Math.min(BLIND_MAX_SHIFT, coarseDy + oy));
-          const score = evalBlind(dx, dy);
-          if (score < bestScore) {
-            bestScore = score;
-            bestDx = dx;
-            bestDy = dy;
-          }
-        }
-      }
-
-      rawDx[rIdx] = bestDx;
-      rawDy[rIdx] = bestDy;
+      const rIdx = ry * ringN + rx;
+      const [vx, vy] = priorValidMask[rIdx]
+        ? refineWithSteeringPrior(a, b, cx, cy, priorDxArr[rIdx], priorDyArr[rIdx])
+        : searchBlindFlow(a, b, cx, cy);
+      rawDx[rIdx] = vx;
+      rawDy[rIdx] = vy;
       validMask[rIdx] = 1;
     }
   }
 
-  // Smooth the inner 9×9 vertices using their symmetric 3×3 neighbors in the 11×11 ring!
-  // Because the 11×11 ring includes the exact outside neighbor vertices (-1 and +9), smoothing
-  // preserves exact cross-tile seam agreement while keeping motion fluid!
-  let maxMag = 0;
-  for (let gy = 0; gy < FLOW_VERTS; gy++) {
-    const ry = gy + 1;
-    for (let gx = 0; gx < FLOW_VERTS; gx++) {
-      const rx = gx + 1;
-      const centerRingIdx = ry * RING_N + rx;
-      let sx = 0;
-      let sy = 0;
-      let w = 0;
-      for (let oy = -1; oy <= 1; oy++) {
-        for (let ox = -1; ox <= 1; ox++) {
-          const nIdx = (ry + oy) * RING_N + (rx + ox);
-          if (!validMask[nIdx]) continue;
-          const k = ox === 0 && oy === 0 ? 4 : ox === 0 || oy === 0 ? 2 : 1;
-          sx += rawDx[nIdx] * k;
-          sy += rawDy[nIdx] * k;
-          w += k;
-        }
-      }
-      let vx: number;
-      let vy: number;
-      if (w > 0) {
-        vx = sx / w;
-        vy = sy / w;
-      } else if (priorValidMask[centerRingIdx]) {
-        vx = priorDxArr[centerRingIdx];
-        vy = priorDyArr[centerRingIdx];
-      } else {
-        ensureBlindFallback();
-        vx = fallbackDx;
-        vy = fallbackDy;
-      }
-      const uVal = Math.max(-MAX_FLOW_UV, Math.min(MAX_FLOW_UV, vx / WORK_CENTER));
-      const vVal = Math.max(-MAX_FLOW_UV, Math.min(MAX_FLOW_UV, vy / WORK_CENTER));
-      const idx = gy * FLOW_VERTS + gx;
-      du[idx] = uVal;
-      dv[idx] = vVal;
-      const mag = Math.hypot(uVal, vVal);
-      if (mag > maxMag) maxMag = mag;
-    }
-  }
+  const { du, dv, maxMag } = smoothInnerFlowField(
+    rawDx,
+    rawDy,
+    validMask,
+    priorDxArr,
+    priorDyArr,
+    priorValidMask,
+    a,
+    b,
+  );
 
   return {
     dim: FLOW_VERTS,
@@ -478,6 +542,75 @@ export interface NowcastAdvectOptions {
   echoTopPadded?: PaddedField | null;
 }
 
+function sampleEchoTopRetention(
+  echoData: Uint8Array | null,
+  echoSize: number,
+  echoScale: number,
+  sx: number,
+  sy: number,
+  steps15: number,
+  safeDecay: number,
+): number {
+  if (!echoData) return safeDecay;
+  const ex = Math.min(echoSize - 1, Math.max(0, Math.round(sx * echoScale)));
+  const ey = Math.min(echoSize - 1, Math.max(0, Math.round(sy * echoScale)));
+  const echoByte = echoData[ey * echoSize + ex];
+  if (echoByte <= 0) return safeDecay;
+  // Matches ECHO_TOP_MAX_KFT = 70 in echoTopsDecoder.ts
+  const kft = (echoByte / 255) * 70;
+  const t = kft <= 15 ? 0 : kft >= 32 ? 1 : (kft - 15) / 17;
+  const stepRetention = 0.88 + t * 0.1;
+  return Math.max(0.55, Math.min(0.99, Math.pow(stepRetention, steps15)));
+}
+
+function voteWeightedPrecipClass(
+  weights: Float32Array,
+  p00: number,
+  p10: number,
+  p01: number,
+  p11: number,
+  v00: number,
+  v10: number,
+  v01: number,
+  v11: number,
+  fx: number,
+  fy: number,
+): number {
+  weights[0] = 0;
+  weights[1] = 0;
+  weights[2] = 0;
+  weights[3] = 0;
+  weights[(p00 >> 6) & 3] += v00 * (1 - fx) * (1 - fy);
+  weights[(p10 >> 6) & 3] += v10 * fx * (1 - fy);
+  weights[(p01 >> 6) & 3] += v01 * (1 - fx) * fy;
+  weights[(p11 >> 6) & 3] += v11 * fx * fy;
+
+  let bestCls = 0;
+  let bestW = weights[0];
+  for (let c = 1; c < 4; c++) {
+    if (weights[c] > bestW) {
+      bestW = weights[c];
+      bestCls = c;
+    }
+  }
+  return bestCls;
+}
+
+function isInvalidAdvectInput(currPadded: PaddedField, flow: OpticalFlowField): boolean {
+  const { data, size, resPx } = currPadded;
+  return (
+    !Number.isInteger(resPx) ||
+    resPx <= 0 ||
+    !Number.isInteger(size) ||
+    size <= 1 ||
+    data.length < size * size ||
+    !flow ||
+    flow.dim < 2 ||
+    flow.du.length < flow.dim * flow.dim ||
+    flow.dv.length < flow.dim * flow.dim
+  );
+}
+
 /**
  * Backward-advects `currPadded` forward in time along `flow * scale` with bilinear sampling
  * directly across the `padPx` neighbor halo — producing a 100% seamless `resPx × resPx` tile
@@ -496,17 +629,7 @@ export function advectPaddedNowcastField(
   options?: NowcastAdvectOptions,
 ): Uint8Array {
   const { data, size, resPx, padPx } = currPadded;
-  if (
-    !Number.isInteger(resPx) ||
-    resPx <= 0 ||
-    !Number.isInteger(size) ||
-    size <= 1 ||
-    data.length < size * size ||
-    !flow ||
-    flow.dim < 2 ||
-    flow.du.length < flow.dim * flow.dim ||
-    flow.dv.length < flow.dim * flow.dim
-  ) {
+  if (isInvalidAdvectInput(currPadded, flow)) {
     return new Uint8Array(resPx > 0 ? resPx * resPx : 0);
   }
   const out = new Uint8Array(resPx * resPx);
@@ -528,9 +651,9 @@ export function advectPaddedNowcastField(
   const echoScale = echoPad ? echoSize / size : 0;
   // Approximate number of 15-min steps (typical base-prev dt is ~12 min -> scale 1.25 ≈ 1 step)
   const steps15 = Math.max(0.5, Math.min(4.5, safeScale * 0.8));
+  const classWeights = new Float32Array(4);
 
   for (let y = 0; y < resPx; y++) {
-    // Map pixel center (y + 0.5) / resPx smoothly across [0..dim-1]
     const fv = ((y + 0.5) / resPx) * (dim - 1);
     const r0 = Math.min(dim - 2, Math.floor(fv));
     const ty = fv - r0;
@@ -551,7 +674,6 @@ export function advectPaddedNowcastField(
       const dv0 = flow.dv[i00] + (flow.dv[i10] - flow.dv[i00]) * tx;
       const dv1 = flow.dv[i01] + (flow.dv[i11] - flow.dv[i01]) * tx;
 
-      // Clamp displacement strictly within padPx so we always stay inside the real stitched halo
       const rawShiftX = (du0 + (du1 - du0) * ty) * resPx * safeScale;
       const rawShiftY = (dv0 + (dv1 - dv0) * ty) * resPx * safeScale;
       const shiftX = Number.isFinite(rawShiftX)
@@ -584,66 +706,31 @@ export function advectPaddedNowcastField(
 
       const vTop = v00 + (v10 - v00) * fx;
       const vBot = v01 + (v11 - v01) * fx;
-      let pixelDecay = safeDecay;
-      if (echoData) {
-        const ex = Math.min(echoSize - 1, Math.max(0, Math.round(sx * echoScale)));
-        const ey = Math.min(echoSize - 1, Math.max(0, Math.round(sy * echoScale)));
-        const echoByte = echoData[ey * echoSize + ex];
-        if (echoByte > 0) {
-          // Matches ECHO_TOP_MAX_KFT = 70 in echoTopsDecoder.ts
-          const kft = (echoByte / 255) * 70;
-          const t = kft <= 15 ? 0 : kft >= 32 ? 1 : (kft - 15) / 17;
-          const stepRetention = 0.88 + t * 0.1;
-          pixelDecay = Math.max(0.55, Math.min(0.99, Math.pow(stepRetention, steps15)));
-        }
-      }
+      const pixelDecay = sampleEchoTopRetention(
+        echoData,
+        echoSize,
+        echoScale,
+        sx,
+        sy,
+        steps15,
+        safeDecay,
+      );
       const val = Math.round((vTop + (vBot - vTop) * fy) * pixelDecay);
       if (val <= 1) continue;
 
-      // Intensity-weighted bilinear class voting preserves Rain / Snow / Mix / Freezing Rain cleanly
-      let w0 = 0;
-      let w1 = 0;
-      let w2 = 0;
-      let w3 = 0;
-      const a00 = v00 * (1 - fx) * (1 - fy);
-      const a10 = v10 * fx * (1 - fy);
-      const a01 = v01 * (1 - fx) * fy;
-      const a11 = v11 * fx * fy;
-      const c00 = (p00 >> 6) & 3;
-      const c10 = (p10 >> 6) & 3;
-      const c01 = (p01 >> 6) & 3;
-      const c11 = (p11 >> 6) & 3;
-      if (c00 === 0) w0 += a00;
-      else if (c00 === 1) w1 += a00;
-      else if (c00 === 2) w2 += a00;
-      else w3 += a00;
-      if (c10 === 0) w0 += a10;
-      else if (c10 === 1) w1 += a10;
-      else if (c10 === 2) w2 += a10;
-      else w3 += a10;
-      if (c01 === 0) w0 += a01;
-      else if (c01 === 1) w1 += a01;
-      else if (c01 === 2) w2 += a01;
-      else w3 += a01;
-      if (c11 === 0) w0 += a11;
-      else if (c11 === 1) w1 += a11;
-      else if (c11 === 2) w2 += a11;
-      else w3 += a11;
-
-      let bestCls = 0;
-      let bestW = w0;
-      if (w1 > bestW) {
-        bestW = w1;
-        bestCls = 1;
-      }
-      if (w2 > bestW) {
-        bestW = w2;
-        bestCls = 2;
-      }
-      if (w3 > bestW) {
-        bestCls = 3;
-      }
-
+      const bestCls = voteWeightedPrecipClass(
+        classWeights,
+        p00,
+        p10,
+        p01,
+        p11,
+        v00,
+        v10,
+        v01,
+        v11,
+        fx,
+        fy,
+      );
       out[rowOut + x] = (bestCls << 6) | Math.min(63, val);
     }
   }
@@ -676,6 +763,80 @@ function edgeFeather1D(coord: number, minEdge: number, maxEdge: number): number 
   return t * t * (3 - 2 * t);
 }
 
+type HrrrFeatherResult =
+  | { kind: 'outside' }
+  | { kind: 'inside' }
+  | { kind: 'feathered'; colMask: Float32Array; rowMask: Float32Array };
+
+function computeHrrrFeatherMasks(
+  tileBounds: HrrrBlendBounds | null | undefined,
+  resPx: number,
+  len: number,
+): HrrrFeatherResult {
+  const validBounds =
+    tileBounds &&
+    Number.isFinite(tileBounds.west) &&
+    Number.isFinite(tileBounds.east) &&
+    Number.isFinite(tileBounds.south) &&
+    Number.isFinite(tileBounds.north) &&
+    tileBounds.east > tileBounds.west &&
+    tileBounds.north > tileBounds.south;
+  if (!validBounds || !tileBounds || resPx * resPx !== len) {
+    return { kind: 'inside' };
+  }
+
+  const fullyOutside =
+    tileBounds.east <= HRRR_EDGE_WEST + HRRR_EDGE_PAD_DEG ||
+    tileBounds.west >= HRRR_EDGE_EAST - HRRR_EDGE_PAD_DEG ||
+    tileBounds.north <= HRRR_EDGE_SOUTH + HRRR_EDGE_PAD_DEG ||
+    tileBounds.south >= HRRR_EDGE_NORTH - HRRR_EDGE_PAD_DEG;
+  if (fullyOutside) return { kind: 'outside' };
+
+  const coreMinLon = HRRR_EDGE_WEST + HRRR_EDGE_PAD_DEG + HRRR_FEATHER_DEG;
+  const coreMaxLon = HRRR_EDGE_EAST - HRRR_EDGE_PAD_DEG - HRRR_FEATHER_DEG;
+  const coreMinLat = HRRR_EDGE_SOUTH + HRRR_EDGE_PAD_DEG + HRRR_FEATHER_DEG;
+  const coreMaxLat = HRRR_EDGE_NORTH - HRRR_EDGE_PAD_DEG - HRRR_FEATHER_DEG;
+  const straddlesEdge =
+    tileBounds.west < coreMinLon ||
+    tileBounds.east > coreMaxLon ||
+    tileBounds.south < coreMinLat ||
+    tileBounds.north > coreMaxLat;
+  if (!straddlesEdge) return { kind: 'inside' };
+
+  const colMask = new Float32Array(resPx);
+  const rowMask = new Float32Array(resPx);
+  const lonSpan = tileBounds.east - tileBounds.west;
+  for (let x = 0; x < resPx; x++) {
+    const lon = tileBounds.west + ((x + 0.5) / resPx) * lonSpan;
+    colMask[x] = edgeFeather1D(lon, HRRR_EDGE_WEST, HRRR_EDGE_EAST);
+  }
+  const radN = (Math.max(-85, Math.min(85, tileBounds.north)) * Math.PI) / 180;
+  const radS = (Math.max(-85, Math.min(85, tileBounds.south)) * Math.PI) / 180;
+  const myN = (1 - Math.log(Math.tan(radN) + 1 / Math.cos(radN)) / Math.PI) / 2;
+  const myS = (1 - Math.log(Math.tan(radS) + 1 / Math.cos(radS)) / Math.PI) / 2;
+  const mySpan = myS - myN;
+  for (let y = 0; y < resPx; y++) {
+    const my = myN + ((y + 0.5) / resPx) * mySpan;
+    const lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180) / Math.PI;
+    rowMask[y] = edgeFeather1D(lat, HRRR_EDGE_SOUTH, HRRR_EDGE_NORTH);
+  }
+  return { kind: 'feathered', colMask, rowMask };
+}
+
+function blendPackedPixel(pf: number, ph: number, weight: number): number {
+  const vf = pf & 63;
+  const vh = ph & 63;
+  if (vf === 0 && vh === 0) return 0;
+  const wfVal = vf * (1 - weight);
+  const whVal = vh * weight;
+  const val = Math.round(wfVal + whVal);
+  if (val <= 1) return 0;
+  const cf = (pf >> 6) & 3;
+  const ch = (ph >> 6) & 3;
+  const cls = whVal > wfVal ? ch : cf;
+  return (cls << 6) | Math.min(63, val);
+}
+
 /**
  * Smoothly blends an advected optical-flow `packedField` with an aligned NOAA HRRR `packedField`
  * (or clear-sky dissipation inside the HRRR domain when `hrrrField === null && fadeToClear`).
@@ -702,109 +863,29 @@ export function blendNowcastWithHrrr(
 
   const len = flowField.length;
   const resPx = Math.round(Math.sqrt(len));
-
-  // Fast check: if tileBounds is provided and lies completely inside the unfeathered HRRR core,
-  // skip per-pixel domain masking entirely!
-  let colMask: Float32Array | null = null;
-  let rowMask: Float32Array | null = null;
-  const validBounds =
-    tileBounds &&
-    Number.isFinite(tileBounds.west) &&
-    Number.isFinite(tileBounds.east) &&
-    Number.isFinite(tileBounds.south) &&
-    Number.isFinite(tileBounds.north) &&
-    tileBounds.east > tileBounds.west &&
-    tileBounds.north > tileBounds.south;
-  if (validBounds && tileBounds && resPx * resPx === len) {
-    const coreMinLon = HRRR_EDGE_WEST + HRRR_EDGE_PAD_DEG + HRRR_FEATHER_DEG;
-    const coreMaxLon = HRRR_EDGE_EAST - HRRR_EDGE_PAD_DEG - HRRR_FEATHER_DEG;
-    const coreMinLat = HRRR_EDGE_SOUTH + HRRR_EDGE_PAD_DEG + HRRR_FEATHER_DEG;
-    const coreMaxLat = HRRR_EDGE_NORTH - HRRR_EDGE_PAD_DEG - HRRR_FEATHER_DEG;
-
-    const fullyOutside =
-      tileBounds.east <= HRRR_EDGE_WEST + HRRR_EDGE_PAD_DEG ||
-      tileBounds.west >= HRRR_EDGE_EAST - HRRR_EDGE_PAD_DEG ||
-      tileBounds.north <= HRRR_EDGE_SOUTH + HRRR_EDGE_PAD_DEG ||
-      tileBounds.south >= HRRR_EDGE_NORTH - HRRR_EDGE_PAD_DEG;
-    if (fullyOutside) return flowField;
-
-    const straddlesEdge =
-      tileBounds.west < coreMinLon ||
-      tileBounds.east > coreMaxLon ||
-      tileBounds.south < coreMinLat ||
-      tileBounds.north > coreMaxLat;
-
-    if (straddlesEdge) {
-      colMask = new Float32Array(resPx);
-      rowMask = new Float32Array(resPx);
-      const lonSpan = tileBounds.east - tileBounds.west;
-      for (let x = 0; x < resPx; x++) {
-        const lon = tileBounds.west + ((x + 0.5) / resPx) * lonSpan;
-        colMask[x] = edgeFeather1D(lon, HRRR_EDGE_WEST, HRRR_EDGE_EAST);
-      }
-      // Tile row y=0 is north, y=resPx-1 is south (Mercator Y->lat mapping)
-      const radN = (Math.max(-85, Math.min(85, tileBounds.north)) * Math.PI) / 180;
-      const radS = (Math.max(-85, Math.min(85, tileBounds.south)) * Math.PI) / 180;
-      const myN = (1 - Math.log(Math.tan(radN) + 1 / Math.cos(radN)) / Math.PI) / 2;
-      const myS = (1 - Math.log(Math.tan(radS) + 1 / Math.cos(radS)) / Math.PI) / 2;
-      const mySpan = myS - myN;
-      for (let y = 0; y < resPx; y++) {
-        const my = myN + ((y + 0.5) / resPx) * mySpan;
-        const lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180) / Math.PI;
-        rowMask[y] = edgeFeather1D(lat, HRRR_EDGE_SOUTH, HRRR_EDGE_NORTH);
-      }
-    }
-  }
+  const feather = computeHrrrFeatherMasks(tileBounds, resPx, len);
+  if (feather.kind === 'outside') return flowField;
 
   const out = new Uint8Array(len);
-
-  if (!colMask || !rowMask) {
-    const wf = 1 - w;
+  if (feather.kind === 'inside') {
     for (let p = 0; p < len; p++) {
-      const pf = flowField[p];
-      const ph = usableHrrr ? usableHrrr[p] : 0;
-      const vf = pf & 63;
-      const vh = ph & 63;
-      if (vf === 0 && vh === 0) continue;
-
-      const wfVal = vf * wf;
-      const whVal = vh * w;
-      const val = Math.round(wfVal + whVal);
-      if (val <= 1) continue;
-
-      const cf = (pf >> 6) & 3;
-      const ch = (ph >> 6) & 3;
-      const cls = whVal > wfVal ? ch : cf;
-      out[p] = (cls << 6) | Math.min(63, val);
+      out[p] = blendPackedPixel(flowField[p], usableHrrr ? usableHrrr[p] : 0, w);
     }
     return out;
   }
 
   for (let y = 0; y < resPx; y++) {
-    const rm = rowMask[y];
+    const rm = feather.rowMask[y];
     const rowOff = y * resPx;
     for (let x = 0; x < resPx; x++) {
       const p = rowOff + x;
       const pf = flowField[p];
-      const effW = w * rm * colMask[x];
+      const effW = w * rm * feather.colMask[x];
       if (effW <= 0.001) {
         out[p] = pf;
-        continue;
+      } else {
+        out[p] = blendPackedPixel(pf, usableHrrr ? usableHrrr[p] : 0, effW);
       }
-      const ph = usableHrrr ? usableHrrr[p] : 0;
-      const vf = pf & 63;
-      const vh = ph & 63;
-      if (vf === 0 && vh === 0) continue;
-
-      const wfVal = vf * (1 - effW);
-      const whVal = vh * effW;
-      const val = Math.round(wfVal + whVal);
-      if (val <= 1) continue;
-
-      const cf = (pf >> 6) & 3;
-      const ch = (ph >> 6) & 3;
-      const cls = whVal > wfVal ? ch : cf;
-      out[p] = (cls << 6) | Math.min(63, val);
     }
   }
 

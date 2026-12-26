@@ -8,11 +8,11 @@ import { resolve } from 'node:path';
  *   node scripts/complexity-report.mjs           # Print ranked hotspots
  *   node scripts/complexity-report.mjs --check   # Enforce regression ceiling in CI
  *
- * Ratchet ceilings below reflect the pre-refactor baseline and are lowered
- * incrementally as Phase C refactors split large modules.
+ * Ratchet ceilings below reflect the Phase C ratcheted ceiling (down from the
+ * pre-refactor 255 max single score / 221 functions > 15 baseline).
  */
-const MAX_SINGLE_FUNCTION_SCORE = 260;
-const MAX_FUNCTIONS_OVER_THRESHOLD = 225;
+const MAX_SINGLE_FUNCTION_SCORE = 94;
+const MAX_FUNCTIONS_OVER_THRESHOLD = 165;
 const CHECK_MODE = process.argv.includes('--check');
 
 const biomeBin = resolve(

@@ -294,6 +294,36 @@ function parseRealEarthStamp(raw: string): SatelliteCatalogEntry | null {
   };
 }
 
+function ingestCatalogPayload(json: Record<string, unknown>): number {
+  let populated = 0;
+  for (const [prod, list] of Object.entries(json)) {
+    if (!Array.isArray(list) || list.length === 0) continue;
+    const tail = list.slice(-48);
+    const parsed: SatelliteCatalogEntry[] = [];
+    for (const item of tail) {
+      if (typeof item !== 'string') continue;
+      const entry = parseRealEarthStamp(item);
+      if (entry) parsed.push(entry);
+    }
+    if (parsed.length > 0) {
+      parsed.sort((a, b) => a.ms - b.ms);
+      productCatalog.set(prod, parsed);
+      populated++;
+    }
+  }
+  return populated;
+}
+
+function notifyCatalogListeners(): void {
+  for (const cb of catalogListeners) {
+    try {
+      cb();
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
 /**
  * Fetches & caches exact RealEarth scan timestamp lists across GOES-19/18, Himawari-9,
  * Meteosat-11, and Global products so animated satellite tiles align to exact scan boundaries.
@@ -320,33 +350,11 @@ export async function ensureSatelliteCatalog(force = false): Promise<void> {
         catalogFailedUntilMs = Date.now() + 30_000;
         return;
       }
-      let populated = 0;
-      for (const [prod, list] of Object.entries(json)) {
-        if (!Array.isArray(list) || list.length === 0) continue;
-        // Keep the latest ~48 entries (~4-8h of 5-10m scans or 48h of hourly) for fast binary search
-        const tail = list.slice(-48);
-        const parsed: SatelliteCatalogEntry[] = [];
-        for (const item of tail) {
-          if (typeof item !== 'string') continue;
-          const entry = parseRealEarthStamp(item);
-          if (entry) parsed.push(entry);
-        }
-        if (parsed.length > 0) {
-          parsed.sort((a, b) => a.ms - b.ms);
-          productCatalog.set(prod, parsed);
-          populated++;
-        }
-      }
+      const populated = ingestCatalogPayload(json);
       if (populated > 0) {
         catalogFetchedAtMs = Date.now();
         catalogFailedUntilMs = 0;
-        for (const cb of catalogListeners) {
-          try {
-            cb();
-          } catch {
-            // ignore listener errors
-          }
-        }
+        notifyCatalogListeners();
       } else {
         catalogFailedUntilMs = Date.now() + 30_000;
       }
@@ -529,10 +537,34 @@ function setRawTileCache(url: string, val: RawTileResult | null): void {
   }
 }
 
+async function decodeBlobToTilePixels(blob: Blob): Promise<Uint8ClampedArray | null> {
+  const bmp = await createImageBitmap(blob);
+  try {
+    const ctx = getReadContext();
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, TILE_PX, TILE_PX);
+    ctx.drawImage(bmp, 0, 0, TILE_PX, TILE_PX);
+    return ctx.getImageData(0, 0, TILE_PX, TILE_PX).data;
+  } finally {
+    bmp.close();
+  }
+}
+
+function measureSampledOpaqueCount(pixels: Uint8ClampedArray): number {
+  let opaqueCount = 0;
+  for (let py = 8; py < TILE_PX; py += 16) {
+    for (let px = 8; px < TILE_PX; px += 16) {
+      if (pixels[(py * TILE_PX + px) * 4 + 3] >= 16) {
+        opaqueCount++;
+      }
+    }
+  }
+  return opaqueCount;
+}
+
 async function fetchTilePixels(url: string, signal?: AbortSignal): Promise<RawTileFetchOutcome> {
   if (rawTileCache.has(url)) {
     const hit = rawTileCache.get(url) ?? null;
-    // Refresh LRU position
     rawTileCache.delete(url);
     rawTileCache.set(url, hit);
     return { result: hit, ok: true };
@@ -555,31 +587,12 @@ async function fetchTilePixels(url: string, signal?: AbortSignal): Promise<RawTi
       const blob = await res.blob();
       if (blob.size < 140) {
         if (reqGen === clearGeneration) setRawTileCache(url, null);
-        return { result: null, ok: true }; // RealEarth empty transparent tile is 102 bytes
+        return { result: null, ok: true };
       }
-      const bmp = await createImageBitmap(blob);
-      let pixels: Uint8ClampedArray;
-      try {
-        const ctx = getReadContext();
-        if (!ctx) {
-          return { result: null, ok: false };
-        }
-        ctx.clearRect(0, 0, TILE_PX, TILE_PX);
-        ctx.drawImage(bmp, 0, 0, TILE_PX, TILE_PX);
-        pixels = ctx.getImageData(0, 0, TILE_PX, TILE_PX).data;
-      } finally {
-        bmp.close();
-      }
+      const pixels = await decodeBlobToTilePixels(blob);
+      if (!pixels) return { result: null, ok: false };
 
-      // Fast sampled coverage check (16x16 grid = 256 samples) to detect partial sector edges
-      let opaqueCount = 0;
-      for (let py = 8; py < TILE_PX; py += 16) {
-        for (let px = 8; px < TILE_PX; px += 16) {
-          if (pixels[(py * TILE_PX + px) * 4 + 3] >= 16) {
-            opaqueCount++;
-          }
-        }
-      }
+      const opaqueCount = measureSampledOpaqueCount(pixels);
       if (opaqueCount === 0) {
         if (reqGen === clearGeneration) setRawTileCache(url, null);
         return { result: null, ok: true };
@@ -699,6 +712,34 @@ function styleNaturalClouds(
   return { rgba: out, hasOpaque };
 }
 
+function sampleEnhancedIrColor(
+  lum: number,
+  isDark: boolean,
+): [number, number, number, number] | null {
+  if (lum < 152) {
+    const f = smoothstep(96, 152, lum);
+    if (f < 0.015) return null;
+    const d = Math.pow(f, 1.05);
+    return isDark
+      ? [lerp(176, 224, d), lerp(194, 236, d), lerp(218, 248, d), lerp(0, 148, d)]
+      : [lerp(124, 92, d), lerp(140, 110, d), lerp(164, 134, d), lerp(0, 148, d)];
+  }
+  if (lum < 170) {
+    const f = (lum - 152) / 18;
+    return [lerp(56, 37, f), lerp(189, 99, f), lerp(248, 235, f), lerp(168, 204, f)];
+  }
+  if (lum < 186) {
+    const f = (lum - 170) / 16;
+    return [lerp(16, 242, f), lerp(185, 198, f), lerp(129, 24, f), lerp(204, 222, f)];
+  }
+  if (lum < 202) {
+    const f = (lum - 186) / 16;
+    return [lerp(249, 220, f), lerp(115, 34, f), lerp(22, 46, f), lerp(222, 236, f)];
+  }
+  const f = clamp01((lum - 202) / 26);
+  return [lerp(224, 255, f), lerp(54, 235, f), lerp(236, 252, f), lerp(236, 246, f)];
+}
+
 /**
  * Mode 2: Meteorologist Enhanced IR Cloud-Top Temperatures (-30°C down to -80°C).
  */
@@ -715,59 +756,14 @@ function styleEnhancedIr(
     if (sa < 12) continue;
     const lum = src[i];
     if (lum <= 96) continue;
-
-    const aScale = sa / 255;
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    let a = 0;
-
-    if (lum < 152) {
-      const f = smoothstep(96, 152, lum);
-      if (f < 0.015) continue;
-      const d = Math.pow(f, 1.05);
-      if (isDark) {
-        r = lerp(176, 224, d);
-        g = lerp(194, 236, d);
-        b = lerp(218, 248, d);
-        a = lerp(0, 148, d);
-      } else {
-        r = lerp(124, 92, d);
-        g = lerp(140, 110, d);
-        b = lerp(164, 134, d);
-        a = lerp(0, 148, d);
-      }
-    } else if (lum < 170) {
-      const f = (lum - 152) / 18;
-      r = lerp(56, 37, f);
-      g = lerp(189, 99, f);
-      b = lerp(248, 235, f);
-      a = lerp(168, 204, f);
-    } else if (lum < 186) {
-      const f = (lum - 170) / 16;
-      r = lerp(16, 242, f);
-      g = lerp(185, 198, f);
-      b = lerp(129, 24, f);
-      a = lerp(204, 222, f);
-    } else if (lum < 202) {
-      const f = (lum - 186) / 16;
-      r = lerp(249, 220, f);
-      g = lerp(115, 34, f);
-      b = lerp(22, 46, f);
-      a = lerp(222, 236, f);
-    } else {
-      const f = clamp01((lum - 202) / 26);
-      r = lerp(224, 255, f);
-      g = lerp(54, 235, f);
-      b = lerp(236, 252, f);
-      a = lerp(236, 246, f);
-    }
+    const rgba = sampleEnhancedIrColor(lum, isDark);
+    if (!rgba) continue;
 
     hasOpaque = true;
-    out[i] = Math.round(r);
-    out[i + 1] = Math.round(g);
-    out[i + 2] = Math.round(b);
-    out[i + 3] = Math.round(a * aScale);
+    out[i] = Math.round(rgba[0]);
+    out[i + 1] = Math.round(rgba[1]);
+    out[i + 2] = Math.round(rgba[2]);
+    out[i + 3] = Math.round(rgba[3] * (sa / 255));
   }
   return { rgba: out, hasOpaque };
 }
@@ -886,6 +882,43 @@ function styleVisible(
   return { rgba: out, hasOpaque };
 }
 
+function sampleWaterVaporColor(lum: number, isDark: boolean): [number, number, number, number] {
+  if (lum < 114) {
+    const f = clamp01((lum - 74) / 40);
+    return [
+      lerp(176, 178, f),
+      lerp(82, 128, f),
+      lerp(26, 66, f),
+      lerp(isDark ? 148 : 136, isDark ? 82 : 76, f),
+    ];
+  }
+  if (lum < 138) {
+    const f = (lum - 114) / 24;
+    return [
+      lerp(92, 34, f),
+      lerp(118, 146, f),
+      lerp(152, 198, f),
+      lerp(isDark ? 84 : 78, isDark ? 150 : 140, f),
+    ];
+  }
+  if (lum < 172) {
+    const f = (lum - 138) / 34;
+    return [
+      lerp(34, 152, f),
+      lerp(156, 228, f),
+      lerp(206, 252, f),
+      lerp(isDark ? 152 : 142, isDark ? 208 : 192, f),
+    ];
+  }
+  const f = clamp01((lum - 172) / 34);
+  return [
+    lerp(152, 248, f),
+    lerp(228, 252, f),
+    lerp(252, 255, f),
+    lerp(isDark ? 208 : 192, isDark ? 230 : 210, f),
+  ];
+}
+
 /**
  * Mode 5: Upper-Level Water Vapor (6.2 µm, normalized onto globalwv scale).
  */
@@ -900,45 +933,12 @@ function styleWaterVapor(
   for (let i = 0; i < src.length; i += 4) {
     const sa = src[i + 3];
     if (sa < 12) continue;
-    const lum = src[i];
-    const aScale = sa / 255;
-
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    let a = 0;
-
-    if (lum < 114) {
-      const f = clamp01((lum - 74) / 40);
-      r = lerp(176, 178, f);
-      g = lerp(82, 128, f);
-      b = lerp(26, 66, f);
-      a = lerp(isDark ? 148 : 136, isDark ? 82 : 76, f);
-    } else if (lum < 138) {
-      const f = (lum - 114) / 24;
-      r = lerp(92, 34, f);
-      g = lerp(118, 146, f);
-      b = lerp(152, 198, f);
-      a = lerp(isDark ? 84 : 78, isDark ? 150 : 140, f);
-    } else if (lum < 172) {
-      const f = (lum - 138) / 34;
-      r = lerp(34, 152, f);
-      g = lerp(156, 228, f);
-      b = lerp(206, 252, f);
-      a = lerp(isDark ? 152 : 142, isDark ? 208 : 192, f);
-    } else {
-      const f = clamp01((lum - 172) / 34);
-      r = lerp(152, 248, f);
-      g = lerp(228, 252, f);
-      b = lerp(252, 255, f);
-      a = lerp(isDark ? 208 : 192, isDark ? 230 : 210, f);
-    }
-
+    const [r, g, b, a] = sampleWaterVaporColor(src[i], isDark);
     hasOpaque = true;
     out[i] = Math.round(r);
     out[i + 1] = Math.round(g);
     out[i + 2] = Math.round(b);
-    out[i + 3] = Math.round(a * aScale);
+    out[i + 3] = Math.round(a * (sa / 255));
   }
   return { rgba: out, hasOpaque };
 }
@@ -1089,6 +1089,297 @@ function styleAirMass(
   return { rgba: out, hasOpaque };
 }
 
+interface SatelliteCoverageFlags {
+  preferHimawari: boolean;
+  inGoesEastConus: boolean;
+  inGoesWestConus: boolean;
+  inGoesEastFd: boolean;
+  inGoesWestFd: boolean;
+  inHimawari: boolean;
+  inMeteosat: boolean;
+}
+
+interface SatCompositeResult {
+  rgba: Uint8ClampedArray | null;
+  hasOpaque: boolean;
+  cacheable: boolean;
+}
+
+interface SatFetchContext {
+  targetMs: number;
+  isLive: boolean;
+  z: number;
+  x: number;
+  y: number;
+  signal?: AbortSignal;
+  anyTransientFailure: boolean;
+}
+
+function getSatelliteCoverageFlags(z: number, x: number, y: number): SatelliteCoverageFlags {
+  const bounds = tileToGeoBounds(z, x, y);
+  const centerLon = (bounds.west + bounds.east) * 0.5;
+  const preferHimawari = centerLon >= 80 && centerLon <= 172;
+  return {
+    preferHimawari,
+    inGoesEastConus: intersects(bounds, GOES_EAST_CONUS_BOUNDS),
+    inGoesWestConus: intersects(bounds, GOES_WEST_CONUS_BOUNDS),
+    inGoesEastFd: intersects(bounds, GOES_EAST_FD_BOUNDS),
+    inGoesWestFd:
+      !preferHimawari &&
+      (intersects(bounds, GOES_WEST_FD_BOUNDS) || intersects(bounds, GOES_WEST_DATELINE_BOUNDS)),
+    inHimawari:
+      intersects(bounds, HIMAWARI_FD_BOUNDS) || intersects(bounds, HIMAWARI_DATELINE_BOUNDS),
+    inMeteosat: intersects(bounds, METEOSAT_FD_BOUNDS),
+  };
+}
+
+function isMostlyCovered(buf: Uint8ClampedArray): boolean {
+  let op = 0;
+  for (let py = 8; py < TILE_PX; py += 16) {
+    for (let pxIdx = 8; pxIdx < TILE_PX; pxIdx += 16) {
+      if (buf[(py * TILE_PX + pxIdx) * 4 + 3] >= 16) op++;
+    }
+  }
+  return op >= 244;
+}
+
+async function fetchRawSatProduct(
+  ctx: SatFetchContext,
+  product: string,
+): Promise<RawTileResult | null> {
+  const url = buildRealEarthTileUrl(product, ctx.targetMs, ctx.isLive, ctx.z, ctx.x, ctx.y);
+  const out = await fetchTilePixels(url, ctx.signal);
+  if (!out.ok) ctx.anyTransientFailure = true;
+  return out.result;
+}
+
+function wrapSatResult(
+  ctx: SatFetchContext,
+  res: { rgba: Uint8ClampedArray; hasOpaque: boolean },
+): SatCompositeResult {
+  return {
+    rgba: res.hasOpaque ? res.rgba : null,
+    hasOpaque: res.hasOpaque,
+    cacheable: res.hasOpaque || !ctx.anyTransientFailure,
+  };
+}
+
+function emptySatResult(ctx: SatFetchContext): SatCompositeResult {
+  return {
+    rgba: null,
+    hasOpaque: false,
+    cacheable: !ctx.anyTransientFailure && !ctx.signal?.aborted,
+  };
+}
+
+async function fetchPrioritizedProducts(
+  ctx: SatFetchContext,
+  products: Array<{ id: string; normalize?: 'ir' | 'wv' }>,
+): Promise<Uint8ClampedArray | null> {
+  let acc: Uint8ClampedArray | null = null;
+  for (const prod of products) {
+    if (ctx.signal?.aborted) return null;
+    const res = await fetchRawSatProduct(ctx, prod.id);
+    if (!res) continue;
+    let px = res.pixels;
+    if (prod.normalize === 'ir') px = normalizeGeoIrToGlobal(px);
+    else if (prod.normalize === 'wv') px = normalizeGeoWvToGlobal(px);
+
+    if (!acc) {
+      acc = px;
+      if (res.opaqueRatio >= 0.96) return acc;
+    } else {
+      acc = compositeOver(px, acc);
+      if (isMostlyCovered(acc)) return acc;
+    }
+  }
+  return acc;
+}
+
+function buildIrOrWvProductList(
+  cov: SatelliteCoverageFlags,
+  bandType: 'ir' | 'wv',
+): Array<{ id: string; normalize?: 'ir' | 'wv' }> {
+  const band = bandType === 'ir' ? 'BAND13' : 'BAND08';
+  const himaId = bandType === 'ir' ? 'HIMAWARI-B13' : 'HIMAWARI-B08';
+  const globalId = bandType === 'ir' ? 'globalir' : 'globalwv';
+  const prods: Array<{ id: string; normalize?: 'ir' | 'wv' }> = [];
+  if (cov.inGoesEastConus) prods.push({ id: `G19-ABI-CONUS-${band}`, normalize: bandType });
+  if (cov.inGoesWestConus) prods.push({ id: `G18-ABI-CONUS-${band}`, normalize: bandType });
+  if (cov.inGoesEastFd) prods.push({ id: `G19-ABI-FD-${band}`, normalize: bandType });
+  if (cov.inGoesWestFd) prods.push({ id: `G18-ABI-FD-${band}`, normalize: bandType });
+  if (cov.inHimawari) prods.push({ id: himaId, normalize: bandType });
+  prods.push({ id: globalId });
+  return prods;
+}
+
+async function fetchSingleBandSatTile(
+  mode: 'clouds' | 'ir' | 'wv' | 'vis',
+  theme: ResolvedTheme,
+  cov: SatelliteCoverageFlags,
+  ctx: SatFetchContext,
+): Promise<SatCompositeResult> {
+  if (mode === 'vis') {
+    const prods: Array<{ id: string }> = [];
+    if (cov.inGoesEastConus) prods.push({ id: 'G19-ABI-CONUS-BAND02' });
+    if (cov.inGoesWestConus) prods.push({ id: 'G18-ABI-CONUS-BAND02' });
+    if (cov.inHimawari) prods.push({ id: 'HIMAWARI-B03' });
+    if (cov.inMeteosat) prods.push({ id: 'Met11-SEVIRI-FD-BAND01' });
+    prods.push({ id: 'globalvis-tsp' });
+
+    const pixels = await fetchPrioritizedProducts(ctx, prods);
+    return pixels ? wrapSatResult(ctx, styleVisible(pixels, theme)) : emptySatResult(ctx);
+  }
+
+  const prods = buildIrOrWvProductList(cov, mode === 'wv' ? 'wv' : 'ir');
+  const pixels = await fetchPrioritizedProducts(ctx, prods);
+  if (!pixels) return emptySatResult(ctx);
+  if (mode === 'wv') return wrapSatResult(ctx, styleWaterVapor(pixels, theme));
+  return wrapSatResult(
+    ctx,
+    mode === 'clouds' ? styleNaturalClouds(pixels, theme) : styleEnhancedIr(pixels, theme),
+  );
+}
+
+async function compositeWithGlobalIrLimb(
+  ctx: SatFetchContext,
+  theme: ResolvedTheme,
+  styled: { rgba: Uint8ClampedArray; hasOpaque: boolean },
+): Promise<SatCompositeResult> {
+  const globalIr = await fetchRawSatProduct(ctx, 'globalir');
+  if (!globalIr) return wrapSatResult(ctx, styled);
+  const fallback = styleNaturalClouds(globalIr.pixels, theme);
+  return wrapSatResult(ctx, {
+    rgba: compositeOver(fallback.rgba, styled.rgba),
+    hasOpaque: fallback.hasOpaque || styled.hasOpaque,
+  });
+}
+
+async function fetchHimawariGeoColorTile(
+  ctx: SatFetchContext,
+  theme: ResolvedTheme,
+  fillLimbWithGlobalIr: boolean,
+): Promise<SatCompositeResult | null> {
+  const [tcRes, irRes] = await Promise.all([
+    fetchRawSatProduct(ctx, 'HIMAWARI-true-color'),
+    fetchRawSatProduct(ctx, 'HIMAWARI-B13'),
+  ]);
+  if (!tcRes && !irRes) return null;
+  const himaStyled = styleHimawariGeoColor(
+    tcRes?.pixels ?? null,
+    irRes ? normalizeGeoIrToGlobal(irRes.pixels) : null,
+    theme,
+  );
+  const rawRef = irRes?.pixels ?? tcRes?.pixels;
+  if (!fillLimbWithGlobalIr || !rawRef || isMostlyCovered(rawRef)) {
+    return wrapSatResult(ctx, himaStyled);
+  }
+  return compositeWithGlobalIrLimb(ctx, theme, himaStyled);
+}
+
+async function fetchGoesGeoColorTile(
+  ctx: SatFetchContext,
+  cov: SatelliteCoverageFlags,
+  theme: ResolvedTheme,
+): Promise<SatCompositeResult | null> {
+  const goesProds: Array<{ id: string }> = [];
+  if (cov.inGoesEastConus) goesProds.push({ id: 'G19-ABI-CONUS-geo-color' });
+  if (cov.inGoesWestConus) goesProds.push({ id: 'G18-ABI-CONUS-geo-color' });
+  if (cov.inGoesEastFd) goesProds.push({ id: 'G19-ABI-FD-geo-color' });
+  if (cov.inGoesWestFd) goesProds.push({ id: 'G18-ABI-FD-geo-color' });
+
+  const goesPx = await fetchPrioritizedProducts(ctx, goesProds);
+  if (!goesPx) return null;
+  const styledGoes = styleGeoColor(goesPx, theme);
+  if (isMostlyCovered(goesPx)) return wrapSatResult(ctx, styledGoes);
+  return compositeWithGlobalIrLimb(ctx, theme, styledGoes);
+}
+
+async function fetchGeoColorMode(
+  theme: ResolvedTheme,
+  cov: SatelliteCoverageFlags,
+  ctx: SatFetchContext,
+): Promise<SatCompositeResult> {
+  if (cov.preferHimawari && cov.inHimawari) {
+    const res = await fetchHimawariGeoColorTile(ctx, theme, true);
+    if (res) return res;
+  }
+
+  if (cov.inGoesEastFd || cov.inGoesWestFd) {
+    const res = await fetchGoesGeoColorTile(ctx, cov, theme);
+    if (res) return res;
+  }
+
+  if (cov.inHimawari) {
+    const res = await fetchHimawariGeoColorTile(ctx, theme, false);
+    if (res) return res;
+  }
+
+  if (cov.inMeteosat) {
+    const [visRes, irRes] = await Promise.all([
+      fetchRawSatProduct(ctx, 'Met11-SEVIRI-FD-BAND01'),
+      fetchRawSatProduct(ctx, 'globalir'),
+    ]);
+    if (visRes && irRes) {
+      const irStyled = styleNaturalClouds(irRes.pixels, theme);
+      const visStyled = styleVisible(visRes.pixels, theme);
+      return wrapSatResult(
+        ctx,
+        visStyled.hasOpaque
+          ? { rgba: compositeOver(irStyled.rgba, visStyled.rgba), hasOpaque: true }
+          : irStyled,
+      );
+    }
+    if (irRes) return wrapSatResult(ctx, styleNaturalClouds(irRes.pixels, theme));
+  }
+
+  const globalIr = await fetchRawSatProduct(ctx, 'globalir');
+  return globalIr
+    ? wrapSatResult(ctx, styleNaturalClouds(globalIr.pixels, theme))
+    : emptySatResult(ctx);
+}
+
+const RGB_SUFFIX_MAP: Record<
+  'night-fog' | 'convection' | 'fire' | 'airmass',
+  { goes: string; hima: string }
+> = {
+  'night-fog': { goes: 'night-microphysics', hima: 'HIMAWARI-night-microphysics' },
+  convection: { goes: 'convection', hima: 'HIMAWARI-convection' },
+  fire: { goes: 'fire-temperature-awips', hima: 'HIMAWARI-fire-temperature-awips' },
+  airmass: { goes: 'airmass', hima: 'HIMAWARI-airmass' },
+};
+
+async function fetchRgbMode(
+  mode: 'night-fog' | 'convection' | 'fire' | 'airmass',
+  theme: ResolvedTheme,
+  cov: SatelliteCoverageFlags,
+  ctx: SatFetchContext,
+): Promise<SatCompositeResult> {
+  const spec = RGB_SUFFIX_MAP[mode];
+  const prods: Array<{ id: string }> = [];
+  if (cov.inGoesEastConus) prods.push({ id: `G19-ABI-CONUS-${spec.goes}` });
+  if (cov.inGoesWestConus) prods.push({ id: `G18-ABI-CONUS-${spec.goes}` });
+  if (cov.inGoesEastFd) prods.push({ id: `G19-ABI-FD-${spec.goes}` });
+  if (cov.inGoesWestFd) prods.push({ id: `G18-ABI-FD-${spec.goes}` });
+  if (cov.inHimawari) prods.push({ id: spec.hima });
+
+  const rgbPx = await fetchPrioritizedProducts(ctx, prods);
+  if (rgbPx) {
+    if (mode === 'night-fog') return wrapSatResult(ctx, styleNightMicrophysics(rgbPx, theme));
+    if (mode === 'convection') return wrapSatResult(ctx, styleDayConvection(rgbPx, theme));
+    if (mode === 'fire') return wrapSatResult(ctx, styleFireTemperature(rgbPx, theme));
+    return wrapSatResult(ctx, styleAirMass(rgbPx, theme));
+  }
+
+  if (mode !== 'fire') {
+    const globalIr = await fetchRawSatProduct(ctx, 'globalir');
+    return globalIr
+      ? wrapSatResult(ctx, styleNaturalClouds(globalIr.pixels, theme))
+      : emptySatResult(ctx);
+  }
+  return emptySatResult(ctx);
+}
+
 /**
  * Fetches & composites a multi-constellation pixel buffer for `(mode, z, x, y)` at `targetMs`.
  * Seamless coverage: GOES-19/18 CONUS (5m) -> GOES-19/18 Full Disk (10m) -> Himawari-9 (10m)
@@ -1103,252 +1394,25 @@ async function fetchCompositeSatelliteTile(
   x: number,
   y: number,
   signal?: AbortSignal,
-): Promise<{ rgba: Uint8ClampedArray | null; hasOpaque: boolean; cacheable: boolean }> {
-  let anyTransientFailure = false;
-  const fetchRaw = async (url: string): Promise<RawTileResult | null> => {
-    const out = await fetchTilePixels(url, signal);
-    if (!out.ok) anyTransientFailure = true;
-    return out.result;
+): Promise<SatCompositeResult> {
+  const ctx: SatFetchContext = {
+    targetMs,
+    isLive,
+    z,
+    x,
+    y,
+    signal,
+    anyTransientFailure: false,
   };
-  const wrapStyled = (res: { rgba: Uint8ClampedArray; hasOpaque: boolean }) => ({
-    rgba: res.hasOpaque ? res.rgba : null,
-    hasOpaque: res.hasOpaque,
-    cacheable: res.hasOpaque || !anyTransientFailure,
-  });
-  const emptyResult = () => ({
-    rgba: null,
-    hasOpaque: false,
-    cacheable: !anyTransientFailure && !signal?.aborted,
-  });
+  const cov = getSatelliteCoverageFlags(z, x, y);
 
-  const bounds = tileToGeoBounds(z, x, y);
-  const centerLon = (bounds.west + bounds.east) * 0.5;
-  const preferHimawari = centerLon >= 80 && centerLon <= 172;
-  const inGoesEastConus = intersects(bounds, GOES_EAST_CONUS_BOUNDS);
-  const inGoesWestConus = intersects(bounds, GOES_WEST_CONUS_BOUNDS);
-  const inGoesEastFd = intersects(bounds, GOES_EAST_FD_BOUNDS);
-  const inGoesWestFd =
-    !preferHimawari &&
-    (intersects(bounds, GOES_WEST_FD_BOUNDS) || intersects(bounds, GOES_WEST_DATELINE_BOUNDS));
-  const inHimawari =
-    intersects(bounds, HIMAWARI_FD_BOUNDS) || intersects(bounds, HIMAWARI_DATELINE_BOUNDS);
-  const inMeteosat = intersects(bounds, METEOSAT_FD_BOUNDS);
-
-  // Sampled opacity coverage check so limb-edge tiles automatically composite fallback imagery underneath
-  const isMostlyCovered = (buf: Uint8ClampedArray): boolean => {
-    let op = 0;
-    for (let py = 8; py < TILE_PX; py += 16) {
-      for (let pxIdx = 8; pxIdx < TILE_PX; pxIdx += 16) {
-        if (buf[(py * TILE_PX + pxIdx) * 4 + 3] >= 16) op++;
-      }
-    }
-    return op >= 244; // >= 95% covered
-  };
-
-  // Helper: fetch prioritized candidate layers and composite partial sector edges over full disk / global
-  const fetchPrioritized = async (
-    products: Array<{ id: string; normalize?: 'ir' | 'wv' }>,
-  ): Promise<Uint8ClampedArray | null> => {
-    let acc: Uint8ClampedArray | null = null;
-    for (const prod of products) {
-      if (signal?.aborted) return null;
-      const url = buildRealEarthTileUrl(prod.id, targetMs, isLive, z, x, y);
-      const res = await fetchRaw(url);
-      if (!res) continue;
-      let px = res.pixels;
-      if (prod.normalize === 'ir') px = normalizeGeoIrToGlobal(px);
-      else if (prod.normalize === 'wv') px = normalizeGeoWvToGlobal(px);
-
-      if (!acc) {
-        acc = px;
-        if (res.opaqueRatio >= 0.96) return acc; // 100% covered — skip fallback fetches!
-      } else {
-        // Fill only transparent edge pixels of `acc` with the broader fallback layer
-        acc = compositeOver(px, acc);
-        if (isMostlyCovered(acc)) return acc;
-      }
-    }
-    return acc;
-  };
-
-  if (mode === 'clouds' || mode === 'ir') {
-    const prods: Array<{ id: string; normalize?: 'ir' }> = [];
-    if (inGoesEastConus) prods.push({ id: 'G19-ABI-CONUS-BAND13', normalize: 'ir' });
-    if (inGoesWestConus) prods.push({ id: 'G18-ABI-CONUS-BAND13', normalize: 'ir' });
-    if (inGoesEastFd) prods.push({ id: 'G19-ABI-FD-BAND13', normalize: 'ir' });
-    if (inGoesWestFd) prods.push({ id: 'G18-ABI-FD-BAND13', normalize: 'ir' });
-    if (inHimawari) prods.push({ id: 'HIMAWARI-B13', normalize: 'ir' });
-    prods.push({ id: 'globalir' });
-
-    const pixels = await fetchPrioritized(prods);
-    if (!pixels) return emptyResult();
-    return wrapStyled(
-      mode === 'clouds' ? styleNaturalClouds(pixels, theme) : styleEnhancedIr(pixels, theme),
-    );
+  if (mode === 'clouds' || mode === 'ir' || mode === 'wv' || mode === 'vis') {
+    return fetchSingleBandSatTile(mode, theme, cov, ctx);
   }
-
-  if (mode === 'wv') {
-    const prods: Array<{ id: string; normalize?: 'wv' }> = [];
-    if (inGoesEastConus) prods.push({ id: 'G19-ABI-CONUS-BAND08', normalize: 'wv' });
-    if (inGoesWestConus) prods.push({ id: 'G18-ABI-CONUS-BAND08', normalize: 'wv' });
-    if (inGoesEastFd) prods.push({ id: 'G19-ABI-FD-BAND08', normalize: 'wv' });
-    if (inGoesWestFd) prods.push({ id: 'G18-ABI-FD-BAND08', normalize: 'wv' });
-    if (inHimawari) prods.push({ id: 'HIMAWARI-B08', normalize: 'wv' });
-    prods.push({ id: 'globalwv' });
-
-    const pixels = await fetchPrioritized(prods);
-    if (!pixels) return emptyResult();
-    return wrapStyled(styleWaterVapor(pixels, theme));
-  }
-
-  if (mode === 'vis') {
-    const prods: Array<{ id: string }> = [];
-    if (inGoesEastConus) prods.push({ id: 'G19-ABI-CONUS-BAND02' });
-    if (inGoesWestConus) prods.push({ id: 'G18-ABI-CONUS-BAND02' });
-    if (inHimawari) prods.push({ id: 'HIMAWARI-B03' });
-    if (inMeteosat) prods.push({ id: 'Met11-SEVIRI-FD-BAND01' });
-    prods.push({ id: 'globalvis-tsp' });
-
-    const pixels = await fetchPrioritized(prods);
-    if (!pixels) return emptyResult();
-    return wrapStyled(styleVisible(pixels, theme));
-  }
-
   if (mode === 'geocolor') {
-    // East Asia, Japan, Australia & West Pacific: Himawari-9 True Color (day) + Band 13 IR (night)
-    if (preferHimawari && inHimawari) {
-      const [tcRes, irRes] = await Promise.all([
-        fetchRaw(buildRealEarthTileUrl('HIMAWARI-true-color', targetMs, isLive, z, x, y)),
-        fetchRaw(buildRealEarthTileUrl('HIMAWARI-B13', targetMs, isLive, z, x, y)),
-      ]);
-      if (tcRes || irRes) {
-        const himaStyled = styleHimawariGeoColor(
-          tcRes?.pixels ?? null,
-          irRes ? normalizeGeoIrToGlobal(irRes.pixels) : null,
-          theme,
-        );
-        // If Himawari disk limb leaves transparent corners (e.g. far northern Russia), fill seamlessly with Global IR
-        const rawRef = irRes?.pixels ?? tcRes?.pixels;
-        if (!rawRef || isMostlyCovered(rawRef)) {
-          return wrapStyled(himaStyled);
-        }
-        const globalIr = await fetchRaw(
-          buildRealEarthTileUrl('globalir', targetMs, isLive, z, x, y),
-        );
-        if (globalIr) {
-          const fallback = styleNaturalClouds(globalIr.pixels, theme);
-          return wrapStyled({
-            rgba: compositeOver(fallback.rgba, himaStyled.rgba),
-            hasOpaque: fallback.hasOpaque || himaStyled.hasOpaque,
-          });
-        }
-        return wrapStyled(himaStyled);
-      }
-    }
-
-    // Americas & Atlantic/Pacific: GOES-19 / GOES-18 5m CONUS + 10m Full Disk GeoColor
-    if (inGoesEastFd || inGoesWestFd) {
-      const goesProds: Array<{ id: string }> = [];
-      if (inGoesEastConus) goesProds.push({ id: 'G19-ABI-CONUS-geo-color' });
-      if (inGoesWestConus) goesProds.push({ id: 'G18-ABI-CONUS-geo-color' });
-      if (inGoesEastFd) goesProds.push({ id: 'G19-ABI-FD-geo-color' });
-      if (inGoesWestFd) goesProds.push({ id: 'G18-ABI-FD-geo-color' });
-
-      const goesPx = await fetchPrioritized(goesProds);
-      if (goesPx) {
-        const styledGoes = styleGeoColor(goesPx, theme);
-        if (isMostlyCovered(goesPx)) {
-          return wrapStyled(styledGoes);
-        }
-        // Fill limb edge (e.g. northern Canada > 60°N or mid-Atlantic) seamlessly with Global IR
-        const globalIr = await fetchRaw(
-          buildRealEarthTileUrl('globalir', targetMs, isLive, z, x, y),
-        );
-        if (globalIr) {
-          const fallback = styleNaturalClouds(globalIr.pixels, theme);
-          return wrapStyled({
-            rgba: compositeOver(fallback.rgba, styledGoes.rgba),
-            hasOpaque: fallback.hasOpaque || styledGoes.hasOpaque,
-          });
-        }
-        return wrapStyled(styledGoes);
-      }
-    }
-
-    // Dateline / East Pacific fallback to Himawari-9
-    if (inHimawari) {
-      const [tcRes, irRes] = await Promise.all([
-        fetchRaw(buildRealEarthTileUrl('HIMAWARI-true-color', targetMs, isLive, z, x, y)),
-        fetchRaw(buildRealEarthTileUrl('HIMAWARI-B13', targetMs, isLive, z, x, y)),
-      ]);
-      if (tcRes || irRes) {
-        return wrapStyled(
-          styleHimawariGeoColor(
-            tcRes?.pixels ?? null,
-            irRes ? normalizeGeoIrToGlobal(irRes.pixels) : null,
-            theme,
-          ),
-        );
-      }
-    }
-
-    // Europe / Africa: Meteosat-11 Visible (day) blended smoothly over IR (night)
-    if (inMeteosat) {
-      const [visRes, irRes] = await Promise.all([
-        fetchRaw(buildRealEarthTileUrl('Met11-SEVIRI-FD-BAND01', targetMs, isLive, z, x, y)),
-        fetchRaw(buildRealEarthTileUrl('globalir', targetMs, isLive, z, x, y)),
-      ]);
-      if (visRes && irRes) {
-        const irStyled = styleNaturalClouds(irRes.pixels, theme);
-        const visStyled = styleVisible(visRes.pixels, theme);
-        if (visStyled.hasOpaque) {
-          return wrapStyled({
-            rgba: compositeOver(irStyled.rgba, visStyled.rgba),
-            hasOpaque: true,
-          });
-        }
-        return wrapStyled(irStyled);
-      }
-      if (irRes) return wrapStyled(styleNaturalClouds(irRes.pixels, theme));
-    }
-
-    // Global fallback (polar latitudes / Indian Ocean)
-    const globalIr = await fetchRaw(buildRealEarthTileUrl('globalir', targetMs, isLive, z, x, y));
-    return globalIr ? wrapStyled(styleNaturalClouds(globalIr.pixels, theme)) : emptyResult();
+    return fetchGeoColorMode(theme, cov, ctx);
   }
-
-  // Pro Meteorologist RGB composites (GOES-19/18 CONUS 5m -> Full Disk 10m -> Himawari-9 10m -> Global IR fallback)
-  const suffixMap: Record<
-    'night-fog' | 'convection' | 'fire' | 'airmass',
-    { goes: string; hima: string }
-  > = {
-    'night-fog': { goes: 'night-microphysics', hima: 'HIMAWARI-night-microphysics' },
-    convection: { goes: 'convection', hima: 'HIMAWARI-convection' },
-    fire: { goes: 'fire-temperature-awips', hima: 'HIMAWARI-fire-temperature-awips' },
-    airmass: { goes: 'airmass', hima: 'HIMAWARI-airmass' },
-  };
-  const spec = suffixMap[mode];
-  const prods: Array<{ id: string }> = [];
-  if (inGoesEastConus) prods.push({ id: `G19-ABI-CONUS-${spec.goes}` });
-  if (inGoesWestConus) prods.push({ id: `G18-ABI-CONUS-${spec.goes}` });
-  if (inGoesEastFd) prods.push({ id: `G19-ABI-FD-${spec.goes}` });
-  if (inGoesWestFd) prods.push({ id: `G18-ABI-FD-${spec.goes}` });
-  if (inHimawari) prods.push({ id: spec.hima });
-
-  const rgbPx = await fetchPrioritized(prods);
-  if (rgbPx) {
-    if (mode === 'night-fog') return wrapStyled(styleNightMicrophysics(rgbPx, theme));
-    if (mode === 'convection') return wrapStyled(styleDayConvection(rgbPx, theme));
-    if (mode === 'fire') return wrapStyled(styleFireTemperature(rgbPx, theme));
-    return wrapStyled(styleAirMass(rgbPx, theme));
-  }
-
-  // Graceful subtle cloud fallback outside GOES/Himawari RGB disks (e.g. Europe/Indian Ocean)
-  if (mode !== 'fire') {
-    const globalIr = await fetchRaw(buildRealEarthTileUrl('globalir', targetMs, isLive, z, x, y));
-    return globalIr ? wrapStyled(styleNaturalClouds(globalIr.pixels, theme)) : emptyResult();
-  }
-  return emptyResult();
+  return fetchRgbMode(mode, theme, cov, ctx);
 }
 
 /**
@@ -1390,65 +1454,84 @@ export function bumpSatelliteFetchGeneration(): number {
   return queueGeneration;
 }
 
-function drainQueue(): void {
-  while (activeFetchCount < MAX_CONCURRENT_FETCHES && queuedJobs.length > 0) {
-    // Pick highest-priority (lowest priority number), newest-generation job
-    let bestIdx = 0;
-    for (let i = 1; i < queuedJobs.length; i++) {
-      const a = queuedJobs[i];
-      const b = queuedJobs[bestIdx];
-      if (a.priority < b.priority || (a.priority === b.priority && a.generation > b.generation)) {
-        bestIdx = i;
+function pickNextSatJob(): SatQueueJob {
+  let bestIdx = 0;
+  for (let i = 1; i < queuedJobs.length; i++) {
+    const a = queuedJobs[i];
+    const b = queuedJobs[bestIdx];
+    if (a.priority < b.priority || (a.priority === b.priority && a.generation > b.generation)) {
+      bestIdx = i;
+    }
+  }
+  return queuedJobs.splice(bestIdx, 1)[0];
+}
+
+async function runSatQueueJob(job: SatQueueJob, jobClearGen: number): Promise<void> {
+  try {
+    await ensureSatelliteCatalog();
+    const styled = await fetchCompositeSatelliteTile(
+      job.mode,
+      job.theme,
+      job.targetMs,
+      job.isLive,
+      job.z,
+      job.x,
+      job.y,
+    );
+    if (jobClearGen !== clearGeneration) return;
+    if (styled.hasOpaque && styled.rgba) {
+      failedTileRetryUntil.delete(job.key);
+      setStyledCache(job.key, styled.rgba);
+    } else if (styled.cacheable) {
+      failedTileRetryUntil.delete(job.key);
+      setStyledCache(job.key, null);
+    } else {
+      recordSatTileFailure(job.key);
+      return;
+    }
+    for (const cb of job.callbacks) {
+      try {
+        cb();
+      } catch {
+        // ignore
       }
     }
-    const [job] = queuedJobs.splice(bestIdx, 1);
+  } catch {
+    if (jobClearGen === clearGeneration) {
+      recordSatTileFailure(job.key);
+    }
+  } finally {
+    if (pendingJobs.get(job.key) === job) {
+      pendingJobs.delete(job.key);
+    }
+    activeFetchCount = Math.max(0, activeFetchCount - 1);
+    drainQueue();
+  }
+}
+
+function drainQueue(): void {
+  while (activeFetchCount < MAX_CONCURRENT_FETCHES && queuedJobs.length > 0) {
+    const job = pickNextSatJob();
     const jobClearGen = clearGeneration;
     activeFetchCount++;
-
-    void (async () => {
-      try {
-        await ensureSatelliteCatalog();
-        const styled = await fetchCompositeSatelliteTile(
-          job.mode,
-          job.theme,
-          job.targetMs,
-          job.isLive,
-          job.z,
-          job.x,
-          job.y,
-        );
-        if (jobClearGen !== clearGeneration) return;
-        if (styled.hasOpaque && styled.rgba) {
-          failedTileRetryUntil.delete(job.key);
-          setStyledCache(job.key, styled.rgba);
-        } else if (styled.cacheable) {
-          failedTileRetryUntil.delete(job.key);
-          setStyledCache(job.key, null);
-        } else {
-          // Transient error: keep uncached with short polite backoff so it retries cleanly
-          recordSatTileFailure(job.key);
-          return;
-        }
-        for (const cb of job.callbacks) {
-          try {
-            cb();
-          } catch {
-            // ignore
-          }
-        }
-      } catch {
-        if (jobClearGen === clearGeneration) {
-          recordSatTileFailure(job.key);
-        }
-      } finally {
-        if (pendingJobs.get(job.key) === job) {
-          pendingJobs.delete(job.key);
-        }
-        activeFetchCount = Math.max(0, activeFetchCount - 1);
-        drainQueue();
-      }
-    })();
+    void runSatQueueJob(job, jobClearGen);
   }
+}
+
+function evictLowestPriorityQueuedJob(priority: number): boolean {
+  let dropIdx = -1;
+  for (let i = 0; i < queuedJobs.length; i++) {
+    const cur = queuedJobs[i];
+    const isLower =
+      cur.priority > priority || (cur.priority === priority && cur.generation < queueGeneration);
+    if (isLower && (dropIdx === -1 || cur.priority > queuedJobs[dropIdx].priority)) {
+      dropIdx = i;
+    }
+  }
+  if (dropIdx === -1) return false;
+  const [dropped] = queuedJobs.splice(dropIdx, 1);
+  pendingJobs.delete(dropped.key);
+  return true;
 }
 
 /**
@@ -1480,22 +1563,8 @@ export function requestSatTileAsync(
     return;
   }
 
-  // Enforce bounded queue size — drop lowest-priority oldest lookahead item if saturated
-  if (queuedJobs.length >= MAX_QUEUE_SIZE) {
-    let dropIdx = -1;
-    for (let i = 0; i < queuedJobs.length; i++) {
-      if (
-        queuedJobs[i].priority > priority ||
-        (queuedJobs[i].priority === priority && queuedJobs[i].generation < queueGeneration)
-      ) {
-        if (dropIdx === -1 || queuedJobs[i].priority > queuedJobs[dropIdx].priority) {
-          dropIdx = i;
-        }
-      }
-    }
-    if (dropIdx === -1) return;
-    const [dropped] = queuedJobs.splice(dropIdx, 1);
-    pendingJobs.delete(dropped.key);
+  if (queuedJobs.length >= MAX_QUEUE_SIZE && !evictLowestPriorityQueuedJob(priority)) {
+    return;
   }
 
   const job: SatQueueJob = {
@@ -1527,69 +1596,77 @@ export function buildBaricSatTileUrl(
   return `baric-sat://${mode}/${theme}/${bucket}/{z}/{x}/{y}`;
 }
 
+function parseBaricSatUrl(url: string): {
+  mode: ActiveSatelliteMode;
+  theme: ResolvedTheme;
+  bucket: number;
+  z: number;
+  x: number;
+  y: number;
+} | null {
+  const match = /^baric-sat:\/\/([a-z-]+)\/(dark|light)\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(url);
+  if (!match) return null;
+  const mode = match[1] as ActiveSatelliteMode;
+  if (!(mode in SATELLITE_LAYERS)) return null;
+  const z = Number(match[4]);
+  const x = Number(match[5]);
+  const y = Number(match[6]);
+  const maxCoord = 2 ** z;
+  if (z > 14 || x >= maxCoord || y >= maxCoord) return null;
+  return {
+    mode,
+    theme: match[2] as ResolvedTheme,
+    bucket: Number(match[3]),
+    z,
+    x,
+    y,
+  };
+}
+
+async function handleBaricSatRequest(
+  url: string,
+  signal: AbortSignal,
+): Promise<{ data: ImageBitmap }> {
+  const parsed = parseBaricSatUrl(url);
+  if (!parsed) return { data: await createEmptyBitmap() };
+  const { mode, theme, bucket, z, x, y } = parsed;
+
+  const slotKey = buildSatelliteSlotKey(Date.now(), true, bucket);
+  const cached = getCachedSatTile(mode, theme, slotKey, z, x, y);
+  if (cached !== undefined) {
+    if (!cached) return { data: await createEmptyBitmap() };
+    return {
+      data: await createImageBitmap(new ImageData(new Uint8ClampedArray(cached), TILE_PX, TILE_PX)),
+    };
+  }
+
+  const reqClearGen = clearGeneration;
+  await ensureSatelliteCatalog();
+  if (signal.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  const styled = await fetchCompositeSatelliteTile(mode, theme, Date.now(), true, z, x, y, signal);
+  if (signal.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  const key = buildSatCacheKey(mode, theme, slotKey, z, x, y);
+  if (reqClearGen === clearGeneration && styled.cacheable) {
+    setStyledCache(key, styled.hasOpaque ? styled.rgba : null);
+  }
+  if (!styled.hasOpaque || !styled.rgba) return { data: await createEmptyBitmap() };
+  return {
+    data: await createImageBitmap(
+      new ImageData(new Uint8ClampedArray(styled.rgba), TILE_PX, TILE_PX),
+    ),
+  };
+}
+
 export function registerBaricSatProtocol(): void {
   if (protocolRegistered) return;
   protocolRegistered = true;
 
-  maplibregl.addProtocol(
-    'baric-sat',
-    async (params, abortController): Promise<{ data: ImageBitmap }> => {
-      const match = /^baric-sat:\/\/([a-z-]+)\/(dark|light)\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(
-        params.url,
-      );
-      if (!match) return { data: await createEmptyBitmap() };
-
-      const mode = match[1] as ActiveSatelliteMode;
-      if (!(mode in SATELLITE_LAYERS)) return { data: await createEmptyBitmap() };
-      const theme = match[2] as ResolvedTheme;
-      const bucket = Number(match[3]);
-      const z = Number(match[4]);
-      const x = Number(match[5]);
-      const y = Number(match[6]);
-      if (z > 14) return { data: await createEmptyBitmap() };
-      const maxCoord = 2 ** z;
-      if (x >= maxCoord || y >= maxCoord) return { data: await createEmptyBitmap() };
-
-      const slotKey = buildSatelliteSlotKey(Date.now(), true, bucket);
-      const cached = getCachedSatTile(mode, theme, slotKey, z, x, y);
-      if (cached !== undefined) {
-        if (!cached) return { data: await createEmptyBitmap() };
-        return {
-          data: await createImageBitmap(
-            new ImageData(new Uint8ClampedArray(cached), TILE_PX, TILE_PX),
-          ),
-        };
-      }
-
-      const reqClearGen = clearGeneration;
-      await ensureSatelliteCatalog();
-      if (abortController.signal.aborted) {
-        throw new DOMException('Aborted', 'AbortError');
-      }
-      const styled = await fetchCompositeSatelliteTile(
-        mode,
-        theme,
-        Date.now(),
-        true,
-        z,
-        x,
-        y,
-        abortController.signal,
-      );
-      if (abortController.signal.aborted) {
-        throw new DOMException('Aborted', 'AbortError');
-      }
-      const key = buildSatCacheKey(mode, theme, slotKey, z, x, y);
-      if (reqClearGen === clearGeneration && styled.cacheable) {
-        setStyledCache(key, styled.hasOpaque ? styled.rgba : null);
-      }
-      if (!styled.hasOpaque || !styled.rgba) return { data: await createEmptyBitmap() };
-      return {
-        data: await createImageBitmap(
-          new ImageData(new Uint8ClampedArray(styled.rgba), TILE_PX, TILE_PX),
-        ),
-      };
-    },
+  maplibregl.addProtocol('baric-sat', (params, abortController): Promise<{ data: ImageBitmap }> =>
+    handleBaricSatRequest(params.url, abortController.signal),
   );
 }
 
