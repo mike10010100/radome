@@ -1443,7 +1443,7 @@ export function App() {
           setView3D((v) => !v);
         } else if (key === 'b') {
           handleCycleBasemap();
-        } else if (key === 'p') {
+        } else if (key === 'n' || key === 'p') {
           handleTogglePro();
         } else if (key === 'w') {
           setWindEnabled((v) => !v);

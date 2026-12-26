@@ -16,12 +16,12 @@ import {
   Loader2,
   Map as MapIcon,
   MapPin,
+  Radar,
   Radio,
   Ruler,
   Search,
   Settings2,
   SlidersHorizontal,
-  Sparkles,
   Star,
   Waves,
   Wind,
@@ -706,7 +706,7 @@ export function TopBar(props: TopBarProps) {
                       <span className="row-sub">{item.subtitle}</span>
                     </span>
                     {item.kind === 'station' && (
-                      <span className="micro-badge">Pro Dome</span>
+                      <span className="micro-badge">Radar Dome</span>
                     )}
                   </button>
                 </li>
@@ -910,20 +910,20 @@ export function TopBar(props: TopBarProps) {
             </span>
           </button>
 
-          {/* Pro Mode Toggle */}
+          {/* Nerd Mode Toggle (100% free raw radar & meteorology tools) */}
           <button
             type="button"
             className={`pro-toggle-btn action-item-pro ${proMode ? 'is-pro' : ''}`}
             onClick={onTogglePro}
             aria-pressed={proMode}
-            title="Toggle Pro Mode (NEXRAD Level II, FAA TDWR, Velocity, CC, GOES Satellite)"
+            title="Toggle Nerd Mode — free raw NEXRAD Level II, FAA TDWR, Velocity, CC, 3D Volumes & RGB Satellite (N / P)"
           >
             {proMode ? (
               <SlidersHorizontal size={15} aria-hidden="true" />
             ) : (
-              <Sparkles size={15} aria-hidden="true" />
+              <Radar size={15} aria-hidden="true" />
             )}
-            <span>Pro</span>
+            <span>Nerd</span>
           </button>
 
           {/* Shareable Link Copy Button (per modern-web-guidance/copy-button) */}
@@ -1298,11 +1298,11 @@ export function TopBar(props: TopBarProps) {
               </div>
               {proMode && (
                 <div className="sat-pro-group">
-                  <span className="sat-pro-label">Pro Meteorologist RGBs</span>
+                  <span className="sat-pro-label">Meteorologist RGBs</span>
                   <div
                     className="sat-mode-grid sat-mode-grid-2"
                     role="radiogroup"
-                    aria-label="Pro satellite RGB composites"
+                    aria-label="Meteorologist satellite RGB composites"
                     onKeyDown={handleRadioGroupKeyDown}
                   >
                     {(

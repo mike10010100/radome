@@ -900,7 +900,7 @@ export function LocationDrawer(props: LocationDrawerProps) {
                     className="inspect-dome-btn"
                     onClick={() => onInspectStation(weather.nearestStation!.station)}
                   >
-                    Open in Pro Radar →
+                    Open in Nerd Radar →
                   </button>
                 </div>
               )}

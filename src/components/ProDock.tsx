@@ -248,7 +248,7 @@ export function ProDock(props: ProDockProps) {
       <div
         className={`pro-collapsed-bar glass-pill ${measureMode ? 'has-measure-bar' : ''}`}
         role="region"
-        aria-label="Pro radar quick controls"
+        aria-label="Nerd radar quick controls"
       >
         {selectedStation ? (
           <>
@@ -264,7 +264,7 @@ export function ProDock(props: ProDockProps) {
                     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
                     el.scrollTo({ left: Math.max(0, el.scrollLeft - step), behavior: reduced ? 'auto' : 'smooth' });
                   }}
-                  aria-label="Scroll Pro controls left"
+                  aria-label="Scroll Nerd controls left"
                 >
                   <ChevronLeft size={15} aria-hidden="true" />
                 </button>
@@ -277,8 +277,8 @@ export function ProDock(props: ProDockProps) {
                 type="button"
                 className="pro-pill-station"
                 onClick={onToggleOpen}
-                title="Open Pro controls panel (tilts, scans, overlays)"
-                aria-label={`Open Pro controls for ${selectedStation.id}`}
+                title="Open Nerd controls panel (tilts, scans, overlays)"
+                aria-label={`Open Nerd controls for ${selectedStation.id}`}
               >
                 {level2Status ? (
                   <Loader2 size={13} className="spin accent" aria-hidden="true" />
@@ -385,7 +385,7 @@ export function ProDock(props: ProDockProps) {
                     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
                     el.scrollTo({ left: el.scrollLeft + step, behavior: reduced ? 'auto' : 'smooth' });
                   }}
-                  aria-label="More Pro tools — scroll right"
+                  aria-label="More Nerd tools — scroll right"
                 >
                   <ChevronRight size={15} aria-hidden="true" />
                 </button>
@@ -397,8 +397,8 @@ export function ProDock(props: ProDockProps) {
                 type="button"
                 className="pro-pill-expand"
                 onClick={onToggleOpen}
-                aria-label="Open full Pro controls panel"
-                title="Open Pro controls (tilts, scans, overlays)"
+                aria-label="Open full Nerd controls panel"
+                title="Open Nerd controls (tilts, scans, overlays)"
               >
                 <SlidersHorizontal size={13} aria-hidden="true" />
                 <span className="pro-pill-expand-lbl">Controls</span>
@@ -421,17 +421,17 @@ export function ProDock(props: ProDockProps) {
               type="button"
               className="pro-pill-expand is-standalone"
               onClick={onToggleOpen}
-              aria-label="Open Pro controls panel"
+              aria-label="Open Nerd controls panel"
             >
               <SlidersHorizontal size={13} aria-hidden="true" />
-              <span>Pro Controls</span>
+              <span>Nerd Controls</span>
             </button>
             <button
               type="button"
               className="pro-pill-close"
               onClick={onExitPro}
-              aria-label="Exit Pro Mode"
-              title="Exit Pro Mode"
+              aria-label="Exit Nerd Mode"
+              title="Exit Nerd Mode"
             >
               <X size={13} aria-hidden="true" />
               <span className="show-mobile-lbl">Exit</span>
@@ -443,19 +443,19 @@ export function ProDock(props: ProDockProps) {
   }
 
   return (
-    <aside className="pro-dock glass-surface" aria-label="Pro meteorology controls">
+    <aside className="pro-dock glass-surface" aria-label="Nerd meteorology controls">
       <div className="pro-dock-header">
         <span className="pro-dock-heading">
           <SlidersHorizontal size={13} aria-hidden="true" />
-          <span>Pro Controls</span>
+          <span>Nerd Controls</span>
         </span>
         <div className="pro-dock-header-actions">
           <button
             type="button"
             className="pro-hide-btn"
             onClick={onToggleOpen}
-            aria-label="Hide Pro controls panel to view full map"
-            title="Hide panel (keeps single-site radar & Pro layers active)"
+            aria-label="Hide Nerd controls panel to view full map"
+            title="Hide panel (keeps single-site radar & Nerd layers active)"
           >
             <PanelLeftClose size={13} aria-hidden="true" />
             <span>Hide</span>
@@ -464,8 +464,8 @@ export function ProDock(props: ProDockProps) {
             type="button"
             className="icon-mini-btn"
             onClick={onExitPro}
-            aria-label="Exit Pro Mode"
-            title="Exit Pro Mode"
+            aria-label="Exit Nerd Mode"
+            title="Exit Nerd Mode"
           >
             <X size={14} aria-hidden="true" />
           </button>
@@ -1134,11 +1134,11 @@ export function ProDock(props: ProDockProps) {
           ))}
         </div>
         <div className="sat-pro-group">
-          <span className="sat-pro-label">Pro Meteorologist RGBs</span>
+          <span className="sat-pro-label">Meteorologist RGBs</span>
           <div
             className="sat-mode-grid sat-mode-grid-2"
             role="radiogroup"
-            aria-label="Pro satellite RGB composites"
+            aria-label="Meteorologist satellite RGB composites"
             onKeyDown={handleRadioGroupKeyDown}
           >
             {(

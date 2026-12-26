@@ -265,9 +265,10 @@ export function parseUrlHash(hash: string): ParsedUrlState {
     out.hasAnyParam = true;
   }
 
-  const proVal = parseBoolParam(params.get('pro'));
-  if (proVal !== undefined) {
-    out.proMode = proVal;
+  // Accept both `&nerd=1` and legacy `&pro=1` so existing shared links keep working
+  const nerdVal = parseBoolParam(params.get('nerd')) ?? parseBoolParam(params.get('pro'));
+  if (nerdVal !== undefined) {
+    out.proMode = nerdVal;
     out.hasAnyParam = true;
   }
 
@@ -507,7 +508,7 @@ export function serializeUrlHash(state: ShareableAppState): string {
   if (state.view3D && !state.stormRelief3D) parts.push('relief=0');
   if (state.view3D && state.estimatedRelief3D) parts.push('est3d=1');
 
-  if (state.proMode) parts.push('pro=1');
+  if (state.proMode) parts.push('nerd=1');
   if (state.windEnabled) parts.push(`wind=${state.windAltitude}`);
   if (state.isobarsEnabled) parts.push('iso=1');
   if (state.wavesEnabled) parts.push('waves=1');
