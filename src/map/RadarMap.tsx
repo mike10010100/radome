@@ -62,6 +62,7 @@ import {
   windGridCoversViewport,
 } from '../providers/wind';
 import { buildGeodesicLine } from '../utils/geoMeasure';
+import { formatTempDeg } from '../utils/units';
 import type { MapCaptureHandle } from '../utils/stormClipExporter';
 import type {
   BasemapStyle,
@@ -84,7 +85,7 @@ import type {
   TimelineFrame,
   TripCorridorEvaluation,
   TripEndpoint,
-  UnitsSystem,
+  UnitPreferences,
   WeatherAlertFeature,
   WindAltitude,
   WindGrid,
@@ -143,7 +144,7 @@ interface RadarMapProps {
   windAltitude: WindAltitude;
   isobarsEnabled: boolean;
   wavesEnabled: boolean;
-  units: UnitsSystem;
+  units: UnitPreferences;
   liquidFlow: boolean;
   minDbz: number;
   stormBloom: boolean;
@@ -2042,12 +2043,12 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     frames,
   ]);
 
-  // 3b2. Switch isobar contour & H/L center unit labels live between hPa (metric) and inHg (imperial)
+  // 3b2. Switch isobar contour & H/L center unit labels live between hPa and inHg
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReadyRef.current) return;
     syncIsobarLabelUnits(map, units);
-  }, [units, theme]);
+  }, [units.pressure, theme]);
 
   // 3b3. Synchronize Marine Wave Height GPU layer & directional Swell Arrows
   useEffect(() => {
@@ -2547,7 +2548,7 @@ function setupOverlayLayers(
   volumetricLayer: VolumetricRadarLayer,
   windLayer: WindParticleLayer,
   theme: ResolvedTheme,
-  units: UnitsSystem,
+  units: UnitPreferences,
 ): void {
   const emptyFc: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
@@ -2678,7 +2679,7 @@ function setupOverlayLayers(
           visibility: 'none',
           'symbol-placement': 'line',
           'symbol-spacing': 300,
-          'text-field': ['get', units === 'imperial' ? 'labelImperial' : 'labelMetric'],
+          'text-field': ['get', units.pressure === 'inHg' ? 'labelImperial' : 'labelMetric'],
           'text-font': ['Noto Sans Regular'],
           'text-size': 11,
           'text-letter-spacing': 0.04,
@@ -4200,10 +4201,7 @@ function syncOverlaysAndVectors(
         type: 'FeatureCollection',
         features: tripEvaluation.waypoints.map((wp) => {
           const isEnd = wp.index === 0 || wp.index === lastWpIdx;
-          const tempStr =
-            units === 'imperial'
-              ? `${Math.round((wp.tempC * 9) / 5 + 32)}°`
-              : `${Math.round(wp.tempC)}°`;
+          const tempStr = formatTempDeg(wp.tempC, units);
           const label = wp.index === 0 ? 'A' : wp.index === lastWpIdx ? 'B' : tempStr;
           return {
             type: 'Feature',
@@ -4304,14 +4302,14 @@ function syncOverlaysAndVectors(
   }
 }
 
-function buildCenterBadgeTextField(units: UnitsSystem): maplibregl.ExpressionSpecification {
+function buildCenterBadgeTextField(units: UnitPreferences): maplibregl.ExpressionSpecification {
   return [
     'format',
     ['get', 'kind'],
     { 'font-scale': 2.2 },
     '\n',
     {},
-    ['get', units === 'imperial' ? 'valueImperial' : 'valueMetric'],
+    ['get', units.pressure === 'inHg' ? 'valueImperial' : 'valueMetric'],
     { 'font-scale': 0.92 },
   ];
 }
@@ -4334,11 +4332,11 @@ function applyIsobarBundleToMap(
   if (map.getLayer(CENTERS_BADGE)) map.setLayoutProperty(CENTERS_BADGE, 'visibility', vis);
 }
 
-function syncIsobarLabelUnits(map: maplibregl.Map, units: UnitsSystem): void {
+function syncIsobarLabelUnits(map: maplibregl.Map, units: UnitPreferences): void {
   if (map.getLayer(ISOBARS_LABEL)) {
     map.setLayoutProperty(ISOBARS_LABEL, 'text-field', [
       'get',
-      units === 'imperial' ? 'labelImperial' : 'labelMetric',
+      units.pressure === 'inHg' ? 'labelImperial' : 'labelMetric',
     ]);
   }
   if (map.getLayer(CENTERS_BADGE)) {

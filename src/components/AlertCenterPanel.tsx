@@ -40,11 +40,12 @@ import {
 } from '../providers/alertWatchdog';
 import { searchLocations } from '../providers/weather';
 import { handleRadioGroupKeyDown } from '../utils/a11y';
+import { formatTempWithUnit, formatWindSpeedKmh } from '../utils/units';
 import type {
   AlertWatchdogRules,
   PrecipMinIntensity,
   SearchResult,
-  UnitsSystem,
+  UnitPreferences,
   WarningTier,
   WatchdogLogEntry,
   WeatherAlertFeature,
@@ -62,7 +63,7 @@ interface AlertCenterPanelProps {
   onRefreshNow: () => void;
   logEntries: WatchdogLogEntry[];
   onClearLog: () => void;
-  units: UnitsSystem;
+  units: UnitPreferences;
   hasUserLocation: boolean;
   locating: boolean;
   onLocateMe: () => void;
@@ -77,20 +78,16 @@ interface AlertCenterPanelProps {
 
 const HOURS_24 = Array.from({ length: 24 }, (_, i) => i);
 
-function fmtTemp(c: number, units: UnitsSystem): string {
-  return units === 'imperial'
-    ? `${Math.round((c * 9) / 5 + 32)}°F`
-    : `${Math.round(c)}°C`;
+function fmtTemp(c: number, units: UnitPreferences): string {
+  return formatTempWithUnit(c, units);
 }
 
-function fmtSpeed(kmh: number, units: UnitsSystem): string {
-  return units === 'imperial'
-    ? `${Math.round(kmh * 0.621371)} mph`
-    : `${Math.round(kmh)} km/h`;
+function fmtSpeed(kmh: number, units: UnitPreferences): string {
+  return formatWindSpeedKmh(kmh, units);
 }
 
-function fmtDist(km: number, units: UnitsSystem): string {
-  return units === 'imperial'
+function fmtDist(km: number, units: UnitPreferences): string {
+  return units.distance === 'mi'
     ? `${Math.max(1, Math.round(km * 0.621371))} mi`
     : `${Math.max(1, Math.round(km))} km`;
 }
@@ -332,15 +329,15 @@ export function AlertCenterPanel(props: AlertCenterPanelProps) {
 
   const windOptions: Array<{ val: number | null; label: string }> = [
     { val: null, label: 'Off' },
-    { val: 48, label: units === 'imperial' ? '30 mph' : '50 km/h' },
-    { val: 64, label: units === 'imperial' ? '40 mph' : '65 km/h' },
-    { val: 80, label: units === 'imperial' ? '50 mph' : '80 km/h' },
+    { val: 48, label: formatWindSpeedKmh(48, units) },
+    { val: 64, label: formatWindSpeedKmh(64, units) },
+    { val: 80, label: formatWindSpeedKmh(80, units) },
   ];
 
   const lightningOptions: Array<{ val: 16 | 24 | 40; label: string }> = [
-    { val: 16, label: units === 'imperial' ? '10 mi' : '16 km' },
-    { val: 24, label: units === 'imperial' ? '15 mi' : '24 km' },
-    { val: 40, label: units === 'imperial' ? '25 mi' : '40 km' },
+    { val: 16, label: units.distance === 'mi' ? '10 mi' : '16 km' },
+    { val: 24, label: units.distance === 'mi' ? '15 mi' : '24 km' },
+    { val: 40, label: units.distance === 'mi' ? '25 mi' : '40 km' },
   ];
 
   const warningTierOptions: Array<{ val: WarningTier; label: string }> = [
@@ -1013,7 +1010,7 @@ export function AlertCenterPanel(props: AlertCenterPanelProps) {
               <div className="alert-rule-row">
                 <span className="alert-rule-label">
                   <Snowflake size={14} aria-hidden="true" />
-                  Freeze / Black Ice ({units === 'imperial' ? '≤ 32°F' : '≤ 0°C'})
+                  Freeze / Black Ice ({units.temp === 'F' ? '≤ 32°F' : '≤ 0°C'})
                 </span>
                 <button
                   type="button"

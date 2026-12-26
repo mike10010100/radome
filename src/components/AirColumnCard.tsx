@@ -2,7 +2,8 @@ import { useMemo } from 'react';
 import { ChevronRight, Layers } from 'lucide-react';
 import type { AirColumnAnalysis24h } from '../providers/airColumnPhysics';
 import { vectorFromSpeedAndFromDeg } from '../providers/steeringFlow';
-import type { HourlyAirColumn, UnitsSystem } from '../types/radar';
+import { formatTempDeg } from '../utils/units';
+import type { HourlyAirColumn, UnitPreferences } from '../types/radar';
 
 const KMH_TO_KT = 0.5399568;
 
@@ -10,28 +11,26 @@ interface AirColumnCardProps {
   airColumn: HourlyAirColumn[];
   analysis: AirColumnAnalysis24h;
   elevationM?: number;
-  units: UnitsSystem;
+  units: UnitPreferences;
   open: boolean;
   onToggleOpen: (nextOpen: boolean) => void;
   selectedHourIdx: number;
   onSelectHourIdx: (idx: number) => void;
 }
 
-function fmtTemp(c: number, units: UnitsSystem): string {
-  return units === 'imperial'
-    ? `${Math.round((c * 9) / 5 + 32)}°`
-    : `${Math.round(c)}°`;
+function fmtTemp(c: number, units: UnitPreferences): string {
+  return formatTempDeg(c, units);
 }
 
 function fmtFreezingLevel(
   freezingLevelM: number | null,
   elevationM: number | undefined,
-  units: UnitsSystem,
+  units: UnitPreferences,
 ): string {
   if (freezingLevelM == null || !Number.isFinite(freezingLevelM)) return '—';
   const elev = typeof elevationM === 'number' && Number.isFinite(elevationM) ? elevationM : 0;
   if (freezingLevelM <= elev + 40) return 'At surface';
-  if (units === 'imperial') {
+  if (units.distance === 'mi') {
     const ft = Math.round((freezingLevelM * 3.28084) / 100) * 100;
     return `${ft.toLocaleString()} ft`;
   }
@@ -353,7 +352,7 @@ export function AirColumnCard(props: AirColumnCardProps) {
                     textAnchor="middle"
                     className="sounding-zero-label"
                   >
-                    {units === 'imperial' ? '32°F' : '0°C'}
+                    {units.temp === 'F' ? '32°F' : '0°C'}
                   </text>
                 </g>
               )}

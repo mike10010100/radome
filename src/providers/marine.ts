@@ -1,7 +1,9 @@
 import { fetchWithTimeout, safeParseJson } from '../utils/fetchWithTimeout';
+import { resolveUnitPreferences } from '../utils/units';
 import type {
   MarineGrid,
   PointMarineSummary,
+  UnitPreferences,
   UnitsSystem,
 } from '../types/radar';
 
@@ -594,9 +596,10 @@ export async function fetchPointMarine(
   }
 }
 
-export function formatWaveHeight(meters: number, units: UnitsSystem): string {
+export function formatWaveHeight(meters: number, units: UnitPreferences | UnitsSystem): string {
   if (!Number.isFinite(meters)) return '—';
-  if (units === 'imperial') {
+  const prefs = resolveUnitPreferences(units);
+  if (prefs.distance === 'mi') {
     const ft = meters * 3.28084;
     if (ft < 10) return `${ft.toFixed(1)} ft`;
     return `${Math.round(ft)} ft`;

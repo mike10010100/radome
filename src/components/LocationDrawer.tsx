@@ -38,6 +38,7 @@ import type { PrecipEtaSummary } from '../providers/precipEta';
 import { compassFromDeg, describeWmoCode } from '../providers/weather';
 import { formatPressure } from '../providers/wind';
 import { handleRadioGroupKeyDown } from '../utils/a11y';
+import { formatTempDeg, formatWindSpeedKmh } from '../utils/units';
 import { AirColumnCard } from './AirColumnCard';
 import type {
   AiEnsembleDay,
@@ -46,7 +47,7 @@ import type {
   NwsForecastPeriod,
   PointWeather,
   RadarStation,
-  UnitsSystem,
+  UnitPreferences,
   WeatherAlertFeature,
 } from '../types/radar';
 
@@ -60,7 +61,7 @@ interface LocationDrawerProps {
   onToggleSave: () => void;
   onOpenAlertCenter?: () => void;
   onPlanTripHere?: (lat: number, lon: number, label: string) => void;
-  units: UnitsSystem;
+  units: UnitPreferences;
   proMode?: boolean;
   onClose: () => void;
   onInspectStation: (station: RadarStation) => void;
@@ -69,26 +70,22 @@ interface LocationDrawerProps {
 
 type DrawerTab = '24h' | '10day';
 
-function fmtTemp(c: number, units: UnitsSystem): string {
-  return units === 'imperial'
-    ? `${Math.round((c * 9) / 5 + 32)}°`
-    : `${Math.round(c)}°`;
+function fmtTemp(c: number, units: UnitPreferences): string {
+  return formatTempDeg(c, units);
 }
 
-function fmtWind(kmh: number, units: UnitsSystem): string {
-  return units === 'imperial'
-    ? `${Math.round(kmh * 0.621371)} mph`
-    : `${Math.round(kmh)} km/h`;
+function fmtWind(kmh: number, units: UnitPreferences): string {
+  return formatWindSpeedKmh(kmh, units);
 }
 
-function fmtDist(km: number, units: UnitsSystem): string {
-  return units === 'imperial'
+function fmtDist(km: number, units: UnitPreferences): string {
+  return units.distance === 'mi'
     ? `${Math.round(km * 0.621371)} mi`
     : `${Math.round(km)} km`;
 }
 
-function fmtLiquid(mm: number, units: UnitsSystem): string {
-  if (units === 'imperial') {
+function fmtLiquid(mm: number, units: UnitPreferences): string {
+  if (units.distance === 'mi') {
     const inches = mm / 25.4;
     if (inches < 0.01) return '0"';
     if (inches < 0.05) return '<0.05"';
@@ -99,8 +96,8 @@ function fmtLiquid(mm: number, units: UnitsSystem): string {
   return `${mm.toFixed(1)} mm`;
 }
 
-function fmtSnow(cm: number, units: UnitsSystem): string {
-  if (units === 'imperial') {
+function fmtSnow(cm: number, units: UnitPreferences): string {
+  if (units.distance === 'mi') {
     const inches = cm / 2.54;
     if (inches < 0.1) return '0"';
     if (inches < 0.5) return '<0.5"';
@@ -621,7 +618,7 @@ export function LocationDrawer(props: LocationDrawerProps) {
                   <span className="metric-val">{weather.humidityPct}%</span>
                   <span className="metric-sub">
                     {weather.precipMm > 0
-                      ? units === 'imperial'
+                      ? units.distance === 'mi'
                         ? `${(weather.precipMm / 25.4).toFixed(2)} in/h now`
                         : `${weather.precipMm.toFixed(1)} mm/h now`
                       : 'Dry right now'}

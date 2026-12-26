@@ -1,6 +1,7 @@
 import { fetchWithTimeout, safeParseJson } from '../utils/fetchWithTimeout';
 import { findAlertsAtPoint } from './alerts';
 import { describeWmoCode } from './weather';
+import { resolveUnitPreferences } from '../utils/units';
 import type {
   TripConditionTier,
   TripCorridorEvaluation,
@@ -9,6 +10,7 @@ import type {
   TripEndpoint,
   TripHourlySlice,
   TripWaypointForecast,
+  UnitPreferences,
   UnitsSystem,
   WeatherAlertFeature,
 } from '../types/radar';
@@ -597,8 +599,9 @@ export function formatTripDuration(sec: number): string {
   return `${h}h ${m}m`;
 }
 
-export function formatTripDistance(meters: number, units: UnitsSystem): string {
-  if (units === 'imperial') {
+export function formatTripDistance(meters: number, units: UnitPreferences | UnitsSystem): string {
+  const prefs = resolveUnitPreferences(units);
+  if (prefs.distance === 'mi') {
     const mi = meters * 0.000621371;
     return mi >= 100 ? `${Math.round(mi)} mi` : `${mi.toFixed(1)} mi`;
   }
@@ -615,7 +618,7 @@ export function evaluateTripCorridor(
   raw: TripCorridorRaw,
   departMs: number,
   activeAlerts: WeatherAlertFeature[],
-  units: UnitsSystem,
+  units: UnitPreferences | UnitsSystem,
 ): TripCorridorEvaluation {
   const arrivalMs = departMs + raw.totalDurationSec * 1000;
   const nowMs = Date.now();

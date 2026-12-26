@@ -1,9 +1,11 @@
 import { computeBunkersRightMover, vectorFromSpeedAndFromDeg } from './steeringFlow';
+import { formatTempWithUnit, resolveUnitPreferences } from '../utils/units';
 import type {
   AirColumnLevel,
   AirColumnLevelLabel,
   HourlyAirColumn,
   HourlyForecastPoint,
+  UnitPreferences,
   UnitsSystem,
 } from '../types/radar';
 
@@ -279,14 +281,13 @@ function fmtClockHour(isoTime: string, idx: number, allowNow = true): string {
   return `${hr - 12} PM`;
 }
 
-function fmtTempShort(c: number, units: UnitsSystem): string {
-  return units === 'imperial'
-    ? `${Math.round((c * 9) / 5 + 32)}°F`
-    : `${Math.round(c)}°C`;
+function fmtTempShort(c: number, units: UnitPreferences | UnitsSystem): string {
+  return formatTempWithUnit(c, units);
 }
 
-function fmtAltShort(altM: number, units: UnitsSystem): string {
-  if (units === 'imperial') {
+function fmtAltShort(altM: number, units: UnitPreferences | UnitsSystem): string {
+  const prefs = resolveUnitPreferences(units);
+  if (prefs.distance === 'mi') {
     const ft = Math.round((altM * 3.28084) / 100) * 100;
     return `${ft.toLocaleString()} ft`;
   }
@@ -306,7 +307,7 @@ function isDryHour(h: HourlyForecastPoint): boolean {
  */
 export function computeBestDryWindow(
   hourly: HourlyForecastPoint[],
-  units: UnitsSystem,
+  units: UnitPreferences | UnitsSystem,
 ): DryWindowSummary | null {
   const slice = hourly.slice(0, 24);
   if (slice.length < 4) return null;
@@ -635,7 +636,7 @@ export function analyzeAirColumn24h(
   airColumn: HourlyAirColumn[] | undefined,
   hourly: HourlyForecastPoint[],
   lat: number,
-  units: UnitsSystem,
+  units: UnitPreferences | UnitsSystem,
 ): AirColumnAnalysis24h | null {
   if (!airColumn || airColumn.length === 0) return null;
 

@@ -20,6 +20,7 @@
  */
 
 import { fetchWithTimeout, safeParseJson } from '../utils/fetchWithTimeout';
+import { formatTempWithUnit, resolveUnitPreferences } from '../utils/units';
 import type {
   AiEnsembleDay,
   AiEnsembleForecast,
@@ -29,6 +30,7 @@ import type {
   EnsembleModelKey,
   EnsembleQuantiles,
   EnsembleScenarioSignal,
+  UnitPreferences,
   UnitsSystem,
 } from '../types/radar';
 
@@ -322,15 +324,16 @@ function formatDayShort(dateStr: string, dayIdx: number): string {
   return d.toLocaleDateString(undefined, { weekday: 'short' });
 }
 
-function fmtAmount(mm: number, isSnow: boolean, units: UnitsSystem): string {
+function fmtAmount(mm: number, isSnow: boolean, units: UnitPreferences | UnitsSystem): string {
+  const prefs = resolveUnitPreferences(units);
   if (isSnow) {
-    if (units === 'imperial') {
+    if (prefs.distance === 'mi') {
       const inches = mm / 2.54;
       return inches < 0.5 ? '<0.5"' : `${inches.toFixed(1)}"`;
     }
     return mm < 1 ? '<1 cm' : `${mm.toFixed(1)} cm`;
   }
-  if (units === 'imperial') {
+  if (prefs.distance === 'mi') {
     const inches = mm / 25.4;
     return inches < 0.05 ? '<0.05"' : `${inches.toFixed(2)}"`;
   }
@@ -388,7 +391,7 @@ export function selectModelStatsForDay(
  */
 export function formatEnsembleScenarioText(
   day: AiEnsembleDay,
-  units: UnitsSystem,
+  units: UnitPreferences | UnitsSystem,
 ): string | null {
   const sc = day.scenario;
   if (!sc) return null;
@@ -420,8 +423,7 @@ export function formatEnsembleScenarioText(
     if (div.metric === 'precip') {
       return `Models diverge on storm strength: ${div.highLabel} median ${fmtAmount(div.highVal, false, units)} vs ${div.lowLabel} ${fmtAmount(div.lowVal, false, units)}.`;
     }
-    const fmtT = (c: number) =>
-      units === 'imperial' ? `${Math.round((c * 9) / 5 + 32)}°F` : `${Math.round(c)}°C`;
+    const fmtT = (c: number) => formatTempWithUnit(c, units);
     return `Models diverge on temps: ${div.highLabel} high ${fmtT(div.highVal)} vs ${div.lowLabel} ${fmtT(div.lowVal)}.`;
   }
 
