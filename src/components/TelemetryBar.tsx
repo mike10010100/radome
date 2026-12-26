@@ -30,6 +30,18 @@ function fmtMomentVal(
   return `${signed}${formatted} ${unit ?? ''}`.trim();
 }
 
+function formatAqTelemetry(telemetry: CursorTelemetry): string | null {
+  if (telemetry.airQualityAqi != null) {
+    const pm =
+      telemetry.airQualityPm25 != null ? ` · PM2.5 ${telemetry.airQualityPm25.toFixed(1)}` : '';
+    return `AQI ${Math.round(telemetry.airQualityAqi)}${pm}`;
+  }
+  if (telemetry.airQualityUv != null) {
+    return `UV ${telemetry.airQualityUv.toFixed(1)}`;
+  }
+  return null;
+}
+
 export function TelemetryBar({
   telemetry,
   units,
@@ -44,8 +56,9 @@ export function TelemetryBar({
   const hasWaves = telemetry.waveHeightM != null;
   const hasBuoy = Boolean(telemetry.buoyId);
   const hasTemp = telemetry.tempC != null;
+  const aqReadout = formatAqTelemetry(telemetry);
 
-  // In default mode, show telemetry when hovering active precipitation OR when Wind / Isobars / Temp / Waves / Buoy is active
+  // In default mode, show telemetry when hovering active precipitation OR when Wind / Isobars / Temp / Waves / Buoy / AQI is active
   if (
     !proMode &&
     telemetry.compositeDbz == null &&
@@ -53,7 +66,8 @@ export function TelemetryBar({
     !hasPressure &&
     !hasWaves &&
     !hasBuoy &&
-    !hasTemp
+    !hasTemp &&
+    !aqReadout
   ) {
     return null;
   }
@@ -156,6 +170,7 @@ export function TelemetryBar({
         <span>Beam {beamStr} AGL</span>
         {windReadout && <span className="tel-wind">{windReadout}</span>}
         {tempReadout && <span className="tel-temp">{tempReadout}</span>}
+        {aqReadout && <span className="tel-aq">{aqReadout}</span>}
         {buoyReadout && <span className="tel-buoy">{buoyReadout}</span>}
         {waveReadout && <span className="tel-waves">{waveReadout}</span>}
         {pressureReadout && <span className="tel-pressure">{pressureReadout}</span>}
@@ -222,6 +237,14 @@ export function TelemetryBar({
           title="2 m Surface Air Temperature (Open-Meteo high-resolution local model)"
         >
           {tempReadout}
+        </span>
+      )}
+      {aqReadout && (
+        <span
+          className="tel-aq"
+          title="Live Air Quality (US EPA AQI / PM2.5) or UV Index (Open-Meteo Air Quality)"
+        >
+          {aqReadout}
         </span>
       )}
       {buoyReadout && (

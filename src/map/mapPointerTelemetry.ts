@@ -17,6 +17,7 @@ import {
   sampleWindAt,
 } from '../providers/wind';
 import type {
+  AirQualityGrid,
   BuoyObservation,
   CursorTelemetry,
   MarineGrid,
@@ -49,6 +50,7 @@ export interface MouseMoveContext {
   windGrid: WindGrid | null;
   marineGrid: MarineGrid | null;
   tempGrid: TemperatureGrid | null;
+  aqGrid: AirQualityGrid | null;
   lastMoveTsRef: { current: number };
   setAlertHoverTip: (
     updater: AlertHoverTip | null | ((prev: AlertHoverTip | null) => AlertHoverTip | null),
@@ -357,6 +359,50 @@ function resolveCursorEchoTop(
   return { echoTopKft: null, echoTopSource: null };
 }
 
+function sampleAqFieldNearest(
+  arr: Float32Array,
+  grid: AirQualityGrid,
+  lat: number,
+  lon: number,
+  hourFloat: number,
+): number | null {
+  const lonSpan = Math.max(1e-4, grid.east - grid.west);
+  const latSpan = Math.max(1e-4, grid.north - grid.south);
+  const gridMid = 0.5 * (grid.west + grid.east);
+  const fx = (lon + Math.round((gridMid - lon) / 360) * 360 - grid.west) / lonSpan;
+  const fy = (lat - grid.south) / latSpan;
+  if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return null;
+  const c = Math.min(grid.cols - 1, Math.max(0, Math.round(fx * (grid.cols - 1))));
+  const r = Math.min(grid.rows - 1, Math.max(0, Math.round(fy * (grid.rows - 1))));
+  const h = Math.max(0, Math.min(grid.hours - 1, Math.round(hourFloat)));
+  const val = arr[h * grid.rows * grid.cols + r * grid.cols + c];
+  return Number.isFinite(val) ? val : null;
+}
+
+function sampleHoveredAirQuality(
+  cur: RadarMapProps,
+  aqGrid: AirQualityGrid | null,
+  lat: number,
+  lon: number,
+  hourFloat: number,
+): { aqi: number | null; pm25: number | null; uv: number | null } {
+  if (!cur.airQualityMode || cur.airQualityMode === 'off' || !aqGrid?.hasData) {
+    return { aqi: null, pm25: null, uv: null };
+  }
+  if (cur.airQualityMode === 'uv') {
+    return {
+      aqi: null,
+      pm25: null,
+      uv: sampleAqFieldNearest(aqGrid.uvIndex, aqGrid, lat, lon, hourFloat),
+    };
+  }
+  return {
+    aqi: sampleAqFieldNearest(aqGrid.usAqi, aqGrid, lat, lon, hourFloat),
+    pm25: sampleAqFieldNearest(aqGrid.pm25, aqGrid, lat, lon, hourFloat),
+    uv: null,
+  };
+}
+
 function sampleHoveredBuoy(
   map: maplibregl.Map,
   point: maplibregl.Point,
@@ -402,6 +448,7 @@ function buildCompositeTelemetry(
     cur.tempEnabled && ctx.tempGrid
       ? sampleTemperatureAt(ctx.tempGrid, lat, lon, forecastHour)
       : null;
+  const aqSample = sampleHoveredAirQuality(cur, ctx.aqGrid, lat, lon, forecastHour);
   const hoveredBuoy = sampleHoveredBuoy(map, e.point, cur.wavesEnabled, ctx.buoysById);
 
   const { echoTopKft, echoTopSource } = resolveCursorEchoTop(
@@ -428,6 +475,9 @@ function buildCompositeTelemetry(
     windUpperDirectionDeg: upperWindSample?.directionFromDeg ?? null,
     windShearKt,
     pressureHpa: pressureSample,
+    airQualityAqi: aqSample.aqi,
+    airQualityPm25: aqSample.pm25,
+    airQualityUv: aqSample.uv,
     waveHeightM: hoveredBuoy?.waveHeightM ?? marineSample?.waveHeightM ?? null,
     wavePeriodS: hoveredBuoy?.dominantPeriodS ?? marineSample?.wavePeriodS ?? null,
     waveDirDeg: hoveredBuoy?.meanWaveDirDeg ?? marineSample?.waveDirDeg ?? null,

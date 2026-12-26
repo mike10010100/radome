@@ -24,6 +24,8 @@ import { onTileFieldCached, registerBaricTileProtocol } from '../providers/tileH
 import { fetchWindGrid, windGridCoversViewport } from '../providers/wind';
 import type { DualPaneSyncBus } from '../utils/dualPaneSync';
 import type {
+  AirQualityGrid,
+  AirQualityMode,
   BasemapStyle,
   BuoyObservation,
   MarineGrid,
@@ -39,6 +41,7 @@ import type {
   WindAltitude,
   WindGrid,
 } from '../types/radar';
+import type { AirQualityLayer } from './AirQualityLayer';
 import { GpuRadarLayer } from './GpuRadarLayer';
 import { GpuSatelliteLayer } from './GpuSatelliteLayer';
 import type { StormColumns3DLayer } from './StormColumns3DLayer';
@@ -213,6 +216,14 @@ interface TempRefreshInput {
   basemap: BasemapStyle;
   theme: ResolvedTheme;
   units: UnitPreferences;
+}
+
+interface AirQualityRefreshInput {
+  frames: TimelineFrame[];
+  activeFrameIndex: number;
+  airQualityMode?: AirQualityMode;
+  basemap: BasemapStyle;
+  theme: ResolvedTheme;
 }
 
 function syncStormColumnsLayer(
@@ -861,6 +872,141 @@ function createMetarsRefreshController(deps: {
   };
 }
 
+interface AirQualityControllerDeps {
+  map: maplibregl.Map;
+  aqLayerRef: { current: AirQualityLayer | null };
+  ensureAqLayer: () => void;
+  aqGridRef: { current: AirQualityGrid | null };
+  smokeGeoRef: { current: GeoJSON.FeatureCollection | null };
+  aqAbortRef: { current: AbortController | null };
+  getLatest: () => RadarMapProps;
+}
+
+function applyAqOverlayVisuals(
+  deps: Pick<AirQualityControllerDeps, 'map' | 'aqLayerRef'>,
+  grid: AirQualityGrid | null,
+  smoke: GeoJSON.FeatureCollection | null,
+  mode: AirQualityMode,
+  theme: ResolvedTheme,
+  hourFloat: number,
+): void {
+  deps.aqLayerRef.current?.setConfig({ mode, theme, grid, hourFloat });
+  if (mode === 'off') {
+    if (!grid && !smoke) return;
+    void import('./airQualityOverlays').then(
+      ({ applyAirQualityLabelsToMap, applySmokePlumesToMap }) => {
+        applyAirQualityLabelsToMap(deps.map, null, false, theme);
+        applySmokePlumesToMap(deps.map, null, false, theme);
+      },
+    );
+    return;
+  }
+  void Promise.all([import('../providers/airQuality'), import('./airQualityOverlays')])
+    .then(
+      ([
+        { buildAirQualityLabelsGeoJson },
+        { applyAirQualityLabelsToMap, applySmokePlumesToMap },
+      ]) => {
+        const labels = grid ? buildAirQualityLabelsGeoJson(grid, mode, hourFloat) : null;
+        applyAirQualityLabelsToMap(deps.map, labels, Boolean(grid?.hasData), theme);
+        applySmokePlumesToMap(deps.map, smoke, mode === 'aqi' && Boolean(smoke), theme);
+      },
+    )
+    .catch(() => {});
+}
+
+async function fetchAqForViewport(
+  deps: AirQualityControllerDeps,
+  vp: { west: number; south: number; east: number; north: number },
+  mode: Exclude<AirQualityMode, 'off'>,
+  signal: AbortSignal,
+): Promise<void> {
+  const { airQualityGridCoversViewport, fetchAirQualityGrid, fetchNoaaSmokePlumes } =
+    await import('../providers/airQuality');
+  const needsGrid = !airQualityGridCoversViewport(deps.aqGridRef.current, vp);
+  const needsSmoke = mode === 'aqi' && !deps.smokeGeoRef.current;
+  if (!needsGrid && !needsSmoke) return;
+
+  const [nextGrid, nextSmoke] = await Promise.all([
+    needsGrid ? fetchAirQualityGrid(vp, signal) : Promise.resolve(deps.aqGridRef.current),
+    needsSmoke ? fetchNoaaSmokePlumes(signal) : Promise.resolve(deps.smokeGeoRef.current),
+  ]);
+  if (signal.aborted) return;
+  if (nextGrid) deps.aqGridRef.current = nextGrid;
+  if (nextSmoke) deps.smokeGeoRef.current = nextSmoke;
+
+  const latest = deps.getLatest();
+  const latestMode: AirQualityMode = latest.airQualityMode ?? 'off';
+  const latestAf = latest.frames[latest.activeFrameIndex];
+  const hr = Math.max(0, (latestAf?.forecastMinutes ?? 0) / 60);
+  const latestTheme: ResolvedTheme = latest.basemap === 'vector' ? latest.theme : 'dark';
+  applyAqOverlayVisuals(
+    deps,
+    deps.aqGridRef.current,
+    deps.smokeGeoRef.current,
+    latestMode,
+    latestTheme,
+    hr,
+  );
+  deps.map.triggerRepaint();
+}
+
+function createAirQualityRefreshController(deps: AirQualityControllerDeps) {
+  return (cur: AirQualityRefreshInput) => {
+    const mode: AirQualityMode = cur.airQualityMode ?? 'off';
+    const af = cur.frames[cur.activeFrameIndex];
+    const hourFloat = Math.max(0, (af?.forecastMinutes ?? 0) / 60);
+    const mapTheme: ResolvedTheme = cur.basemap === 'vector' ? cur.theme : 'dark';
+
+    if (mode === 'off') {
+      deps.aqAbortRef.current?.abort();
+      deps.aqAbortRef.current = null;
+      applyAqOverlayVisuals(
+        deps,
+        deps.aqGridRef.current,
+        deps.smokeGeoRef.current,
+        'off',
+        mapTheme,
+        hourFloat,
+      );
+      return;
+    }
+
+    if (!deps.aqLayerRef.current) deps.ensureAqLayer();
+    if (deps.aqGridRef.current?.hasData) {
+      applyAqOverlayVisuals(
+        deps,
+        deps.aqGridRef.current,
+        deps.smokeGeoRef.current,
+        mode,
+        mapTheme,
+        hourFloat,
+      );
+    }
+
+    const b = deps.map.getBounds();
+    const vp = { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() };
+    deps.aqAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    deps.aqAbortRef.current = ctrl;
+    void fetchAqForViewport(deps, vp, mode, ctrl.signal).catch(() => {});
+  };
+}
+
+function scheduleMoveEndRefreshes(
+  schedule: (ref: { current: number | null }, fn: () => void, delayMs: number) => void,
+  entries: Array<{
+    enabled: boolean;
+    timerRef: { current: number | null };
+    run: () => void;
+    delayMs: number;
+  }>,
+): void {
+  for (const item of entries) {
+    if (item.enabled) schedule(item.timerRef, item.run, item.delayMs);
+  }
+}
+
 function getCompassDisplayState(isRotated: boolean, isPitched: boolean) {
   if (isRotated) {
     return {
@@ -1258,6 +1404,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     isobarsEnabled,
     frontsEnabled = false,
     metarsEnabled = false,
+    airQualityMode = 'off',
     wavesEnabled,
     tempEnabled,
     units,
@@ -1352,6 +1499,10 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
   const metarsRef = useRef<MetarObservation[]>([]);
   const metarsByIdRef = useRef<Map<string, MetarObservation>>(new Map());
   const metarsAbortRef = useRef<AbortController | null>(null);
+  const aqLayerRef = useRef<AirQualityLayer | null>(null);
+  const aqGridRef = useRef<AirQualityGrid | null>(null);
+  const smokeGeoRef = useRef<GeoJSON.FeatureCollection | null>(null);
+  const aqAbortRef = useRef<AbortController | null>(null);
   const isobarWorkerRef = useRef<Worker | null>(null);
   const isobarReqIdRef = useRef(0);
   const isobarBundleRef = useRef<IsobarGeoJsonBundle | null>(null);
@@ -1396,6 +1547,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       basemap: BasemapStyle;
     }) => void
   >(() => {});
+  const refreshAqRef = useRef<(input: AirQualityRefreshInput) => void>(() => {});
   const syncStormColumnsRef = useRef<(input: StormColumnsSyncInput) => void>(() => {});
   const lazyLayerPendingRef = useRef<Set<string>>(new Set());
   const currentStyleKey = `${theme}:${basemap}`;
@@ -1559,6 +1711,20 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       });
     };
 
+    const ensureAqLayer = () => {
+      ensureLazyCustomLayer({
+        map,
+        layerRef: aqLayerRef,
+        pendingSet: lazyLayerPendingRef.current,
+        key: 'aq',
+        load: () => import('./AirQualityLayer').then((m) => new m.AirQualityLayer()),
+        getBeforeId: () => (map.getLayer('baric-wave-gpu') ? 'baric-wave-gpu' : getWaterBeforeId()),
+        isStyleReady: () => styleReadyRef.current,
+        isAlive: isMapAlive,
+        onAttached: () => refreshAqRef.current(latestRef.current),
+      });
+    };
+
     const refreshWind = createWindRefreshController({
       map,
       windLayerRef,
@@ -1614,6 +1780,17 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     });
     refreshMetarsRef.current = refreshMetars;
 
+    const refreshAq = createAirQualityRefreshController({
+      map,
+      aqLayerRef,
+      ensureAqLayer,
+      aqGridRef,
+      smokeGeoRef,
+      aqAbortRef,
+      getLatest: () => latestRef.current,
+    });
+    refreshAqRef.current = refreshAq;
+
     const syncStormColumns = (input: StormColumnsSyncInput) => {
       syncStormColumnsLayer(stormColumnsLayerRef.current, input);
     };
@@ -1651,6 +1828,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         windGrid: windGridRef.current,
         marineGrid: marineGridRef.current,
         tempGrid: tempGridRef.current,
+        aqGrid: aqGridRef.current,
         lastMoveTsRef,
         setAlertHoverTip,
       });
@@ -1754,6 +1932,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     const marineTimerRef = { current: null as number | null };
     const tempTimerRef = { current: null as number | null };
     const metarsTimerRef = { current: null as number | null };
+    const aqTimerRef = { current: null as number | null };
     const scheduleDebounced = (
       ref: { current: number | null },
       fn: () => void,
@@ -1778,18 +1957,38 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         pitch: map.getPitch(),
         userInitiated: Boolean((ev as { originalEvent?: unknown }).originalEvent),
       });
-      if (needsAtmosphereGrid(cur)) {
-        scheduleDebounced(windTimerRef, () => refreshWind(latestRef.current), 750);
-      }
-      if (cur.wavesEnabled) {
-        scheduleDebounced(marineTimerRef, () => refreshMarine(latestRef.current), 650);
-      }
-      if (cur.tempEnabled) {
-        scheduleDebounced(tempTimerRef, () => refreshTemp(latestRef.current), 650);
-      }
-      if (cur.metarsEnabled) {
-        scheduleDebounced(metarsTimerRef, () => refreshMetars(latestRef.current), 550);
-      }
+      scheduleMoveEndRefreshes(scheduleDebounced, [
+        {
+          enabled: needsAtmosphereGrid(cur),
+          timerRef: windTimerRef,
+          run: () => refreshWind(latestRef.current),
+          delayMs: 750,
+        },
+        {
+          enabled: cur.wavesEnabled,
+          timerRef: marineTimerRef,
+          run: () => refreshMarine(latestRef.current),
+          delayMs: 650,
+        },
+        {
+          enabled: cur.tempEnabled,
+          timerRef: tempTimerRef,
+          run: () => refreshTemp(latestRef.current),
+          delayMs: 650,
+        },
+        {
+          enabled: Boolean(cur.metarsEnabled),
+          timerRef: metarsTimerRef,
+          run: () => refreshMetars(latestRef.current),
+          delayMs: 550,
+        },
+        {
+          enabled: Boolean(cur.airQualityMode && cur.airQualityMode !== 'off'),
+          timerRef: aqTimerRef,
+          run: () => refreshAq(latestRef.current),
+          delayMs: 650,
+        },
+      ]);
     });
     map.on('idle', () => {
       reportReadiness();
@@ -1809,6 +2008,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         marineTimerRef,
         tempTimerRef,
         metarsTimerRef,
+        aqTimerRef,
       ]) {
         clearTimerRef(ref);
       }
@@ -1825,6 +2025,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
         tempAbortRef,
         frontsAbortRef,
         metarsAbortRef,
+        aqAbortRef,
       ]) {
         abortRef.current?.abort();
         abortRef.current = null;
@@ -1843,6 +2044,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
       gpuLayerRef.current = null;
       gpuSatLayerRef.current = null;
       tempLayerRef.current = null;
+      aqLayerRef.current = null;
       waveLayerRef.current = null;
       windLayerRef.current = null;
     };
@@ -1904,6 +2106,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
 
           const customLayers: OverlayCustomLayers = {
             tempLayer: tempLayerRef.current,
+            aqLayer: aqLayerRef.current,
             waveLayer: waveLayerRef.current,
             gpuSatLayer: gpuSatLayerRef.current!,
             gpuLayer: gpuLayerRef.current!,
@@ -1944,6 +2147,7 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
           refreshTempRef.current(cur);
           refreshFrontsRef.current(cur);
           refreshMetarsRef.current(cur);
+          refreshAqRef.current(cur);
           syncStormColumnsRef.current(cur);
           setLoadedStyleKey(`${theme}:${basemap}`);
         };
@@ -2250,6 +2454,18 @@ function WebGLRadarMap(props: WebGLRadarMapProps) {
     if (!styleReadyRef.current) return;
     refreshMetarsRef.current({ metarsEnabled, units, theme, basemap });
   }, [metarsEnabled, units, theme, basemap]);
+
+  // 3b7. Synchronize Global Air Quality (US AQI + NOAA NDGD Smoke Plumes) & UV Index layer
+  useEffect(() => {
+    if (!styleReadyRef.current) return;
+    refreshAqRef.current({
+      airQualityMode,
+      theme,
+      basemap,
+      activeFrameIndex,
+      frames,
+    });
+  }, [airQualityMode, theme, basemap, activeFrameIndex, frames]);
 
   const singleWsrMode =
     proMode &&

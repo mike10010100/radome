@@ -6,6 +6,7 @@ import {
   Download,
   Plane,
   Ruler,
+  Sun,
   Thermometer,
   Waves,
   X,
@@ -25,6 +26,7 @@ import {
   summarizeUnitPreferences,
 } from '../../utils/units';
 import type {
+  AirQualityMode,
   BasemapStyle,
   ColorSchemePreference,
   DistanceUnit,
@@ -37,8 +39,9 @@ import type {
   WindUnit,
 } from '../../types/radar';
 
-interface SettingsPopoverProps {
-  onSettingsOpen?: () => void;
+export interface SettingsPopoverProps {
+  isOpen: boolean;
+  onHidePopover: () => void;
   colorSchemePref: ColorSchemePreference;
   systemPrefersDark: boolean;
   onChangeColorScheme: (pref: ColorSchemePreference) => void;
@@ -91,6 +94,8 @@ interface SettingsPopoverProps {
   onToggleFronts: () => void;
   metarsEnabled: boolean;
   onToggleMetars: () => void;
+  airQualityMode: AirQualityMode;
+  onCycleAirQuality: () => void;
   telemetryEnabled: boolean;
   onToggleTelemetry: () => void;
 }
@@ -685,6 +690,31 @@ function GlobeReliefSettingsGroup(props: {
   );
 }
 
+function AirQualitySettingRow(props: {
+  airQualityMode: AirQualityMode;
+  onCycleAirQuality: () => void;
+}) {
+  const { airQualityMode, onCycleAirQuality } = props;
+  const label =
+    airQualityMode === 'aqi' ? 'AQI · Smoke' : airQualityMode === 'uv' ? 'UV Index' : 'Off';
+  return (
+    <div className="setting-label-row">
+      <span className="setting-label">Air Quality &amp; UV</span>
+      <button
+        type="button"
+        className={`chip-toggle is-aqi ${airQualityMode !== 'off' ? 'is-on' : ''}`}
+        onClick={onCycleAirQuality}
+        aria-pressed={airQualityMode !== 'off'}
+        title="Cycle Global US AQI + NOAA Wildfire Smoke Plumes, UV Index, or Off (Q)"
+      >
+        <Sun size={12} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
+        {label}
+        <span className="kbd-hint"> (Q)</span>
+      </button>
+    </div>
+  );
+}
+
 function LayersSettingsTab(props: {
   satelliteMode: SatelliteMode;
   onChangeSatelliteMode: (mode: SatelliteMode) => void;
@@ -722,6 +752,8 @@ function LayersSettingsTab(props: {
   onToggleFronts: () => void;
   metarsEnabled: boolean;
   onToggleMetars: () => void;
+  airQualityMode: AirQualityMode;
+  onCycleAirQuality: () => void;
   onHidePopover: () => void;
 }) {
   const {
@@ -761,6 +793,8 @@ function LayersSettingsTab(props: {
     onToggleFronts,
     metarsEnabled,
     onToggleMetars,
+    airQualityMode,
+    onCycleAirQuality,
     onHidePopover,
   } = props;
 
@@ -942,6 +976,10 @@ function LayersSettingsTab(props: {
             <span className="kbd-hint"> (K)</span>
           </button>
         </div>
+        <AirQualitySettingRow
+          airQualityMode={airQualityMode}
+          onCycleAirQuality={onCycleAirQuality}
+        />
       </div>
     </div>
   );
@@ -1037,9 +1075,10 @@ function FeedsSettingsTab(props: {
   );
 }
 
-export function SettingsPopover(props: SettingsPopoverProps) {
+export default function SettingsPopover(props: SettingsPopoverProps) {
   const {
-    onSettingsOpen,
+    isOpen,
+    onHidePopover,
     colorSchemePref,
     systemPrefersDark,
     onChangeColorScheme,
@@ -1092,6 +1131,8 @@ export function SettingsPopover(props: SettingsPopoverProps) {
     onToggleFronts,
     metarsEnabled,
     onToggleMetars,
+    airQualityMode,
+    onCycleAirQuality,
     telemetryEnabled,
     onToggleTelemetry,
   } = props;
@@ -1099,44 +1140,22 @@ export function SettingsPopover(props: SettingsPopoverProps) {
   const [systemHealth, setSystemHealth] = useState<BaricSystemHealth | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('display');
   const settingsTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const settingsPopoverRef = useRef<HTMLDivElement | null>(null);
   const healthAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    if (!isOpen) return undefined;
+    healthAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    healthAbortRef.current = ctrl;
+    void fetchBaricSystemHealth(ctrl.signal)
+      .then((h) => {
+        if (!ctrl.signal.aborted && h) setSystemHealth(h);
+      })
+      .catch(() => {});
     return () => {
-      healthAbortRef.current?.abort();
-      healthAbortRef.current = null;
+      ctrl.abort();
     };
-  }, []);
-
-  useEffect(() => {
-    const pop = settingsPopoverRef.current;
-    if (!pop) return undefined;
-    const onToggle = (ev: Event) => {
-      const state = (ev as ToggleEvent).newState;
-      document.documentElement.classList.toggle('baric-settings-open', state === 'open');
-      if (state === 'open') {
-        onSettingsOpen?.();
-        healthAbortRef.current?.abort();
-        const ctrl = new AbortController();
-        healthAbortRef.current = ctrl;
-        void fetchBaricSystemHealth(ctrl.signal)
-          .then((h) => {
-            if (!ctrl.signal.aborted && h) setSystemHealth(h);
-          })
-          .catch(() => {});
-      }
-    };
-    pop.addEventListener('toggle', onToggle);
-    return () => {
-      pop.removeEventListener('toggle', onToggle);
-      document.documentElement.classList.remove('baric-settings-open');
-    };
-  }, [onSettingsOpen]);
-
-  const hidePopover = () => {
-    settingsPopoverRef.current?.hidePopover?.();
-  };
+  }, [isOpen]);
 
   const handleSettingsTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const curIdx = SETTINGS_TABS.findIndex((t) => t.id === settingsTab);
@@ -1150,14 +1169,7 @@ export function SettingsPopover(props: SettingsPopoverProps) {
   };
 
   return (
-    <div
-      ref={settingsPopoverRef}
-      id="baric-settings-popover"
-      popover="auto"
-      role="dialog"
-      aria-labelledby="baric-settings-title"
-      className="settings-popover glass-surface"
-    >
+    <>
       <div className="popover-header">
         <h2 id="baric-settings-title" className="popover-title">
           Display &amp; Feeds
@@ -1221,7 +1233,7 @@ export function SettingsPopover(props: SettingsPopoverProps) {
           canInstallPwa={canInstallPwa}
           isStandalonePwa={isStandalonePwa}
           onInstallPwa={onInstallPwa}
-          onHidePopover={hidePopover}
+          onHidePopover={onHidePopover}
         />
       </div>
 
@@ -1267,7 +1279,9 @@ export function SettingsPopover(props: SettingsPopoverProps) {
           onToggleFronts={onToggleFronts}
           metarsEnabled={metarsEnabled}
           onToggleMetars={onToggleMetars}
-          onHidePopover={hidePopover}
+          airQualityMode={airQualityMode}
+          onCycleAirQuality={onCycleAirQuality}
+          onHidePopover={onHidePopover}
         />
       </div>
 
@@ -1282,6 +1296,6 @@ export function SettingsPopover(props: SettingsPopoverProps) {
           systemHealth={systemHealth}
         />
       </div>
-    </div>
+    </>
   );
 }

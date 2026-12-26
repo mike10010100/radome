@@ -1,4 +1,6 @@
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type {
+  AirQualityMode,
   BasemapStyle,
   ColorSchemePreference,
   PaletteId,
@@ -12,7 +14,8 @@ import type {
 } from '../types/radar';
 import { ActionsRail } from './topbar/ActionsRail';
 import { SearchCluster } from './topbar/SearchCluster';
-import { SettingsPopover } from './topbar/SettingsPopover';
+
+const LazySettingsPopover = lazy(() => import('./topbar/SettingsPopover'));
 
 interface TopBarProps {
   view3D: boolean;
@@ -60,6 +63,8 @@ interface TopBarProps {
   onToggleFronts: () => void;
   metarsEnabled: boolean;
   onToggleMetars: () => void;
+  airQualityMode: AirQualityMode;
+  onCycleAirQuality: () => void;
   tempEnabled: boolean;
   onToggleTemp: () => void;
   wavesEnabled: boolean;
@@ -148,6 +153,8 @@ export function TopBar(props: TopBarProps) {
     onToggleFronts,
     metarsEnabled,
     onToggleMetars,
+    airQualityMode,
+    onCycleAirQuality,
     tempEnabled,
     onToggleTemp,
     wavesEnabled,
@@ -188,6 +195,33 @@ export function TopBar(props: TopBarProps) {
     telemetryEnabled,
     onToggleTelemetry,
   } = props;
+
+  const settingsPopoverRef = useRef<HTMLDivElement | null>(null);
+  const [settingsMounted, setSettingsMounted] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    const pop = settingsPopoverRef.current;
+    if (!pop) return undefined;
+    const onToggle = (ev: Event) => {
+      const open = (ev as ToggleEvent).newState === 'open';
+      document.documentElement.classList.toggle('baric-settings-open', open);
+      setSettingsOpen(open);
+      if (open) {
+        setSettingsMounted(true);
+        onSettingsOpen?.();
+      }
+    };
+    pop.addEventListener('toggle', onToggle);
+    return () => {
+      pop.removeEventListener('toggle', onToggle);
+      document.documentElement.classList.remove('baric-settings-open');
+    };
+  }, [onSettingsOpen]);
+
+  const hideSettingsPopover = () => {
+    settingsPopoverRef.current?.hidePopover?.();
+  };
 
   return (
     <header className="baric-topbar" aria-label="Primary controls">
@@ -236,63 +270,79 @@ export function TopBar(props: TopBarProps) {
         onToggleAlertCenter={onToggleAlertCenter}
       />
 
-      <SettingsPopover
-        onSettingsOpen={onSettingsOpen}
-        colorSchemePref={colorSchemePref}
-        systemPrefersDark={systemPrefersDark}
-        onChangeColorScheme={onChangeColorScheme}
-        basemap={basemap}
-        onChangeBasemap={onChangeBasemap}
-        units={units}
-        onChangeUnits={onChangeUnits}
-        radarOpacity={radarOpacity}
-        onChangeOpacity={onChangeOpacity}
-        palette={palette}
-        onChangePalette={onChangePalette}
-        activeRegionId={activeRegionId}
-        onSelectRegion={onSelectRegion}
-        canInstallPwa={canInstallPwa}
-        isStandalonePwa={isStandalonePwa}
-        onInstallPwa={onInstallPwa}
-        satelliteMode={satelliteMode}
-        onChangeSatelliteMode={onChangeSatelliteMode}
-        proMode={proMode}
-        cloudOpacity={cloudOpacity}
-        onChangeCloudOpacity={onChangeCloudOpacity}
-        view3D={view3D}
-        terrainExaggeration={terrainExaggeration}
-        onCycleTerrainExaggeration={onCycleTerrainExaggeration}
-        buildings3D={buildings3D}
-        onToggleBuildings3D={onToggleBuildings3D}
-        stormRelief3D={stormRelief3D}
-        onToggleStormRelief3D={onToggleStormRelief3D}
-        estimatedRelief3D={estimatedRelief3D}
-        onToggleEstimatedRelief3D={onToggleEstimatedRelief3D}
-        winterPrecip={winterPrecip}
-        onToggleWinterPrecip={onToggleWinterPrecip}
-        smoothRadar={smoothRadar}
-        onToggleSmooth={onToggleSmooth}
-        liquidFlow={liquidFlow}
-        onToggleLiquidFlow={onToggleLiquidFlow}
-        stormBloom={stormBloom}
-        onToggleStormBloom={onToggleStormBloom}
-        measureMode={measureMode}
-        onToggleMeasureMode={onToggleMeasureMode}
-        stormTracksEnabled={stormTracksEnabled}
-        onToggleStormTracks={onToggleStormTracks}
-        lightningEnabled={lightningEnabled}
-        onToggleLightning={onToggleLightning}
-        tempEnabled={tempEnabled}
-        onToggleTemp={onToggleTemp}
-        wavesEnabled={wavesEnabled}
-        onToggleWaves={onToggleWaves}
-        frontsEnabled={frontsEnabled}
-        onToggleFronts={onToggleFronts}
-        metarsEnabled={metarsEnabled}
-        onToggleMetars={onToggleMetars}
-        telemetryEnabled={telemetryEnabled}
-        onToggleTelemetry={onToggleTelemetry}
-      />
+      <div
+        ref={settingsPopoverRef}
+        id="baric-settings-popover"
+        popover="auto"
+        role="dialog"
+        aria-labelledby="baric-settings-title"
+        className="settings-popover glass-surface"
+      >
+        {settingsMounted && (
+          <Suspense fallback={null}>
+            <LazySettingsPopover
+              isOpen={settingsOpen}
+              onHidePopover={hideSettingsPopover}
+              colorSchemePref={colorSchemePref}
+              systemPrefersDark={systemPrefersDark}
+              onChangeColorScheme={onChangeColorScheme}
+              basemap={basemap}
+              onChangeBasemap={onChangeBasemap}
+              units={units}
+              onChangeUnits={onChangeUnits}
+              radarOpacity={radarOpacity}
+              onChangeOpacity={onChangeOpacity}
+              palette={palette}
+              onChangePalette={onChangePalette}
+              activeRegionId={activeRegionId}
+              onSelectRegion={onSelectRegion}
+              canInstallPwa={canInstallPwa}
+              isStandalonePwa={isStandalonePwa}
+              onInstallPwa={onInstallPwa}
+              satelliteMode={satelliteMode}
+              onChangeSatelliteMode={onChangeSatelliteMode}
+              proMode={proMode}
+              cloudOpacity={cloudOpacity}
+              onChangeCloudOpacity={onChangeCloudOpacity}
+              view3D={view3D}
+              terrainExaggeration={terrainExaggeration}
+              onCycleTerrainExaggeration={onCycleTerrainExaggeration}
+              buildings3D={buildings3D}
+              onToggleBuildings3D={onToggleBuildings3D}
+              stormRelief3D={stormRelief3D}
+              onToggleStormRelief3D={onToggleStormRelief3D}
+              estimatedRelief3D={estimatedRelief3D}
+              onToggleEstimatedRelief3D={onToggleEstimatedRelief3D}
+              winterPrecip={winterPrecip}
+              onToggleWinterPrecip={onToggleWinterPrecip}
+              smoothRadar={smoothRadar}
+              onToggleSmooth={onToggleSmooth}
+              liquidFlow={liquidFlow}
+              onToggleLiquidFlow={onToggleLiquidFlow}
+              stormBloom={stormBloom}
+              onToggleStormBloom={onToggleStormBloom}
+              measureMode={measureMode}
+              onToggleMeasureMode={onToggleMeasureMode}
+              stormTracksEnabled={stormTracksEnabled}
+              onToggleStormTracks={onToggleStormTracks}
+              lightningEnabled={lightningEnabled}
+              onToggleLightning={onToggleLightning}
+              tempEnabled={tempEnabled}
+              onToggleTemp={onToggleTemp}
+              wavesEnabled={wavesEnabled}
+              onToggleWaves={onToggleWaves}
+              frontsEnabled={frontsEnabled}
+              onToggleFronts={onToggleFronts}
+              metarsEnabled={metarsEnabled}
+              onToggleMetars={onToggleMetars}
+              airQualityMode={airQualityMode}
+              onCycleAirQuality={onCycleAirQuality}
+              telemetryEnabled={telemetryEnabled}
+              onToggleTelemetry={onToggleTelemetry}
+            />
+          </Suspense>
+        )}
+      </div>
     </header>
   );
 }
